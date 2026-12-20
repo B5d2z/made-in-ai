@@ -1,0 +1,413 @@
+import sys, os, json, re, math, random, traceback
+
+def emit(t, **k):
+    print(json.dumps({"type": t, **k}, ensure_ascii=False), flush=True)
+
+def dev():
+    import torch
+    if torch.cuda.is_available():
+        return "cuda"
+    mps = getattr(torch.backends, "mps", None)
+    return "mps" if mps and mps.is_available() else "cpu"
+
+def norm(o):
+    if not isinstance(o, dict):
+        return None
+    g = lambda *ks: next((o[k] for k in ks if o.get(k)), None)
+    if isinstance(o.get("messages"), list):
+        u = [m.get("content", "") for m in o["messages"] if m.get("role") == "user"]
+        a = [m.get("content", "") for m in o["messages"] if m.get("role") == "assistant"]
+        if u and a:
+            return {"prompt": u[-1], "response": a[-1]}
+    p, r = g("prompt", "instruction", "question", "input"), g("response", "output", "answer", "completion")
+    d = {}
+    if p and r:
+        d = {"prompt": str(p), "response": str(r)}
+    elif g("text"):
+        d = {"text": str(g("text"))}
+    ch, rj = g("chosen"), g("rejected")
+    if p and ch and rj:
+        d.update({"prompt": str(p), "chosen": str(ch), "rejected": str(rj)})
+    return d or None
+
+def read_rows(paths):
+    rows = []
+    for p in paths:
+        raw = open(p, encoding="utf-8", errors="ignore").read()
+        if p.lower().endswith((".jsonl", ".json")):
+            for ln in raw.splitlines():
+                try:
+                    rows.append(norm(json.loads(ln)))
+                except Exception:
+                    pass
+        else:
+            rows += [{"text": s.strip()} for s in re.split(r"\n\s*\n", raw) if s.strip()]
+    return [r for r in rows if r]
+
+def data(c):
+    return read_rows(c.get("data", [])) + [r for r in (norm(x) for x in c.get("pairs", [])) if r]
+
+def pfx(system, p):
+    return (system + "\n\n" if system else "") + "### المستخدم:\n" + p + "\n### المساعد:\n"
+
+def sft_texts(c):
+    s = c.get("system", "")
+    return [r["text"] if "text" in r else pfx(s, r["prompt"]) + r["response"]
+            for r in data(c) if "text" in r or "response" in r]
+
+def split(texts):
+    texts = list(texts)
+    random.shuffle(texts)
+    k = max(1, len(texts) // 10) if len(texts) >= 10 else 0
+    return (texts[k:] or texts), texts[:k]
+
+def save_meta(c, extra):
+    json.dump({"method": c["method"], **extra}, open(os.path.join(c["out"], "meta.json"), "w", encoding="utf-8"))
+
+def make_gpt():
+    import torch, torch.nn as nn, torch.nn.functional as F
+
+    class Block(nn.Module):
+        def __init__(s, H, nh):
+            super().__init__()
+            s.nh = nh; s.l1 = nn.LayerNorm(H); s.qkv = nn.Linear(H, 3 * H); s.o = nn.Linear(H, H)
+            s.l2 = nn.LayerNorm(H); s.ff = nn.Sequential(nn.Linear(H, 4 * H), nn.GELU(), nn.Linear(4 * H, H))
+
+        def forward(s, x):
+            B, T, C = x.shape
+            q, k, v = s.qkv(s.l1(x)).split(C, 2)
+            sh = lambda t: t.view(B, T, s.nh, C // s.nh).transpose(1, 2)
+            a = F.scaled_dot_product_attention(sh(q), sh(k), sh(v), is_causal=True).transpose(1, 2).reshape(B, T, C)
+            x = x + s.o(a)
+            return x + s.ff(s.l2(x))
+
+    class GPT(nn.Module):
+        def __init__(s, L, H, nh, ctx):
+            super().__init__()
+            s.ctx = ctx; s.emb = nn.Embedding(256, H); s.pos = nn.Embedding(ctx, H)
+            s.blocks = nn.ModuleList([Block(H, nh) for _ in range(L)]); s.ln = nn.LayerNorm(H)
+            s.head = nn.Linear(H, 256, bias=False)
+
+        def forward(s, x, y=None):
+            h = s.emb(x) + s.pos(torch.arange(x.shape[1], device=x.device))
+            for b in s.blocks:
+                h = b(h)
+            lo = s.head(s.ln(h))
+            return lo, (F.cross_entropy(lo.reshape(-1, 256), y.reshape(-1)) if y is not None else None)
+
+    return GPT
+
+def train_scratch(c):
+    import torch
+    GPT = make_gpt()
+    texts = sft_texts(c)
+    if not texts:
+        raise ValueError("لا توجد بيانات تدريب صالحة")
+    ids = torch.tensor(list("\n\n".join(texts).encode("utf-8")), dtype=torch.long)
+    L, H, ctx, nh = int(c["layers"]), int(c["hidden"]), min(int(c["ctx"]), 1024), max(1, int(c["heads"]))
+    while H % nh:
+        nh -= 1
+    ck = None
+    if c.get("resume") and os.path.exists(os.path.join(c["out"], "model.pt")):
+        ck = torch.load(os.path.join(c["out"], "model.pt"), map_location="cpu")
+        L, H, nh, ctx = ck["cfg"]
+    d = dev()
+    if 12 * L * H * H > (600e6 if d != "cpu" else 60e6):
+        raise ValueError("حجم النموذج كبير على هذا الجهاز؛ قلّل الطبقات أو الأبعاد")
+    if len(ids) < ctx * 2 + 2:
+        ids = ids.repeat((ctx * 2 + 2) // len(ids) + 1)
+    cut = int(len(ids) * 0.9)
+    tr, ev = ids[:cut], ids[cut:]
+    if len(ev) < ctx + 2:
+        ev = tr
+    m = GPT(L, H, nh, ctx).to(d)
+    if ck:
+        m.load_state_dict(ck["sd"])
+    opt = torch.optim.AdamW(m.parameters(), lr=float(c.get("lr", 3e-4)))
+    bs = 16 if d != "cpu" else 8
+    per = max(30, min(300, len(tr) // (bs * ctx) * 2 + 1)); total = per * int(c["epochs"])
+
+    def batch(src):
+        s = torch.randint(0, len(src) - ctx - 1, (bs,))
+        return (torch.stack([src[i:i + ctx] for i in s]).to(d), torch.stack([src[i + 1:i + ctx + 1] for i in s]).to(d))
+
+    for step in range(1, total + 1):
+        x, y = batch(tr)
+        _, loss = m(x, y)
+        opt.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0); opt.step()
+        emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=(step - 1) // per + 1, phase="scratch")
+    m.eval()
+    with torch.no_grad():
+        el = sum(m(*batch(ev))[1].item() for _ in range(10)) / 10
+    emit("eval", loss=round(el, 4), ppl=round(math.exp(min(el, 20)), 2))
+    torch.save({"cfg": [L, H, nh, ctx], "sd": m.state_dict()}, os.path.join(c["out"], "model.pt"))
+    save_meta(c, {"kind": "scratch"})
+
+def hf_load(base, q4=False):
+    import torch
+    from transformers import AutoTokenizer, AutoModelForCausalLM
+    d = dev()
+    tok = AutoTokenizer.from_pretrained(base); tok.padding_side = "right"
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+    kw = {}
+    if q4 and d == "cuda":
+        from transformers import BitsAndBytesConfig
+        kw = {"quantization_config": BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                                                        bnb_4bit_compute_dtype=torch.bfloat16), "device_map": "auto"}
+    else:
+        if q4:
+            emit("log", msg="QLoRA يحتاج GPU من NVIDIA؛ سيُستخدم LoRA العادي")
+        if d == "cuda":
+            kw["torch_dtype"] = torch.bfloat16
+    m = AutoModelForCausalLM.from_pretrained(base, **kw)
+    if "device_map" not in kw:
+        m.to(d)
+    return tok, m, d
+
+def batches(tok, texts, bs, maxlen, d, shuffle=True):
+    idx = list(range(len(texts)))
+    if shuffle:
+        random.shuffle(idx)
+    for i in range(0, len(idx), bs):
+        enc = tok([texts[j] for j in idx[i:i + bs]], return_tensors="pt", padding=True, truncation=True, max_length=maxlen)
+        lab = enc["input_ids"].clone(); lab[enc["attention_mask"] == 0] = -100
+        yield {k: v.to(d) for k, v in enc.items()}, lab.to(d)
+
+def evaluate(model, tok, ev, d):
+    import torch
+    if not ev:
+        return
+    model.eval(); ls = []
+    with torch.no_grad():
+        for enc, lab in batches(tok, ev, 4, 512, d, False):
+            ls.append(model(**enc, labels=lab).loss.item())
+    l = sum(ls) / len(ls)
+    emit("eval", loss=round(l, 4), ppl=round(math.exp(min(l, 20)), 2))
+
+def sft_loop(model, tok, texts, c, d):
+    import torch
+    ps = [p for p in model.parameters() if p.requires_grad]
+    opt = torch.optim.AdamW(ps, lr=float(c["lr"]))
+    tr, ev = split(texts)
+    bs, epochs = int(c.get("batch", 4)), int(c["epochs"])
+    per = math.ceil(len(tr) / bs); total = per * epochs; step = 0
+    model.train()
+    for e in range(epochs):
+        for enc, lab in batches(tok, tr, bs, 512, d):
+            loss = model(**enc, labels=lab).loss
+            opt.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(ps, 1.0); opt.step(); step += 1
+            emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=e + 1, phase="sft")
+    return ev
+
+def logp(model, tok, prompts, resps, d):
+    import torch
+    enc = tok([p + r for p, r in zip(prompts, resps)], return_tensors="pt", padding=True, truncation=True, max_length=512).to(d)
+    lo = model(**enc).logits[:, :-1].float()
+    lp = torch.log_softmax(lo, -1).gather(-1, enc["input_ids"][:, 1:].unsqueeze(-1)).squeeze(-1)
+    mask = enc["attention_mask"][:, 1:].clone()
+    for i, p in enumerate(prompts):
+        mask[i, :max(0, len(tok(p)["input_ids"]) - 1)] = 0
+    return (lp * mask).sum(-1)
+
+def dpo_loop(model, tok, pref, c, d):
+    import torch, torch.nn.functional as F
+    ps = [p for p in model.parameters() if p.requires_grad]
+    opt = torch.optim.AdamW(ps, lr=float(c.get("lr", 5e-5)))
+    beta, bs, s = float(c.get("beta", 0.1)), 2, c.get("system", "")
+    epochs = max(1, int(c.get("epochs", 1))); total = math.ceil(len(pref) / bs) * epochs; step = 0
+    model.train()
+    for _ in range(epochs):
+        random.shuffle(pref)
+        for i in range(0, len(pref), bs):
+            b = pref[i:i + bs]; P = [pfx(s, r["prompt"]) for r in b]
+            C, R = [r["chosen"] for r in b], [r["rejected"] for r in b]
+            pc, pr = logp(model, tok, P, C, d), logp(model, tok, P, R, d)
+            with torch.no_grad(), model.disable_adapter():
+                rc, rr = logp(model, tok, P, C, d), logp(model, tok, P, R, d)
+            loss = -F.logsigmoid(beta * ((pc - rc) - (pr - rr))).mean()
+            opt.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(ps, 1.0); opt.step(); step += 1
+            emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=1, phase="dpo")
+
+def train_hf(c):
+    m_ = c["method"]
+    src = c["out"] if (c.get("resume") and m_ == "full" and os.path.exists(os.path.join(c["out"], "config.json"))) else c["base"]
+    tok, model, d = hf_load(src, m_ == "qlora")
+    if m_ in ("lora", "qlora", "dpo"):
+        from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+        if getattr(model, "is_loaded_in_4bit", False):
+            model = prepare_model_for_kbit_training(model)
+        if c.get("resume") and os.path.exists(os.path.join(c["out"], "adapter_config.json")):
+            from peft import PeftModel
+            model = PeftModel.from_pretrained(model, c["out"], is_trainable=True)
+        else:
+            model = get_peft_model(model, LoraConfig(r=int(c["rank"]), lora_alpha=int(c["alpha"]), lora_dropout=0.05,
+                                                     target_modules="all-linear", task_type="CAUSAL_LM"))
+    if c.get("gradient_checkpointing") and hasattr(model, "gradient_checkpointing_enable"):
+        model.gradient_checkpointing_enable()
+        if hasattr(model, "enable_input_require_grads"):
+            model.enable_input_require_grads()
+    ev = []
+    if m_ != "dpo":
+        texts = sft_texts(c)
+        if not texts:
+            raise ValueError("لا توجد بيانات تدريب صالحة")
+        ev = sft_loop(model, tok, [t + (tok.eos_token or "") for t in texts], c, d)
+    pref = [r for r in data(c) if "chosen" in r]
+    if pref and m_ in ("lora", "qlora", "dpo"):
+        dpo_loop(model, tok, pref, c, d)
+    elif m_ == "dpo":
+        raise ValueError("لا توجد أزواج تفضيل (prompt / chosen / rejected)")
+    evaluate(model, tok, ev, d)
+    model.save_pretrained(c["out"]); tok.save_pretrained(c["out"])
+    save_meta(c, {"kind": "hf", "base": c["base"]})
+
+def train_distill(c):
+    import torch, torch.nn.functional as F
+    tok, st, d = hf_load(c["student"])
+    _, te, _ = hf_load(c["teacher"]); te.eval()
+    texts = [t + (tok.eos_token or "") for t in sft_texts(c)]
+    if not texts:
+        raise ValueError("لا توجد بيانات تدريب صالحة")
+    tr, ev = split(texts)
+    ps = [p for p in st.parameters() if p.requires_grad]
+    opt = torch.optim.AdamW(ps, lr=float(c["lr"]))
+    bs, epochs, T, a = int(c.get("batch", 2)), int(c["epochs"]), float(c["temp"]), float(c["kl"])
+    total = math.ceil(len(tr) / bs) * epochs; step = 0
+    st.train()
+    for e in range(epochs):
+        for enc, lab in batches(tok, tr, bs, 512, d):
+            with torch.no_grad():
+                tl = te(**enc).logits
+            out = st(**enc, labels=lab); sl = out.logits
+            if tl.size(-1) != sl.size(-1):
+                raise ValueError("المعلّم والطالب لا يشتركان في نفس المُرمِّز")
+            mk = enc["attention_mask"].unsqueeze(-1)
+            kl = (F.kl_div(F.log_softmax(sl.float() / T, -1), F.softmax(tl.float() / T, -1), reduction="none") * mk).sum() / mk.sum() * T * T
+            loss = a * kl + (1 - a) * out.loss
+            opt.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(ps, 1.0); opt.step(); step += 1
+            emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=e + 1, phase="distill")
+    evaluate(st, tok, ev, d)
+    st.save_pretrained(c["out"]); tok.save_pretrained(c["out"])
+    save_meta(c, {"kind": "hf", "base": c["student"]})
+
+def train(c):
+    try:
+        os.makedirs(c["out"], exist_ok=True)
+        m = c["method"]
+        if m == "scratch": train_scratch(c)
+        elif m in ("lora", "qlora", "full", "dpo"): train_hf(c)
+        elif m == "distill": train_distill(c)
+        elif m == "none": save_meta(c, {"kind": "hf", "base": c["base"]})
+        else: raise ValueError("طريقة تدريب غير معروفة")
+        emit("done")
+    except Exception as e:
+        msg = str(e) or e.__class__.__name__
+        if isinstance(e, ImportError):
+            msg += " — ثبّت المتطلبات من الإعدادات > التدريب"
+        emit("error", msg=msg); emit("log", msg=traceback.format_exc()[-800:])
+
+def retrieve(paths, query, k=3, size=600):
+    chunks = []
+    for p in paths:
+        t = open(p, encoding="utf-8", errors="ignore").read()
+        chunks += [t[i:i + size] for i in range(0, len(t), size)]
+    tk = lambda s: re.findall(r"\w+", s.lower())
+    toks = [tk(c) for c in chunks]; N = len(chunks); df = {}
+    for ts in toks:
+        for w in set(ts):
+            df[w] = df.get(w, 0) + 1
+    qs = set(tk(query))
+    sc = [sum(ts.count(w) * math.log(1 + N / df[w]) for w in qs if w in df) for ts in toks]
+    return [chunks[i] for i in sorted(range(N), key=lambda i: -sc[i])[:k] if sc[i] > 0]
+
+def load_model(dr):
+    import torch
+    meta = json.load(open(os.path.join(dr, "meta.json"), encoding="utf-8")); d = dev()
+    if meta["kind"] == "scratch":
+        ck = torch.load(os.path.join(dr, "model.pt"), map_location=d)
+        m = make_gpt()(*ck["cfg"]).to(d); m.load_state_dict(ck["sd"]); m.eval()
+        return {"kind": "scratch", "m": m, "d": d}
+    if meta.get("method") in ("lora", "qlora", "dpo", "none"):
+        tok, m, d = hf_load(meta["base"])
+        if meta["method"] != "none":
+            from peft import PeftModel
+            m = PeftModel.from_pretrained(m, dr)
+    else:
+        tok, m, d = hf_load(dr)
+    m.eval()
+    return {"kind": "hf", "tok": tok, "m": m, "d": d}
+
+def answer(s, q):
+    import torch
+    ctx = retrieve(q["docs"], q["text"], int(q.get("k", 3)), int(q.get("size", 600))) if q.get("docs") else []
+    prompt = pfx(q.get("system", ""), ("### السياق:\n" + "\n---\n".join(ctx) + "\n\n" if ctx else "") + q["text"])
+    m, d = s["m"], s["d"]
+    if s["kind"] == "scratch":
+        ids = list(prompt.encode("utf-8")); n0 = len(ids)
+        with torch.no_grad():
+            for _ in range(int(q.get("max", 200)) * 3):
+                lo, _ = m(torch.tensor([ids[-m.ctx:]], device=d))
+                ids.append(int(torch.multinomial(torch.softmax(lo[0, -1] / 0.8, -1), 1)))
+                if b"\n###" in bytes(ids[n0:]):
+                    break
+        text = bytes(ids[n0:]).decode("utf-8", "ignore")
+    else:
+        tok = s["tok"]; enc = tok(prompt, return_tensors="pt").to(d)
+        with torch.no_grad():
+            out = m.generate(**enc, max_new_tokens=int(q.get("max", 200)), do_sample=True, temperature=0.7, top_p=0.9,
+                             pad_token_id=tok.pad_token_id)
+        text = tok.decode(out[0][enc["input_ids"].shape[1]:], skip_special_tokens=True)
+    return text.split("\n###")[0].strip()
+
+def serve():
+    state = {}
+    for line in sys.stdin:
+        q = {}
+        try:
+            q = json.loads(line)
+            if q["cmd"] == "load":
+                state = load_model(q["dir"]); emit("loaded", id=q["id"])
+            elif q["cmd"] == "gen":
+                emit("reply", id=q["id"], text=answer(state, q))
+        except Exception as e:
+            emit("error", id=q.get("id"), msg=str(e) or e.__class__.__name__)
+
+def check():
+    r = {"ok": False}
+    try:
+        import torch
+        r.update(torch=torch.__version__, device=dev(), ok=True)
+        if r["device"] == "cuda":
+            g = torch.cuda.get_device_properties(0)
+            r.update(gpu=g.name, vram=g.total_memory)
+        try:
+            import transformers, peft
+            r["hf"] = True
+        except Exception:
+            r["hf"] = False
+    except Exception as e:
+        r["msg"] = str(e)
+    emit("check", **r)
+
+def download(repo, dest):
+    try:
+        from huggingface_hub import snapshot_download
+        tk = os.environ.get("HF_TOKEN") or None
+        pats = ["*.json", "*.safetensors", "*.model", "*.txt", "tokenizer*", "*.tiktoken"]
+        snapshot_download(repo_id=repo, local_dir=dest, allow_patterns=pats, token=tk)
+        if not any(f.endswith(".safetensors") for f in os.listdir(dest)):
+            snapshot_download(repo_id=repo, local_dir=dest, allow_patterns=["*.bin"] + pats, token=tk)
+        emit("done")
+    except Exception as e:
+        msg = str(e) or e.__class__.__name__
+        if "401" in msg or "gated" in msg.lower():
+            msg += " — النموذج يتطلب موافقة على صفحته وتوكن Hugging Face (الإعدادات > مزودو API)"
+        emit("error", msg=msg); sys.exit(1)
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "check": check()
+    elif cmd == "train": train(json.load(open(sys.argv[2], encoding="utf-8")))
+    elif cmd == "serve": serve()
+    elif cmd == "download": download(sys.argv[2], sys.argv[3])

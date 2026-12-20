@@ -1,0 +1,436 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  Activity, BookOpen, CircleAlert, CircleCheck, CirclePlay, Copy, FileJson, FlaskConical, FolderOpen, GraduationCap,
+  Info, Layers, MessagesSquare, Pencil, Rocket, ScrollText, Square, Trash2, TriangleAlert, type LucideIcon,
+} from 'lucide-react';
+import { BackLink, Button, Card, CardHead, EmptyState, Field, Input, KeyValue, LossChart, MethodBadge, Modal, Progress, StatusBadge, Tag } from '../components/ui';
+import { BRAND, METHOD_LABEL, isLearnable } from '../shared/catalog';
+import type { Project } from '../shared/types';
+import { cx, formatDate, relativeTime } from '../shared/utils';
+import { api } from '../services/bridge';
+import { buildTeachTrainingConfig, ensureTeach, latestLoss, progressPercent, selectionForTraining } from '../services/training';
+import { flushConfig, useAppStore } from '../store/useAppStore';
+import { modelIdError } from '../services/modelIds';
+import { askConfirm, toast } from '../store/useUiStore';
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  } catch { return false; }
+}
+
+function hasTrainingSource(project: Project, freshPairs: number): boolean {
+  if (project.method === 'none') return true;
+  if ((project.cfg.data || []).length > 0) return true;
+  if ((project.cfg.pairs || []).length > 0) return true;
+  return freshPairs > 0 && isLearnable(project.method);
+}
+
+function statusDescription(project: Project): string {
+  switch (project.status) {
+    case 'draft': return 'مسودة محفوظة — لم يبدأ التدريب بعد.';
+    case 'queued': return 'المشروع في قائمة الانتظار لبدء التدريب.';
+    case 'training': return 'التدريب قيد التنفيذ الآن على جهازك.';
+    case 'ready': return project.hasModel ? 'اكتمل التدريب والنموذج جاهز للاختبار والتصدير.' : 'المشروع جاهز (RAG بلا تدريب) — اختبره مباشرة.';
+    case 'failed': return 'توقف التدريب بخطأ. راجع سجل التدريب بالأسفل.';
+    case 'stopped': return 'أوقفت التدريب يدوياً قبل اكتماله.';
+    default: return '';
+  }
+}
+
+function ModelIdentity({ project }: { project: Project }) {
+  const projects = useAppStore(state => state.projects);
+  const patchProject = useAppStore(state => state.patchProject);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const error = draft === null ? '' : modelIdError(draft, projects, project.id);
+  const close = () => { if (!saving) setDraft(null); };
+  const save = async () => {
+    if (saving || !draft || error || draft.trim() === project.modelId) return;
+    setSaving(true);
+    patchProject(project.id, { modelId: draft.trim() });
+    if (await flushConfig()) {
+      setDraft(null);
+      toast('تم حفظ معرّف النموذج.', 'success');
+    } else {
+      patchProject(project.id, { modelId: project.modelId });
+    }
+    setSaving(false);
+  };
+  const copyId = async () => {
+    if (await copyText(project.modelId)) toast('تم نسخ معرّف النموذج.', 'success');
+    else toast('تعذّر النسخ إلى الحافظة.', 'error');
+  };
+  return (
+    <>
+      <div className="model-identity">
+        <span>معرّف النموذج</span>
+        <code dir="ltr" title={project.modelId}>{project.modelId}</code>
+        <Button size="sm" variant="ghost" icon={Copy} title="نسخ المعرّف" aria-label="نسخ المعرّف" onClick={() => void copyId()} />
+        <Button size="sm" variant="ghost" icon={Pencil} aria-label="تعديل معرّف النموذج" onClick={() => setDraft(project.modelId)}>تعديل</Button>
+      </div>
+      <Modal open={draft !== null} onClose={close} width={460} title="تعديل معرّف النموذج" icon={Pencil}
+        footer={<>
+          <Button onClick={close} disabled={saving}>إلغاء</Button>
+          <Button variant="primary" disabled={!!error || draft?.trim() === project.modelId} loading={saving} onClick={() => void save()}>حفظ</Button>
+        </>}>
+        <Field label="معرّف النموذج (Model ID)" hint="يُستخدم في البحث والتصدير. تبقى ملفات التدريب في مكانها." error={error}>
+          <Input autoFocus dir="ltr" className="mono" spellCheck={false} value={draft ?? ''}
+            aria-label="معرّف النموذج" aria-invalid={!!error} onChange={event => setDraft(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Enter') void save(); }} />
+        </Field>
+      </Modal>
+    </>
+  );
+}
+
+export function ProjectDetail() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const project = useAppStore((state) => state.projects.find((item) => item.id === id));
+  const providers = useAppStore((state) => state.providers);
+  const patchProject = useAppStore((state) => state.patchProject);
+  const startTeachTraining = useAppStore((state) => state.startTeachTraining);
+  const startProject = useAppStore((state) => state.startProject);
+  const stopProject = useAppStore((state) => state.stopProject);
+  const deleteProject = useAppStore((state) => state.deleteProject);
+  const exportProject = useAppStore((state) => state.exportProject);
+  const setChatTrainingProject = useAppStore((state) => state.setChatTrainingProject);
+  const logRef = useRef<HTMLPreElement>(null);
+
+  useEffect(() => {
+    const element = logRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [project?.log.length]);
+
+  const teach = project ? ensureTeach(project) : null;
+  const freshPairs = useMemo(() => (teach ? teach.pairs.filter((pair) => !pair.trained) : []), [teach]);
+  const selectedForTraining = useMemo(() => (teach ? selectionForTraining(teach) : []), [teach]);
+
+  if (!project || !teach) {
+    return (
+      <div className="page-inner">
+        <Card className="fill-card">
+          <EmptyState
+            icon={CircleAlert}
+            title="المشروع غير موجود"
+            text="ربما حُذف هذا المشروع أو أن الرابط غير صحيح."
+            action={<Button variant="primary" onClick={() => navigate('/projects')}>العودة إلى المشاريع</Button>}
+          />
+        </Card>
+      </div>
+    );
+  }
+
+  const training = project.status === 'training';
+  const ready = project.status === 'ready';
+  const learnable = isLearnable(project.method);
+  const pct = progressPercent(project);
+  const lastLoss = latestLoss(project);
+  const cfg = project.cfg;
+  const baseValue = typeof cfg.base === 'string' ? cfg.base : '';
+  const canStart = hasTrainingSource(project, freshPairs.length);
+  const steps = `الخطوة ${project.step}${project.total ? ` / ${project.total}` : ''}`;
+  const logTail = project.log.slice(-80);
+
+  const openChat = () => {
+    setChatTrainingProject(project.id);
+    navigate('/chat-training');
+  };
+
+  const handleStart = async () => {
+    if (!canStart) { toast('أضف بيانات تدريب أو أمثلة محادثة أولاً.', 'info'); return; }
+    await startProject(project.id);
+  };
+
+  const handleTeachTrain = async () => {
+    if (!selectedForTraining.length) { toast('لا توجد أمثلة جديدة للتدريب.', 'info'); return; }
+    const built = buildTeachTrainingConfig(project, teach, selectedForTraining);
+    if (!built.ok) { toast(built.error, 'error'); return; }
+    await startTeachTraining(project.id);
+  };
+
+  const handleDelete = () => {
+    askConfirm({
+      title: `حذف مشروع «${project.name}»؟`,
+      body: 'سيُحذف المشروع وملفات النموذج المدرَّب والأمثلة المحفوظة من مساحة العمل. لا يمكن التراجع.',
+      confirmLabel: 'حذف المشروع',
+      danger: true,
+      onConfirm: async () => { await deleteProject(project.id); navigate('/projects'); },
+    });
+  };
+
+  const handleResume = () => {
+    askConfirm({
+      title: 'متابعة التدريب من آخر نقطة؟',
+      body: 'سيُستكمل التدريب من آخر نسخة محفوظة من النموذج (Resume) بنفس الإعدادات.',
+      confirmLabel: 'متابعة التدريب',
+      danger: false,
+      onConfirm: async () => {
+        patchProject(project.id, { cfg: { ...project.cfg, resume: true } });
+        await startProject(project.id);
+      },
+    });
+  };
+
+  const copy = async (text: string, label: string) => {
+    const ok = await copyText(text);
+    if (ok) toast(`تم نسخ ${label}.`, 'success'); else toast('تعذّر النسخ إلى الحافظة.', 'error');
+  };
+
+  const providerLabel = cfg.teacherApi ? (providers[String(cfg.teacherApi)]?.name || String(cfg.teacherApi)) : '';
+  const teacherModel = cfg.teacherModel ? String(cfg.teacherModel) : '';
+  const teacherApiReady = cfg.teacherApi ? !!providers[String(cfg.teacherApi)]?.connected : true;
+
+  let primaryAction: { label: string; icon: LucideIcon; onClick: () => void; disabled?: boolean; title?: string; variant?: 'primary' | 'danger' } | null = null;
+  if (training) {
+    primaryAction = { label: 'إيقاف التدريب', icon: Square, variant: 'danger', onClick: () => void stopProject(project.id) };
+  } else if (ready && learnable && freshPairs.length > 0) {
+    primaryAction = { label: `درّب على ${freshPairs.length} مثالاً جديداً`, icon: GraduationCap, onClick: () => void handleTeachTrain() };
+  } else if (!ready) {
+    primaryAction = {
+      label: project.status === 'failed' || project.status === 'stopped' ? 'إعادة تشغيل التدريب' : 'ابدأ التدريب',
+      icon: CirclePlay,
+      onClick: () => void handleStart(),
+      disabled: !canStart,
+      title: canStart ? undefined : 'أضف بيانات تدريب أو أمثلة محادثة أولاً',
+    };
+  }
+
+  return (
+    <div className="page-inner detail-page">
+      <div className="detail-top">
+        <BackLink onClick={() => navigate('/projects')}>المشاريع</BackLink>
+        <div className="page-head detail-head">
+          <div>
+            <div className="detail-title-row">
+              <h1>{project.name}</h1>
+              <StatusBadge status={project.status} />
+              <MethodBadge method={project.method} />
+            </div>
+            <p className="sub">{project.description || statusDescription(project)}</p>
+            <ModelIdentity key={project.id} project={project} />
+          </div>
+          <div className="head-actions">
+            {primaryAction && (
+              <Button variant={primaryAction.variant || 'primary'} icon={primaryAction.icon} onClick={primaryAction.onClick} disabled={primaryAction.disabled} title={primaryAction.title}>
+                {primaryAction.label}
+              </Button>
+            )}
+            {ready && project.hasModel && (
+              <>
+                <Button icon={FlaskConical} onClick={() => navigate(`/test?model=${project.id}`)}>اختبار النموذج</Button>
+                <Button icon={Rocket} onClick={() => void exportProject(project.id)}>تصدير</Button>
+              </>
+            )}
+            <Button variant="ghost" size="icon" icon={Trash2} onClick={handleDelete} title="حذف المشروع" aria-label="حذف المشروع" />
+          </div>
+        </div>
+      </div>
+
+      <div className="detail-layout">
+        <div className="detail-main">
+          <Card className={cx('train-card', training && 'is-training')}>
+            <CardHead
+              title={training ? 'التدريب قيد التنفيذ' : ready ? (project.hasModel ? 'نتيجة التدريب' : 'حالة المشروع') : 'لوحة التدريب'}
+              icon={Activity}
+              hint={training ? steps : ready ? `${project.total || project.loss.length || 0} خطوة` : undefined}
+              actions={training ? <Tag tone="info" className="pulse-tag">{project.phase || 'training'}</Tag> : ready ? <Tag tone="success"><CircleCheck size={12} /> جاهز</Tag> : undefined}
+            />
+
+            {training && (
+              <>
+                <div className="train-progress-row">
+                  <Progress value={pct} />
+                  <b dir="ltr">{pct}%</b>
+                </div>
+                <div className="metric-strip">
+                  <div><small>الخطوة</small><b dir="ltr">{project.step} / {project.total || '؟'}</b></div>
+                  <div><small>الخسارة الحالية (Loss)</small><b dir="ltr">{lastLoss != null ? lastLoss.toFixed(4) : '—'}</b></div>
+                  <div><small>المرحلة</small><b>{project.phase || '—'}</b></div>
+                  <div><small>أفضل خسارة</small><b dir="ltr">{project.loss.length ? Math.min(...project.loss).toFixed(4) : '—'}</b></div>
+                </div>
+              </>
+            )}
+
+            {ready && (
+              <div className="metric-strip four">
+                {project.ev ? (
+                  <>
+                    <div><small>Loss (تقييم)</small><b dir="ltr">{project.ev.loss.toFixed(4)}</b></div>
+                    <div><small>Perplexity</small><b dir="ltr">{project.ev.ppl.toFixed(2)}</b></div>
+                  </>
+                ) : (
+                  <>
+                    <div><small>Loss</small><b dir="ltr">{lastLoss != null ? lastLoss.toFixed(4) : '—'}</b></div>
+                    <div><small>Perplexity</small><b dir="ltr">{lastLoss != null ? Math.exp(Math.min(lastLoss, 20)).toFixed(2) : '—'}</b></div>
+                  </>
+                )}
+                <div><small>خطوات التدريب</small><b dir="ltr">{project.total || project.step || project.loss.length || '—'}</b></div>
+                <div><small>الطريقة</small><b>{METHOD_LABEL[project.method] || project.method}</b></div>
+              </div>
+            )}
+
+            {!training && !ready && (
+              <div className={cx('alert', project.status === 'failed' ? 'alert-danger' : project.status === 'stopped' ? 'alert-warning' : 'alert-info')}>
+                {project.status === 'failed' ? <CircleAlert size={15} /> : project.status === 'stopped' ? <TriangleAlert size={15} /> : <Info size={15} />}
+                <span>{project.status === 'draft' && !canStart ? 'مسودة محفوظة بلا بيانات تدريب بعد.' : statusDescription(project)}{project.status === 'draft' && canStart ? ' يمكنك البدء مباشرة أو تعليم النموذج بالمحادثة أولاً.' : ''}</span>
+              </div>
+            )}
+
+            {project.loss.length > 1 && <LossChart values={project.loss.slice(-240)} height={training ? 120 : 132} />}
+
+            {(training || !ready) && project.log.length > 0 && (
+              <>
+                <div className="log-head">
+                  <span><ScrollText size={13} /> سجل التدريب (آخر {logTail.length} سطر)</span>
+                  <Button variant="ghost" size="sm" icon={Copy} onClick={() => void copy(project.log.join('\n'), 'سجل التدريب')}>نسخ</Button>
+                </div>
+                <pre className="train-log ltr" ref={logRef}>{logTail.join('\n')}</pre>
+              </>
+            )}
+            {ready && project.log.length > 0 && (
+              <details className="log-details">
+                <summary><ScrollText size={13} /> عرض سجل التدريب ({project.log.length} سطر)</summary>
+                <pre className="train-log ltr">{logTail.join('\n')}</pre>
+              </details>
+            )}
+          </Card>
+
+          {learnable && (
+            <Card className="detail-teach">
+              <CardHead
+                title="التدريب بالمحادثة"
+                icon={MessagesSquare}
+                hint={`${teach.pairs.length} مثالاً · ${freshPairs.length} جديد · ${teach.pairs.length - freshPairs.length} مدرَّب`}
+                actions={<Button size="sm" variant="primary" icon={MessagesSquare} onClick={openChat}>فتح المحادثة</Button>}
+              />
+              {teach.pairs.length === 0 ? (
+                <p className="hint">
+                  لم تُضف أمثلة بعد. افتح شاشة التدريب بالمحادثة وأجب عن أسئلة المدرّب — كل إجابة تُحفظ هنا وتُستخدم في تدريب النموذج.
+                </p>
+              ) : (
+                <>
+                  <div className="teach-preview">
+                    {[...teach.pairs].slice(-2).reverse().map((pair) => (
+                      <div className="teach-preview-item" key={pair.id}>
+                        <div className="teach-q"><b>س</b><span>{pair.q}</span></div>
+                        <div className="teach-a"><b>ج</b><span>{pair.a}</span></div>
+                        <Tag tone={pair.trained ? 'success' : 'silver'}>{pair.trained ? 'مدرَّب' : 'جديد'}</Tag>
+                      </div>
+                    ))}
+                  </div>
+                  {!training && freshPairs.length > 0 && (
+                    <div className="teach-foot">
+                      <span className="hint">
+                        {primaryAction?.label.includes('درّب') ? `اضغط «${primaryAction.label}» بالأعلى لتدريب النموذج فوق آخر نسخة (Resume).` : 'يمكنك تدريب النموذج على الأمثلة من لوحة الإعداد في صفحة التدريب بالمحادثة.'}
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
+            </Card>
+          )}
+        </div>
+
+        <aside className="detail-side">
+          <Card>
+            <CardHead title="الإعدادات" icon={Layers} />
+            <div className="kv-list">
+              <KeyValue label="الطريقة">{METHOD_LABEL[project.method] || project.method}</KeyValue>
+              {baseValue && <KeyValue label={project.method === 'distill' ? 'النموذج' : 'النموذج الأساسي'} mono>{baseValue}</KeyValue>}
+              {project.method === 'distill' && typeof cfg.teacher === 'string' && <KeyValue label="المعلّم" mono>{cfg.teacher}</KeyValue>}
+              {project.method === 'distill' && teacherModel && (
+                <KeyValue label="معلّم API" mono>
+                  {teacherModel}{providerLabel ? ` · ${providerLabel}` : ''}{!teacherApiReady ? ' (غير متصل)' : ''}
+                </KeyValue>
+              )}
+              {project.method === 'lora' || project.method === 'qlora' || project.method === 'full' ? (
+                <>
+                  <KeyValue label="الدورات · Batch">{`${cfg.epochs ?? '—'} · ${cfg.batch ?? '—'}`}</KeyValue>
+                  <KeyValue label="معدل التعلم" mono>{String(cfg.lr ?? '—')}</KeyValue>
+                  {cfg.method !== 'full' && <KeyValue label="Rank / Alpha" mono>{`${cfg.rank ?? 16} / ${cfg.alpha ?? 32}`}</KeyValue>}
+                  <KeyValue label="Gradient Checkpointing">{cfg.gradient_checkpointing ? 'مفعّل' : 'غير مفعّل'}</KeyValue>
+                </>
+              ) : null}
+              {project.method === 'scratch' && (
+                <KeyValue label="المعمارية" mono>{`${cfg.layers ?? '—'} طبقات · ${cfg.hidden ?? '—'} · ${cfg.heads ?? '—'} رؤوس`}</KeyValue>
+              )}
+              {(cfg.data || []).length > 0 && <KeyValue label="ملفات البيانات">{`${(cfg.data || []).length} ملف`}</KeyValue>}
+              {(cfg.pairs || []).length > 0 && <KeyValue label="أزواج (DPO/مولّدة)">{(cfg.pairs || []).length}</KeyValue>}
+              {project.method === 'none' && !project.hasModel && <KeyValue label="النموذج">غير مطلوب — RAG فقط</KeyValue>}
+            </div>
+            {typeof cfg.system === 'string' && cfg.system && (
+              <div className="system-note">
+                <span>توجيه النظام (اللهجة والشخصية)</span>
+                <p>{cfg.system}</p>
+              </div>
+            )}
+            {teach.prompt && teach.providerId && (
+              <div className="system-note">
+                <span>مصدر أسئلة المحادثة</span>
+                <p>{providers[teach.providerId]?.name || teach.providerId} · <span className="ltr">{teach.model || 'لم يُختر نموذج'}</span></p>
+              </div>
+            )}
+          </Card>
+
+          {project.rag.docs.length > 0 && (
+            <Card>
+              <CardHead title="ملفات المعرفة (RAG)" icon={BookOpen} hint={`Top-${project.rag.k} · ${project.rag.size} رمز`} />
+              <div className="doc-list">
+                {project.rag.docs.map((doc) => (
+                  <div className="doc-row" key={doc} title={doc}>
+                    <FileJson size={13} />
+                    <span className="ltr">{doc.split(/[\\/]/).pop()}</span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+
+          <Card>
+            <CardHead title="المخرجات والملفات" icon={FolderOpen} />
+            {project.out ? (
+              <div className="path-row">
+                <small>مجلد النموذج</small>
+                <div><code className="ltr" title={project.out}>{project.out}</code></div>
+                <div className="row-actions">
+                  <Button size="sm" icon={FolderOpen} onClick={() => void api.libOpen(project.dir || project.out || '')}>فتح المجلد</Button>
+                  <Button size="sm" variant="ghost" icon={Copy} onClick={() => void copy(project.out || '', 'مسار النموذج')}>نسخ</Button>
+                </div>
+              </div>
+            ) : (
+              <p className="hint">سيُنشأ مجلد المشروع والنموذج تلقائياً عند بدء التدريب داخل مساحة العمل.</p>
+            )}
+            <div className="kv-list tight">
+              <KeyValue label="أُنشئ">{formatDate(project.created, true)}</KeyValue>
+              <KeyValue label="آخر تحديث">{relativeTime(project.updated)}</KeyValue>
+            </div>
+            {project.status === 'failed' && project.out && (
+              <Button size="sm" icon={CirclePlay} onClick={handleResume} className="resume-btn">متابعة من آخر نقطة (Resume)</Button>
+            )}
+          </Card>
+
+          <div className="detail-brand-note">
+            <span>{BRAND.name}</span> · {BRAND.handle}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

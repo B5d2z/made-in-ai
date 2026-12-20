@@ -1,0 +1,54 @@
+'use strict';
+
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
+const subscribe = (channel, callback) => {
+  const listener = (_event, payload) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
+
+contextBridge.exposeInMainWorld('madeinai', {
+  saveSecret: (name, value) => invoke('secret:save', name, value),
+  deleteSecret: (name) => invoke('secret:delete', name),
+  listSecrets: () => invoke('secret:list'),
+  secretStatus: () => invoke('secret:status'),
+  loadConfig: () => invoke('config:load'),
+  saveConfig: (config) => invoke('config:save', config),
+
+  pickDatasets: () => invoke('dataset:pick'),
+  pickFiles: (extensions) => invoke('file:pick', extensions),
+  analyze: (filePath) => invoke('dataset:analyze', filePath),
+  pathFor: (file) => webUtils.getPathForFile(file),
+
+  startTrain: (payload) => invoke('train:start', payload),
+  stopTrain: (id) => invoke('train:stop', id),
+  onTrain: (callback) => subscribe('train:event', callback),
+
+  chatLoad: (dir) => invoke('chat:load', dir),
+  chatGen: (query) => invoke('chat:gen', query),
+
+  envCheck: () => invoke('env:check'),
+  envInstall: () => invoke('env:install'),
+  onEnvLog: (callback) => subscribe('env:log', callback),
+
+  hfSearch: (query) => invoke('hf:search', query),
+  hfDownload: (payload) => invoke('hf:download', payload),
+  hfCancel: () => invoke('hf:cancel'),
+  onHf: (callback) => subscribe('hf:progress', callback),
+  hwInfo: () => invoke('hw:info'),
+
+  llmChat: (payload) => invoke('llm:chat', payload),
+  listProviderModels: (provider, baseUrl) => invoke('llm:list-models', { provider, baseUrl }),
+  setAppIcon: (dataUrl) => invoke('app:set-icon', dataUrl),
+
+  importFiles: (paths) => invoke('file:import', paths),
+  libList: () => invoke('lib:list'),
+  libOpen: (target) => invoke('lib:open', target),
+  libRemove: (target) => invoke('lib:remove', target),
+  pickDir: () => invoke('dir:pick'),
+
+  exportModel: (dir, modelId) => invoke('model:export', dir, modelId),
+  removeDir: (dir) => invoke('dir:remove', dir),
+});

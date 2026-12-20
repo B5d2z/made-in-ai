@@ -1,0 +1,249 @@
+import { DEFAULT_TRAINER_PROMPT } from '../shared/catalog';
+import type {
+  DpoPair, Project, ProjectCfg, RagConfig, TeachConfig, TeachPair,
+} from '../shared/types';
+import type { MethodChoice } from '../shared/catalog';
+import { defaultRag, defaultTeach } from './config';
+
+export type FinetuneType = 'lora' | 'qlora' | 'full';
+
+export type NewProjectForm = {
+  name: string;
+  modelId: string;
+  description: string;
+  method: MethodChoice;
+  finetune: {
+    type: FinetuneType;
+    base: string;
+    rank: number;
+    alpha: number;
+    epochs: number;
+    lr: string;
+    batch: number;
+    gradientCheckpointing: boolean;
+  };
+  scratch: { layers: number; hidden: number; heads: number; ctx: number };
+  distill: {
+    mode: 'local' | 'api';
+    teacher: string;
+    student: string;
+    teacherProviderId: string;
+    teacherModel: string;
+    topic: string;
+    count: number;
+    temp: number;
+    kl: number;
+    epochs: number;
+  };
+  rag: { base: string; topk: number; size: number };
+  persona: { enabled: boolean; dialect: string; traits: string[]; formality: number; humor: number };
+  data: string[];
+  dpoEnabled: boolean;
+  dpoPairs: DpoPair[];
+  ragEnabled: boolean;
+  ragDocs: string[];
+};
+
+export function initialNewProjectForm(): NewProjectForm {
+  return {
+    name: '',
+    modelId: '',
+    description: '',
+    method: 'finetune',
+    finetune: { type: 'lora', base: '', rank: 16, alpha: 32, epochs: 3, lr: '2e-4', batch: 4, gradientCheckpointing: false },
+    scratch: { layers: 6, hidden: 256, heads: 4, ctx: 256 },
+    distill: { mode: 'local', teacher: '', student: '', teacherProviderId: '', teacherModel: '', topic: '', count: 60, temp: 4, kl: 70, epochs: 2 },
+    rag: { base: '', topk: 5, size: 512 },
+    persona: { enabled: false, dialect: 'خليجي', traits: ['ودود', 'مختصر'], formality: 35, humor: 60 },
+    data: [],
+    dpoEnabled: false,
+    dpoPairs: [],
+    ragEnabled: false,
+    ragDocs: [],
+  };
+}
+
+export function buildPersonaSystem(persona: NewProjectForm['persona']): string | undefined {
+  if (!persona.enabled) return undefined;
+  const traits = persona.traits.length ? persona.traits.join('، ') : 'طبيعي';
+  return `تحدث بلهجة ${persona.dialect}. الأسلوب: ${traits}. الرسمية ${persona.formality}٪ والدعابة ${persona.humor}٪.`;
+}
+
+export function estimateScratch(layers: number, hidden: number) {
+  const params = 12 * layers * hidden * hidden;
+  const format = (value: number) => value >= 1e9 ? `${(value / 1e9).toFixed(2)}B` : `${Math.round(value / 1e6)}M`;
+  return {
+    params,
+    paramsLabel: format(params),
+    memoryGB: ((params * 2) / 1e9).toFixed(params >= 1e9 ? 1 : 2),
+    tokensLabel: `${((params * 20) / 1e9).toFixed(1)}B`,
+  };
+}
+
+export type BuildPayloadResult =
+  | { ok: true; cfg: ProjectCfg; rag: RagConfig; shouldRun: boolean; draft: boolean }
+  | { ok: false; error: string };
+
+export function buildProjectPayload(
+  form: NewProjectForm,
+  generatedPairs: Array<{ prompt: string; response: string }> = [],
+): BuildPayloadResult {
+  const name = form.name.trim();
+  if (!name) return { ok: false, error: 'أدخل اسم المشروع أولاً.' };
+  const system = buildPersonaSystem(form.persona);
+  const useRag = form.method === 'rag' || form.ragEnabled;
+  if (form.method === 'rag' && form.ragDocs.length === 0) {
+    return { ok: false, error: 'أضف ملف معرفة واحداً على الأقل لطريقة RAG، أو اختر طريقة تدريب أخرى.' };
+  }
+  if (form.method !== 'rag' && form.ragEnabled && form.ragDocs.length === 0) {
+    return { ok: false, error: 'أضف ملف معرفة واحداً على الأقل لتفعيل RAG، أو أوقف الخيار.' };
+  }
+  const rag: RagConfig = useRag
+    ? {
+        docs: [...form.ragDocs],
+        k: form.method === 'rag' ? form.rag.topk : Math.max(1, Math.min(20, form.rag.topk)),
+        size: form.method === 'rag' ? form.rag.size : Math.max(128, Math.min(4096, form.rag.size)),
+      }
+    : defaultRag();
+
+  if (form.method === 'finetune') {
+    const ft = form.finetune;
+    const base = ft.base.trim();
+    if (!base) return { ok: false, error: 'حدّد النموذج الأساسي (من Hugging Face أو مجلد محلي).' };
+    const lr = Number.parseFloat(ft.lr);
+    if (!Number.isFinite(lr) || lr <= 0) return { ok: false, error: 'معدل التعلم غير صالح. مثال صحيح: 2e-4' };
+    if (ft.type === 'qlora') {
+    }
+    const dpoPairs = ft.type !== 'full' && form.dpoEnabled
+      ? form.dpoPairs.filter((pair) => pair.prompt.trim() && pair.chosen.trim() && pair.rejected.trim())
+      : [];
+    const draft = form.data.length === 0;
+    const cfg: ProjectCfg = {
+      method: ft.type,
+      base,
+      data: [...form.data],
+      pairs: dpoPairs.map((pair) => ({ prompt: pair.prompt.trim(), chosen: pair.chosen.trim(), rejected: pair.rejected.trim() })),
+      epochs: ft.epochs,
+      batch: ft.batch,
+      lr,
+      rank: ft.rank,
+      alpha: ft.alpha,
+      gradient_checkpointing: ft.gradientCheckpointing,
+      ...(system ? { system } : {}),
+    };
+    return { ok: true, cfg, rag, shouldRun: !draft, draft };
+  }
+
+  if (form.method === 'scratch') {
+    const s = form.scratch;
+    const draft = form.data.length === 0;
+    let heads = Math.max(1, Math.min(s.heads, s.hidden));
+    while (s.hidden % heads !== 0 && heads > 1) heads -= 1;
+    const cfg: ProjectCfg = {
+      method: 'scratch',
+      layers: s.layers, hidden: s.hidden, heads, ctx: s.ctx,
+      epochs: 10, lr: 3e-4, batch: 8,
+      data: [...form.data], pairs: [],
+      ...(system ? { system } : {}),
+    };
+    return { ok: true, cfg, rag, shouldRun: !draft, draft };
+  }
+
+  if (form.method === 'rag') {
+    const base = form.rag.base.trim();
+    if (!base) return { ok: false, error: 'حدّد النموذج الأساسي الذي سيعمل معه RAG.' };
+    const cfg: ProjectCfg = {
+      method: 'none', base, data: [], pairs: [], epochs: 1, lr: 5e-5,
+      ...(system ? { system } : {}),
+    };
+    return { ok: true, cfg, rag, shouldRun: true, draft: false };
+  }
+
+  const dist = form.distill;
+  if (dist.mode === 'local') {
+    const teacher = dist.teacher.trim();
+    const student = dist.student.trim();
+    if (!teacher) return { ok: false, error: 'حدّد نموذج المعلّم المحلي.' };
+    if (!student) return { ok: false, error: 'حدّد نموذج الطالب المحلي.' };
+    if (teacher === student) return { ok: false, error: 'يجب أن يختلف نموذج المعلّم عن نموذج الطالب.' };
+    const draft = form.data.length === 0;
+    const cfg: ProjectCfg = {
+      method: 'distill', teacher, student,
+      temp: dist.temp, kl: dist.kl / 100, epochs: dist.epochs, lr: 5e-5, batch: 2,
+      data: [...form.data], pairs: [],
+      ...(system ? { system } : {}),
+    };
+    return { ok: true, cfg, rag, shouldRun: !draft, draft };
+  }
+
+  const student = dist.student.trim();
+  if (!dist.teacherProviderId) return { ok: false, error: 'اختر مزود API لنموذج المعلّم.' };
+  if (!dist.teacherModel) return { ok: false, error: 'اختر نموذج المعلّم من قائمة نماذج المزود.' };
+  if (!student) return { ok: false, error: 'حدّد النموذج الطالب المحلي.' };
+  if (generatedPairs.length === 0 && form.data.length === 0) {
+    return { ok: false, error: 'اكتب موضوع التقطير لتوليد الأمثلة، أو أضف ملف بيانات.' };
+  }
+  const cfg: ProjectCfg = {
+    method: 'lora', base: student,
+    rank: 16, alpha: 32, epochs: 3, lr: 2e-4, batch: 4,
+    teacherApi: dist.teacherProviderId, teacherModel: dist.teacherModel,
+    data: [...form.data],
+    pairs: generatedPairs.map((pair) => ({ prompt: pair.prompt, response: pair.response })),
+    ...(system ? { system } : {}),
+  };
+  return { ok: true, cfg, rag, shouldRun: true, draft: false };
+}
+
+export function ensureTeach(project: Project): TeachConfig {
+  return {
+    ...defaultTeach(),
+    ...(project.teach || {}),
+    pairs: project.teach?.pairs || [],
+    sessions: project.teach?.sessions || [],
+    runIds: project.teach?.runIds || [],
+  };
+}
+
+export function isDraft(project: Project): boolean {
+  return project.status === 'draft';
+}
+
+function deepClone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+export function buildTeachTrainingConfig(
+  project: Project,
+  teach: TeachConfig,
+  pairsToUse: TeachPair[],
+): { ok: true; cfg: ProjectCfg; baseCfg: ProjectCfg } | { ok: false; error: string } {
+  if (!pairsToUse.length) return { ok: false, error: 'لا توجد أمثلة جديدة للتدريب.' };
+  const baseCfg = deepClone(project.cfg0 || (project.cfg as ProjectCfg));
+  const cfg: ProjectCfg = deepClone(baseCfg);
+  cfg.resume = !!project.hasModel;
+  cfg.epochs = teach.epochs;
+  cfg.pairs = (teach.mode === 1 ? baseCfg.pairs : []).concat(pairsToUse.map((pair) => ({ prompt: pair.q, response: pair.a })));
+  cfg.data = teach.mode === 1 ? baseCfg.data : [];
+  if (cfg.method === 'none' || cfg.method === 'dpo') {
+    Object.assign(cfg, { method: 'lora', rank: cfg.rank || 16, alpha: cfg.alpha || 32, lr: cfg.lr || 2e-4 });
+  }
+  if (!cfg.base && cfg.method !== 'scratch') {
+    return { ok: false, error: 'هذا المشروع بلا نموذج أساسي محدد.' };
+  }
+  return { ok: true, cfg, baseCfg };
+}
+
+export function selectionForTraining(teach: TeachConfig): TeachPair[] {
+  return teach.mode === 1 ? teach.pairs : teach.pairs.filter((pair) => !pair.trained);
+}
+
+export function progressPercent(project: Pick<Project, 'step' | 'total' | 'status'>): number {
+  if (project.total > 0) return Math.max(0, Math.min(100, Math.round((project.step * 100) / project.total)));
+  return project.status === 'ready' ? 100 : 0;
+}
+
+export function latestLoss(project: Pick<Project, 'loss'>): number | null {
+  return project.loss.length ? project.loss[project.loss.length - 1] : null;
+}
+
+export { DEFAULT_TRAINER_PROMPT };

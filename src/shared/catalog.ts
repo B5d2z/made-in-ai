@@ -1,0 +1,244 @@
+import type { LucideIcon } from 'lucide-react';
+import {
+  Activity, Blocks, BookOpen, Box, Boxes, BrainCircuit, Flame, Gauge, Gem, GraduationCap, Layers,
+  Library, MessagesSquare, Monitor, PlusCircle, Route, Server, SlidersHorizontal, Smile, Sparkles, Waves,
+  Wind, Zap,
+} from 'lucide-react';
+import type { ProviderCategory, ProjectStatus } from './types';
+
+export const BRAND = {
+  name: 'MADE IN AI',
+  tagline: 'نماذج ذكاء اصطناعي خاصة بك',
+  handle: '@B5d2z',
+  xUrl: 'https://x.com/B5d2z',
+  year: 2026,
+  version: '0.3.0',
+} as const;
+
+export type ProviderCatalogItem = {
+  id: string;
+  name: string;
+  category: ProviderCategory;
+  description: string;
+  icon: LucideIcon;
+  color: string;
+  needsKey: boolean;
+  baseUrl?: string;
+  baseEditable?: boolean;
+  keyLabel?: string;
+  keyPlaceholder?: string;
+  local?: boolean;
+};
+
+export const PROVIDER_CATEGORY_LABEL: Record<ProviderCategory, string> = {
+  commercial: 'نماذج تجارية',
+  cloud: 'منصات سحابية',
+  local: 'تشغيل محلي',
+  custom: 'مخصصة',
+};
+
+export const PROVIDER_CATALOG: ProviderCatalogItem[] = [
+  {
+    id: 'OpenAI', name: 'OpenAI', category: 'commercial', icon: Sparkles, color: '#8ce0c0',
+    description: 'نماذج GPT للمحادثة وتوليد بيانات التدريب.',
+    needsKey: true, keyLabel: 'مفتاح OpenAI API', keyPlaceholder: 'sk-...',
+  },
+  {
+    id: 'Anthropic', name: 'Anthropic', category: 'commercial', icon: BrainCircuit, color: '#e8b79a',
+    description: 'نماذج Claude للمحادثة والأسئلة العميقة وتوليد البيانات.',
+    needsKey: true, keyLabel: 'مفتاح Anthropic API', keyPlaceholder: 'sk-ant-...',
+  },
+  {
+    id: 'Google Gemini', name: 'Google Gemini', category: 'commercial', icon: Gem, color: '#8fb8ff',
+    description: 'نماذج Gemini من Google للمحادثة والسياقات الطويلة.',
+    needsKey: true, keyLabel: 'مفتاح Google AI Studio', keyPlaceholder: 'AIza...',
+  },
+  {
+    id: 'xAI', name: 'xAI', category: 'commercial', icon: Zap, color: '#e4e6eb',
+    description: 'نماذج Grok من xAI للمحادثة وتوليد البيانات.',
+    needsKey: true, keyLabel: 'مفتاح xAI API', keyPlaceholder: 'xai-...',
+  },
+  {
+    id: 'Mistral AI', name: 'Mistral AI', category: 'commercial', icon: Wind, color: '#ffb26b',
+    description: 'نماذج Mistral المفتوحة والتجارية.',
+    needsKey: true, keyLabel: 'مفتاح Mistral API', keyPlaceholder: '...',
+  },
+  {
+    id: 'DeepSeek', name: 'DeepSeek', category: 'commercial', icon: Waves, color: '#8fa8ff',
+    description: 'نماذج DeepSeek منخفضة التكلفة وقوية في الاستدلال.',
+    needsKey: true, keyLabel: 'مفتاح DeepSeek API', keyPlaceholder: 'sk-...',
+  },
+  {
+    id: 'Groq', name: 'Groq', category: 'cloud', icon: Gauge, color: '#ff9a8a',
+    description: 'استدلال سريع جداً لنماذج مفتوحة شائعة.',
+    needsKey: true, keyLabel: 'مفتاح Groq API', keyPlaceholder: 'gsk_...',
+  },
+  {
+    id: 'Together AI', name: 'Together AI', category: 'cloud', icon: Layers, color: '#9dd6ff',
+    description: 'استضافة نماذج مفتوحة متعددة عبر واجهة متوافقة.',
+    needsKey: true, keyLabel: 'مفتاح Together AI API', keyPlaceholder: '...',
+  },
+  {
+    id: 'Fireworks AI', name: 'Fireworks AI', category: 'cloud', icon: Flame, color: '#ff9fd0',
+    description: 'استضافة سريعة لنماذج مفتوحة.',
+    needsKey: true, keyLabel: 'مفتاح Fireworks API', keyPlaceholder: 'fw_...',
+  },
+  {
+    id: 'OpenRouter', name: 'OpenRouter', category: 'cloud', icon: Route, color: '#c3b5ff',
+    description: 'بوابة واحدة للوصول إلى مئات النماذج من مزودين مختلفين.',
+    needsKey: true, keyLabel: 'مفتاح OpenRouter API', keyPlaceholder: 'sk-or-...',
+  },
+  {
+    id: 'Hugging Face', name: 'Hugging Face', category: 'cloud', icon: Smile, color: '#ffd66b',
+    description: 'الوصول إلى نماذج الاستدلال عبر Hugging Face Router (يتطلب توكن HF).',
+    needsKey: true, keyLabel: 'توكن Hugging Face', keyPlaceholder: 'hf_...',
+  },
+  {
+    id: 'Ollama', name: 'Ollama', category: 'local', icon: Box, color: '#d7dbe4',
+    description: 'تشغيل نماذج مفتوحة محلياً على جهازك عبر Ollama.',
+    needsKey: false, baseUrl: 'http://localhost:11434', baseEditable: true, local: true,
+  },
+  {
+    id: 'LM Studio', name: 'LM Studio', category: 'local', icon: Monitor, color: '#a9c7ff',
+    description: 'خادم محلي متوافق مع OpenAI من تطبيق LM Studio.',
+    needsKey: false, baseUrl: 'http://localhost:1234/v1', baseEditable: true, local: true,
+  },
+  {
+    id: 'vLLM', name: 'vLLM', category: 'local', icon: Server, color: '#a8e6cf',
+    description: 'خادم استدلال محلي عالي الأداء متوافق مع OpenAI.',
+    needsKey: false, baseUrl: 'http://localhost:8000/v1', baseEditable: true, local: true,
+  },
+];
+
+export const PROVIDER_BY_ID: Record<string, ProviderCatalogItem> = Object.fromEntries(
+  PROVIDER_CATALOG.map((item) => [item.id, item]),
+);
+
+export type MethodChoice = 'finetune' | 'scratch' | 'distill' | 'rag';
+
+export type MethodCard = {
+  id: MethodChoice;
+  title: string;
+  short: string;
+  description: string;
+  icon: LucideIcon;
+  badge: string;
+};
+
+export const METHOD_CARDS: MethodCard[] = [
+  {
+    id: 'finetune', title: 'Fine-tuning', short: 'Fine-tuning / LoRA', badge: 'الأكثر شيوعاً',
+    description: 'خصّص نموذجاً جاهزاً ببياناتك أو بمحادثاتك. يدعم LoRA وQLoRA والتدريب الكامل.',
+    icon: SlidersHorizontal,
+  },
+  {
+    id: 'scratch', title: 'من الصفر', short: 'التدريب من الصفر', badge: 'تعلّم وتجربة',
+    description: 'ابنِ نموذج GPT صغيراً خاصاً بك على بياناتك دون الحاجة إلى نموذج أساسي.',
+    icon: Boxes,
+  },
+  {
+    id: 'distill', title: 'التقطير', short: 'Knowledge Distillation', badge: 'نموذج أصغر وأسرع',
+    description: 'انقل معرفة نموذج معلّم كبير إلى نموذج طالب أصغر، محلياً أو عبر مزود API.',
+    icon: GraduationCap,
+  },
+  {
+    id: 'rag', title: 'RAG فقط', short: 'RAG على نموذج جاهز', badge: 'بدون تدريب',
+    description: 'اربط نموذجاً جاهزاً بملفات معرفتك ليجيب منها مباشرة دون إعادة تدريب.',
+    icon: BookOpen,
+  },
+];
+
+export const METHOD_LABEL: Record<string, string> = {
+  scratch: 'من الصفر',
+  lora: 'LoRA',
+  qlora: 'QLoRA',
+  full: 'Full FT',
+  distill: 'Distillation',
+  dpo: 'DPO',
+  none: 'RAG',
+};
+
+export const STATUS_LABEL: Record<ProjectStatus, string> = {
+  draft: 'مسودة',
+  queued: 'في الانتظار',
+  training: 'قيد التدريب',
+  ready: 'جاهز',
+  failed: 'فشل',
+  stopped: 'متوقف',
+};
+
+export const STATUS_TONE: Record<ProjectStatus, 'neutral' | 'info' | 'success' | 'warning' | 'danger'> = {
+  draft: 'neutral',
+  queued: 'info',
+  training: 'info',
+  ready: 'success',
+  failed: 'danger',
+  stopped: 'warning',
+};
+
+export const LEARNABLE_METHODS = ['lora', 'qlora', 'full', 'scratch', 'none', 'dpo'];
+
+export const isLearnable = (method: string) => LEARNABLE_METHODS.includes(method);
+
+export const QUESTION_BANK = [
+  'عرّف بنفسك كأنك تتحدث مع شخص جديد.',
+  'ما الذي تعمل عليه هذه الأيام؟',
+  'كيف تبدأ يومك عادةً؟',
+  'اشرح لي مجال عملك كأنني مبتدئ.',
+  'ما أكثر سؤال يُطرح عليك في عملك وكيف تجيب عنه؟',
+  'كيف ترد على شخص غاضب منك؟',
+  'ما النصيحة التي تكررها دائماً؟',
+  'صف لي أفضل يوم عمل مرّ عليك.',
+  'ما الذي يزعجك في طريقة الناس في التواصل؟',
+  'كيف تقنع شخصاً متردداً؟',
+  'ما الكلمات أو العبارات التي تحب استخدامها؟',
+  'كيف تشرح فكرة معقدة بمثال بسيط؟',
+  'ماذا تفعل عندما لا تعرف الإجابة؟',
+  'ما رأيك في العمل عن بُعد؟',
+  'كيف تعتذر عن خطأ؟',
+  'ما أهم مهارة تعلمتها وكيف؟',
+  'كيف ترد على رسالة رسمية؟',
+  'كيف تتحدث مع صديق قديم؟',
+  'ما أكبر خطأ تعلمت منه؟',
+  'كيف تنهي محادثة بلباقة؟',
+];
+
+export const DEFAULT_TRAINER_PROMPT =
+  'أنت تجري مقابلة ودّية لتتعلم لهجة المستخدم وأسلوب كلامه ومعرفته. اسأل سؤالاً واحداً قصيراً في كل مرة بالعربية، ومتنوعاً (عن حياته ومجاله وآرائه وطريقة شرحه). لا تعلّق على إجابته ولا تشرح، فقط اسأل.';
+
+export const TRAINER_TEMPLATES: Array<{ id: string; label: string; hint: string; prompt: string }> = [
+  { id: 'friendly', label: 'ودّي', hint: 'مقابلة عامة لاكتشاف أسلوبك', prompt: DEFAULT_TRAINER_PROMPT },
+  {
+    id: 'expert', label: 'معمّق في مجالي', hint: 'أسئلة تخصصية تتدرج في الصعوبة',
+    prompt: 'أنت خبير يطرح على المستخدم أسئلة تخصصية معمّقة في مجاله لتستخرج معرفته وطريقته في الشرح. ابدأ بالأساسيات ثم تدرّج للأصعب. سؤال واحد قصير في كل مرة، بلا تعليق على الإجابة.',
+  },
+  {
+    id: 'customer', label: 'محاكاة عميل', hint: 'مواقف واقعية للتدرب على خدمة العملاء',
+    prompt: 'تتقمص دور عميل حقيقي يتواصل مع المستخدم (الذي يمثل الموظف أو الخبير) بطلبات وأسئلة واقعية وبلهجة عامية بسيطة، لتتدرب إجاباته على التعامل مع العملاء. رسالة واحدة قصيرة في كل مرة، وتنوّع بين الاستفسار والشكاء والمفاوضة.',
+  },
+];
+
+export const DIALECTS = ['خليجي', 'مصري', 'شامي', 'مغاربي', 'فصحى'];
+
+export const PERSONA_TRAITS = ['ودود', 'مختصر', 'مرح', 'رسمي', 'خبير', 'صبور'];
+
+export const DIALECT_PREVIEW: Record<string, string> = {
+  خليجي: 'هلا والله! كيف أقدر أخدمك اليوم؟',
+  مصري: 'أهلاً بيك! أقدر أساعدك إزاي النهارده؟',
+  شامي: 'أهلين! كيف فيني ساعدك اليوم؟',
+  مغاربي: 'مرحبا بيك! كيفاش نقدر نعاونك اليوم؟',
+  فصحى: 'أهلاً بك! كيف يمكنني مساعدتك اليوم؟',
+};
+
+export const DEFAULT_QUESTIONS_LIMIT = 40;
+export const SIDEBAR_FOOTER_NOTE = `© ${BRAND.year} MADE IN AI. جميع الحقوق محفوظة.`;
+
+export const LIBRARY_ICONS: Record<string, LucideIcon> = {
+  Projects: Library,
+  Downloads: Box,
+  Datasets: BookOpen,
+  Exports: Activity,
+  Models: Blocks,
+  Chat: MessagesSquare,
+  New: PlusCircle,
+};

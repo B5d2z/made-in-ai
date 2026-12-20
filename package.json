@@ -1,0 +1,80 @@
+{
+  "name": "made-in-ai",
+  "productName": "MADE IN AI",
+  "version": "0.3.0",
+  "description": "MADE IN AI — تطبيق سطح مكتب لبناء وتدريب نماذج الذكاء الاصطناعي الخاصة",
+  "author": "MADE IN AI",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "setup": "node node_modules/electron/install.js",
+    "dev": "concurrently -k \"npm:dev:renderer\" \"npm:dev:electron\"",
+    "dev:renderer": "vite --host 127.0.0.1",
+    "dev:electron": "wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "npm run build && electron .",
+    "preview": "vite preview",
+    "build:native": "npm --prefix native install && npm --prefix native run build",
+    "dist": "npm run build && electron-builder"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-sans-arabic": "^5.2.6",
+    "@fontsource/space-grotesk": "^5.2.6",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-router-dom": "^6.30.0",
+    "zustand": "^5.0.5"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "cross-env": "^7.0.3",
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^2.1.9",
+    "wait-on": "^8.0.3"
+  },
+  "build": {
+    "appId": "ai.madein.app",
+    "productName": "MADE IN AI",
+    "copyright": "Copyright © 2026 MADE IN AI",
+    "files": [
+      "main.js",
+      "preload.js",
+      "analyze.js",
+      "electron/**",
+      "dist/renderer/**",
+      "native/index.js",
+      "native/*.node",
+      "backend/**"
+    ],
+    "asarUnpack": [
+      "native/*.node",
+      "backend/**"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools"
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": "nsis"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Development"
+    }
+  }
+}

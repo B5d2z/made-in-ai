@@ -1,0 +1,250 @@
+export type TrainingMethod = 'scratch' | 'lora' | 'qlora' | 'full' | 'distill' | 'dpo' | 'none';
+
+export type ProjectStatus = 'draft' | 'queued' | 'training' | 'ready' | 'failed' | 'stopped';
+
+export type DpoPair = { prompt: string; chosen: string; rejected: string };
+
+export type RagConfig = { docs: string[]; k: number; size: number };
+
+export type TeachPair = {
+  id: string;
+  q: string;
+  a: string;
+  s: number;
+  t: number;
+  trained: boolean;
+  source?: 'chat' | 'self' | 'file';
+};
+
+export type TeachSession = { id: number; t: number; n: number };
+
+export type TeachConfig = {
+  providerId: string;
+  model: string;
+  prompt: string;
+  template?: string;
+  pairs: TeachPair[];
+  sessions: TeachSession[];
+  mode: 0 | 1;
+  epochs: number;
+  runIds: string[];
+};
+
+export type ProjectCfg = {
+  method: TrainingMethod | string;
+  data: string[];
+  pairs: Array<Record<string, unknown>>;
+  epochs?: number;
+  batch?: number;
+  lr?: number;
+  system?: string;
+  base?: string;
+  rank?: number;
+  alpha?: number;
+  gradient_checkpointing?: boolean;
+  layers?: number;
+  hidden?: number;
+  heads?: number;
+  ctx?: number;
+  teacher?: string;
+  student?: string;
+  temp?: number;
+  kl?: number;
+  teacherApi?: string;
+  teacherModel?: string;
+  [key: string]: unknown;
+};
+
+export type Project = {
+  id: string;
+  modelId: string;
+  name: string;
+  description?: string;
+  method: string;
+  cfg: ProjectCfg;
+  cfg0?: ProjectCfg;
+  status: ProjectStatus;
+  step: number;
+  total: number;
+  phase: string;
+  loss: number[];
+  log: string[];
+  ev: { loss: number; ppl: number } | null;
+  out: string | null;
+  dir?: string;
+  rag: RagConfig;
+  teach?: TeachConfig;
+  hasModel?: boolean;
+  stop?: boolean;
+  created: number;
+  updated: number;
+};
+
+export type DatasetReport = {
+  name: string;
+  path: string;
+  engine?: string;
+  rows: number;
+  invalid: number;
+  empty: number;
+  duplicates: number;
+  quality: number;
+  firstError?: string | null;
+};
+
+export type ModelInfo = {
+  id: string;
+  name?: string;
+  contextLength?: number;
+  created?: number;
+};
+
+export type ProviderCategory = 'commercial' | 'cloud' | 'local' | 'custom';
+
+export type ProviderState = {
+  id: string;
+  name: string;
+  category: ProviderCategory;
+  custom?: boolean;
+  baseUrl?: string;
+  models: ModelInfo[];
+  manualModels: string[];
+  selectedModel: string;
+  selectedModels: string[];
+  connected: boolean;
+  verified: boolean;
+  hasKey?: boolean;
+  keyHint?: string;
+  lastError?: string;
+  lastSync?: number;
+  description?: string;
+};
+
+export type Settings = {
+  name?: string;
+  email?: string;
+  team?: string;
+  language?: string;
+  py?: string;
+  ws?: string;
+  glass?: number;
+  fontSize?: number;
+  reduceMotion?: boolean;
+  tourSeen?: boolean;
+  logo?: string;
+  logoName?: string;
+};
+
+export type AppConfig = {
+  version: 2;
+  settings: Settings;
+  providers: Record<string, ProviderState>;
+  projects: Project[];
+  datasets: DatasetReport[];
+  chatTrainingProjectId?: string;
+  defaultProviderId?: string;
+};
+
+export type HfModel = {
+  id: string;
+  downloads: number;
+  likes: number;
+  gated: boolean;
+  params: number;
+};
+
+export type HfProgress = { repo: string; bytes?: number; expected?: number; done?: boolean; path?: string; error?: string };
+
+export type HwInfo = {
+  ram: number;
+  free: number;
+  cpu: string;
+  cores: number;
+  platform: string;
+  release: string;
+  ws: string;
+  disk: { free: number; total: number } | null;
+  py: string;
+  torch: boolean | null;
+  torchv: string;
+  device: string;
+  gpu: { name: string; vram: number } | null;
+  hf?: boolean;
+};
+
+export type EnvReport = { ok: boolean; torch?: string; device?: string; gpu?: string; vram?: number; hf?: boolean; msg?: string };
+
+export type TrainEvent = {
+  id: string;
+  type: 'progress' | 'log' | 'eval' | 'done' | 'error' | 'exit';
+  step?: number;
+  total?: number;
+  phase?: string;
+  loss?: number;
+  msg?: string;
+  ppl?: number;
+  code?: number;
+};
+
+export type LibraryItem = { name: string; path: string; size: number; mtime: number };
+export type LibrarySection = { name: string; path: string; items: LibraryItem[] };
+export type LibraryData = { root: string; sections: LibrarySection[] };
+
+export type HfMode = 'infer' | 'lora' | 'qlora' | 'full' | 'distill';
+
+export type LlmProviderKey = string;
+
+export type LlmChatPayload = {
+  provider: string;
+  model: string;
+  system?: string;
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  url?: string;
+  max?: number;
+  temperature?: number;
+};
+
+export type MadeInAiApi = {
+  saveSecret(name: string, value: string): Promise<boolean>;
+  deleteSecret(name: string): Promise<boolean>;
+  listSecrets(): Promise<string[]>;
+  secretStatus(): Promise<{ encryption: boolean }>;
+  loadConfig(): Promise<unknown>;
+  saveConfig(config: AppConfig): Promise<boolean>;
+
+  pickDatasets(): Promise<string[]>;
+  pickFiles(extensions: string[]): Promise<string[]>;
+  analyze(path: string): Promise<DatasetReport>;
+  pathFor(file: File): string;
+
+  startTrain(payload: { id: string; modelId: string; name: string; cfg: ProjectCfg }): Promise<{ out: string; dir: string }>;
+  stopTrain(id: string): Promise<boolean>;
+  onTrain(callback: (event: TrainEvent) => void): () => void;
+
+  chatLoad(dir: string): Promise<boolean>;
+  chatGen(query: { text: string; system?: string; docs?: string[]; k?: number; size?: number; max?: number }): Promise<string>;
+
+  envCheck(): Promise<EnvReport>;
+  envInstall(): Promise<boolean>;
+  onEnvLog(callback: (message: string) => void): () => void;
+
+  hfSearch(query: string): Promise<HfModel[]>;
+  hfDownload(payload: { repo: string; expected: number }): Promise<{ path?: string; error?: string }>;
+  hfCancel(): Promise<boolean>;
+  onHf(callback: (event: HfProgress) => void): () => void;
+  hwInfo(): Promise<HwInfo>;
+
+  llmChat(payload: LlmChatPayload): Promise<string>;
+  listProviderModels(provider: string, baseUrl?: string): Promise<ModelInfo[]>;
+
+  setAppIcon(dataUrl: string): Promise<boolean>;
+
+  importFiles(paths: string[]): Promise<string[]>;
+  libList(): Promise<LibraryData>;
+  libOpen(target: string): Promise<boolean>;
+  libRemove(target: string): Promise<boolean>;
+  pickDir(): Promise<string | null>;
+
+  exportModel(dir: string, modelId: string): Promise<string | null>;
+  removeDir(dir: string): Promise<boolean>;
+};
