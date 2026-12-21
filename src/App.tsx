@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { CircleAlert, RefreshCw } from 'lucide-react';
 import { Logo, Wordmark } from './components/Brand';
+import { UpdateHost } from './components/Updates';
 import { Sidebar } from './components/Sidebar';
 import { Tour } from './components/Tour';
 import { HfPickerModal } from './components/HfPickerModal';
@@ -128,6 +129,7 @@ function Shell() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
+      <UpdateHost />
       <Toasts />
       <HfPickerModal />
       <ConfirmHost />

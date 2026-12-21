@@ -69,6 +69,12 @@ Choose native PyTorch or Hugging Face Accelerate for optimization, backpropagati
 4. Open **MADE IN AI** from your desktop on future launches. The shortcut uses the built app directly. Keep the project folder in place and rerun **START.bat** if you move it or change the source code.
 5. To switch the default Arabic interface to English, open **الإعدادات → عام → English**. In **Settings → General**, select **Check environment** to verify the Python runtime and device.
 
+### Updating on Windows
+
+Open **App updates** in the sidebar or **Settings → General**. The app checks the public GitHub main branch on startup and every six hours. Select **Install and restart** to apply the displayed revision. Save any temporary chats first. Updates prepare the interface before restarting and keep the previous files in `.backup`. Git checkouts must be clean and on a main branch that can fast-forward. Packaged builds require a separate installer.
+
+For each feature release, bump the application version and add a bilingual entry to `electron/releases.json`. The first launch after an update shows the new features once. Maintenance revisions use a general improvements message without displaying commit or issue text.
+
 ### Manual setup
 
 Use Node.js 24 LTS with npm and Python 3.11 or 3.12. Run the following from PowerShell.

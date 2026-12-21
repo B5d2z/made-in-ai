@@ -162,6 +162,7 @@ ipcMain.handle('dataset:analyze', (_event, filePath) => {
 
 const runs = new Map();
 ipcMain.handle('train:start', (event, { id, modelId, name, cfg }) => {
+  if (installing) throw Error('Update in progress');
   const slug = String(name || 'project').replace(/[^\w\u0600-\u06FF-]+/g, '_').slice(0, 40) || 'project';
   const dir = path.join(workspace(), 'Projects', `${slug}-${id}`);
   const out = path.join(dir, 'model');
@@ -240,13 +241,16 @@ ipcMain.handle('env:check', () => new Promise((resolve) => {
     catch { resolve({ ok: false, msg: 'تعذّر فحص بيئة التدريب' }); }
   });
 }));
+let envBusy = false;
 ipcMain.handle('env:install', (event) => new Promise((resolve) => {
+  if (envBusy || installing) return resolve(false);
+  envBusy = true;
   const child = spawnPython(['-m', 'pip', 'install', '-r', path.join(BK, 'requirements.txt')]);
   const send = (message) => { if (!event.sender.isDestroyed()) event.sender.send('env:log', message); };
   readLines(child.stdout, send);
   readLines(child.stderr, send);
   child.on('error', (error) => { send(error.message); resolve(false); });
-  child.on('close', (code) => resolve(code === 0));
+  child.on('close', (code) => { envBusy = false; resolve(code === 0); });
 }));
 ipcMain.handle('model:export', async (event, dir, modelId) => {
   const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
@@ -299,6 +303,7 @@ ipcMain.handle('hf:search', async (_event, query) => {
 });
 let downloadProcess = null;
 ipcMain.handle('hf:download', (event, { repo, expected }) => new Promise((resolve) => {
+  if (installing) return resolve({ error: 'Update in progress' });
   if (downloadProcess) return resolve({ error: 'يوجد تنزيل آخر قيد التنفيذ' });
   if (!/^[\w-][\w.-]*(\/[\w-][\w.-]*)?$/.test(repo)) return resolve({ error: 'Invalid model ID' });
   const destination = path.join(workspace(), 'Downloads', repo.replace('/', '--'));
@@ -438,6 +443,50 @@ ipcMain.handle('hw:info', () => new Promise((resolve) => {
     } catch { resolve(base); }
   });
 }));
+
+const updates = require('./electron/updates');
+const canUpdate = !app.isPackaged && process.platform === 'win32';
+let offer = null;
+let installing = false;
+const busy = () => runs.size > 0 || !!downloadProcess || pending.size > 0 || envBusy;
+ipcMain.handle('updates:startup', () => canUpdate ? updates.startup(__dirname) : null);
+ipcMain.handle('updates:check', async () => {
+  if (!canUpdate) return { status: 'unsupported' };
+  if (installing) return { status: 'installing' };
+  try {
+    offer = await updates.check(__dirname);
+    return { status: offer.available ? 'available' : 'current', version: offer.version, sha: offer.sha };
+  } catch {
+    offer = null;
+    return { status: 'offline' };
+  }
+});
+ipcMain.handle('updates:install', async (_event, sha) => {
+  if (!canUpdate || !offer?.available || sha !== offer.sha) return { status: 'changed' };
+  if (installing || busy()) return { status: 'busy' };
+  installing = true;
+  try {
+    const job = await updates.prepare(__dirname, offer);
+    if (busy()) throw Error('busy');
+    const worker = spawn('node.exe', [path.join(job, 'apply.cjs'), String(process.pid)], {
+      cwd: job, detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true,
+    });
+    await new Promise((resolve, reject) => {
+      worker.once('error', reject);
+      worker.once('exit', () => reject(Error('worker')));
+      worker.once('message', message => {
+        if (message === 'ready') resolve();
+        else reject(Error('worker'));
+      });
+    });
+    worker.unref();
+    setTimeout(() => app.quit(), 350);
+    return { status: 'installing' };
+  } catch (error) {
+    installing = false;
+    return { status: ['modified', 'changed', 'busy'].includes(error.message) ? error.message : 'failed' };
+  }
+});
 
 let mainWindow = null;
 function createWindow() {

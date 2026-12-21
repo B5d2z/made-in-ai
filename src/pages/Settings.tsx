@@ -3,6 +3,7 @@ import {
   CircleAlert, CircleCheck, Cpu, Download, FolderOpen, HardDrive, Image as ImageIcon, Info, Languages, Palette, Play, RefreshCw, RotateCcw, Save,
   Settings2, ShieldCheck, Terminal, Upload,
 } from 'lucide-react';
+import { UpdateCard } from '../components/Updates';
 import { Logo, Wordmark } from '../components/Brand';
 import { Button, Card, CardHead, Field, Input, KeyValue, Segmented, Slider, Spinner, Switch, Tag } from '../components/ui';
 import { getLocale, setLocalePreference, type Locale } from '../i18n';
@@ -244,6 +245,7 @@ export function Settings() {
       {tab === 'general' && (
         <div className="settings-layout">
           <div className="settings-main">
+            <UpdateCard />
             <Card>
               <CardHead
                 title="لغة الواجهة"
@@ -403,7 +405,7 @@ export function Settings() {
                   <HardDrive size={15} />
                   <div>
                     <b>كل شيء محلي</b>
-                    <span>الإعدادات والمشاريع والنماذج تبقى على جهازك؛ لا يُرسل شيء إلا للمزود الذي تربطه بنفسك.</span>
+                    <span>تبقى مشاريعك ونماذجك على جهازك. يتصل التطبيق بـ GitHub للتحقق من التحديثات دون إرسال ملفاتك.</span>
                   </div>
                 </div>
               </div>

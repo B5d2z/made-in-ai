@@ -1,4 +1,5 @@
 {
+  "تبقى مشاريعك ونماذجك على جهازك. يتصل التطبيق بـ GitHub للتحقق من التحديثات دون إرسال ملفاتك.": "Projects and models stay on your device. The app checks GitHub for updates without sending your files.",
   "أدخل معرّف النموذج.": "Enter the model ID.",
   "ابدأ بحرف أو رقم واستخدم حتى 100 حرف دون مسافات، مثل team/model-v1.": "Start with a letter or number. Use up to 100 characters without spaces, such as team/model-v1.",
   "هذا المعرّف مستخدم في مشروع آخر.": "Another project is using this ID.",
@@ -1274,5 +1275,25 @@
   "حتى 14B": "Up to 14B",
   "حتى 32B": "Up to 32B",
   "حتى 70B": "Up to 70B",
-  "حتى 120B": "Up to 120B"
+  "حتى 120B": "Up to 120B",
+  "تحقق من أحدث نسخة على GitHub.": "Check for the latest version on GitHub.",
+  "جارٍ التحقق من التحديثات…": "Checking for updates…",
+  "أنت تستخدم أحدث نسخة.": "You’re up to date.",
+  "يتوفر تحديث جديد": "An update is available",
+  "جارٍ تجهيز التحديث. سيُعاد فتح التطبيق تلقائياً.": "Preparing your update. The app will reopen automatically.",
+  "انتظر انتهاء التدريب أو التنزيل أو التوليد ثم أعد المحاولة.": "Wait for active training, downloads or generation to finish, then try again.",
+  "تعذّر الاتصال بـ GitHub. تحقق من اتصالك وأعد المحاولة.": "Could not reach GitHub. Check your connection and try again.",
+  "تغيّرت النسخة المتاحة. تحقّق من جديد.": "The available version changed. Check again.",
+  "احفظ تعديلاتك المحلية في Git وتأكد أن فرع main يمكن تحديثه مباشرة.": "Save your local edits in Git and make sure main can fast-forward.",
+  "لم يكتمل التحديث. أعد المحاولة من الإعدادات.": "The update could not be completed. Try again in Settings.",
+  "التحديث المباشر متاح لنسخة ويندوز التي تعمل من مجلد المشروع.": "In-app updates are available for Windows installations running from the project folder.",
+  "تحديث متاح": "Update available",
+  "تحديث التطبيق": "App updates",
+  "تحديث الآن": "Update now",
+  "التحقق من التحديثات": "Check for updates",
+  "تثبيت وإعادة التشغيل": "Install and restart",
+  "جارٍ التجهيز…": "Preparing…",
+  "سيتم تحديث ملفات التطبيق من GitHub وإعادة تشغيله. احفظ عملك أولاً، بما فيه المحادثات المؤقتة.": "The app will update from GitHub and restart. Save your work first, including temporary chats.",
+  "ما الجديد؟": "What’s new?",
+  "تحسينات في الأداء والاستقرار وحلّ بعض المشكلات.": "Performance and stability improvements and general fixes."
 }

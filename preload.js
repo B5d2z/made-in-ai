@@ -10,6 +10,9 @@ const subscribe = (channel, callback) => {
 };
 
 contextBridge.exposeInMainWorld('madeinai', {
+  updateStartup: () => invoke('updates:startup'),
+  checkUpdate: () => invoke('updates:check'),
+  installUpdate: (sha) => invoke('updates:install', sha),
   saveSecret: (name, value) => invoke('secret:save', name, value),
   deleteSecret: (name) => invoke('secret:delete', name),
   listSecrets: () => invoke('secret:list'),

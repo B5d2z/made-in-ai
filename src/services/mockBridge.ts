@@ -38,6 +38,9 @@ export function createMockBridge(): MadeInAiApi {
   };
 
   return {
+    async updateStartup() { return null; },
+    async checkUpdate() { return { status: 'unsupported' }; },
+    async installUpdate() { return { status: 'unsupported' }; },
     async saveSecret(name, value) {
       secrets[name] = value;
       return true;

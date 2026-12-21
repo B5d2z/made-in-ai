@@ -206,7 +206,17 @@ export type LlmChatPayload = {
   temperature?: number;
 };
 
+export type UpdateResult = {
+  status: 'available' | 'current' | 'offline' | 'unsupported' | 'installing' | 'busy' | 'changed' | 'modified' | 'failed';
+  version?: string;
+  sha?: string;
+};
+export type UpdateNews = { show: boolean; failed: boolean; features: Array<{ ar: string; en: string }> };
+
 export type MadeInAiApi = {
+  updateStartup(): Promise<UpdateNews | null>;
+  checkUpdate(): Promise<UpdateResult>;
+  installUpdate(sha: string): Promise<UpdateResult>;
   saveSecret(name: string, value: string): Promise<boolean>;
   deleteSecret(name: string): Promise<boolean>;
   listSecrets(): Promise<string[]>;

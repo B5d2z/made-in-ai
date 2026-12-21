@@ -4740,3 +4740,39 @@
 @media (max-width: 920px) {
   .local-layout { grid-template-columns: 1fr; grid-template-rows: 60vh auto; flex: none; }
 }
+
+.update-link {
+  background: var(--panel);
+  font: inherit;
+  font-size: 1.12em;
+  cursor: pointer;
+  width: 100%;
+}
+.update-link.ready {
+  color: var(--success);
+  border-color: rgba(74,222,156,.25);
+  background: rgba(74,222,156,.06);
+}
+.update-link i {
+  width: 7px;
+  height: 7px;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 9px rgba(74,222,156,.5);
+}
+.update-row { flex-wrap: wrap; gap: 12px; }
+.update-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: .92em;
+}
+.update-status b, .update-news svg { color: var(--success); }
+.update-meta { color: var(--silver); font-family: var(--font-lat); font-weight: 600; }
+.update-news { display: grid; gap: 10px; }
+.update-news p { display: flex; gap: 10px; align-items: baseline; line-height: 1.75; }
+.update-news svg { flex-shrink: 0; transform: translateY(3px); }

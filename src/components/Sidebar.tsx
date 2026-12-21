@@ -7,6 +7,7 @@ import { BRAND } from '../shared/catalog';
 import { cx } from '../shared/utils';
 import { useAppStore } from '../store/useAppStore';
 import { useUiStore } from '../store/useUiStore';
+import { SidebarUpdate } from './Updates';
 import { Logo, Wordmark } from './Brand';
 
 type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; tour?: string; badge?: 'projects' | 'pairs' | 'providers' };
@@ -97,6 +98,7 @@ export function Sidebar() {
       </nav>
 
       <div className="sidebar-foot">
+        <SidebarUpdate />
         <div className="sidebar-foot-row">
           <span className="foot-version" dir="ltr">v{BRAND.version}</span>
           <a className="x-link" href={BRAND.xUrl} target="_blank" rel="noreferrer" title="حساب MADE IN AI على منصة X">

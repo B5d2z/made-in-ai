@@ -54,5 +54,8 @@ if ((Hash 'backend\requirements.txt') -ne $rq0) {
 }
 
 Get-ChildItem (Join-Path $root '.backup') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{8}-\d{6}$' } | Sort-Object Name -Descending | Select-Object -Skip 5 | Remove-Item -Recurse -Force
+$statusFile = Join-Path $root '.backup\update-state.json'
+$receipt = @{ version = $installed.version; pending = $true } | ConvertTo-Json -Compress
+[IO.File]::WriteAllText($statusFile, $receipt)
 Write-Host 'Update complete.'
 exit 0
