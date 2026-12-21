@@ -1,10 +1,8 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title MADE IN AI - Update
-echo ============================================
-echo    MADE IN AI  -  Update
-echo ============================================
+title MADE IN AI Update
+echo MADE IN AI Update
 echo Close MADE IN AI before updating.
 echo.
 set "ZIPARG=%~1"

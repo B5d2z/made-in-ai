@@ -2,10 +2,9 @@
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
-title MADE IN AI - Setup and Start
-echo ============================================
-echo    MADE IN AI  -  By GenssisAI
-echo ============================================
+title MADE IN AI
+echo MADE IN AI
+echo By GenssisAI
 echo.
 
 where node >nul 2>&1
