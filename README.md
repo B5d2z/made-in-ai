@@ -60,12 +60,13 @@ Train a small transformer from scratch or fine-tune an existing model on your co
 
 ### Manual setup
 
-Use Node.js 22 or later with npm and Python 3.11 or 3.12. Run the following from PowerShell.
+Use Node.js 24 LTS with npm and Python 3.11 or 3.12. Run the following from PowerShell.
 
 ```powershell
 git clone https://github.com/B5d2z/made-in-ai.git
 cd made-in-ai
 npm ci
+npm run setup
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
 .\.venv\Scripts\python.exe backend/selftest.py
@@ -147,13 +148,13 @@ The desktop app stores settings in Electron's user data directory and saves prov
 | `npm test` | Run the Vitest suite |
 | `npm run build` | Build the React interface into `dist/renderer` |
 | `npm run build:native` | Build the optional Rust JSONL analyzer with Cargo |
-| `npm run dist` | Package the desktop app in `release/` |
+| `npm run dist` | Fetch the pinned electron-builder tool on demand and package the desktop app in `release/` |
 
 Opening the Vite URL in a browser uses a preview bridge with simulated training. Provider discovery can still make network requests. Preview keys stay in memory until the page closes or reloads.
 
 The [React interface](src/) calls a narrow [preload bridge](preload.js). The [Electron main process](main.js) manages local files, [provider requests](electron/providers.js), and the Python worker. Dataset analysis uses [JavaScript](analyze.js) when the [Rust module](native/src/lib.rs) is unavailable. Packaged builds still need a Python environment with the [training dependencies](backend/requirements.txt).
 
-If Electron reports a missing binary after installation, run `npm run setup` and retry `npm start`.
+The first `npm run setup` downloads the desktop runtime from GitHub Releases through the official Electron installer. If the download is interrupted, check network access and rerun `npm run setup` before `npm start`.
 
 ## Rights
 

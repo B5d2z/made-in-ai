@@ -7,6 +7,7 @@ const LANG_KEY = 'mia_lang';
 const DICT = en as Record<string, Entry>;
 
 function readStoredLocale(): Locale {
+  if (typeof window === 'undefined') return 'ar';
   try {
     return localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'ar';
   } catch {

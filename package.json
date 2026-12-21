@@ -1,14 +1,14 @@
 {
   "name": "made-in-ai",
   "productName": "MADE IN AI",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "MADE IN AI — تطبيق سطح مكتب لبناء وتدريب نماذج الذكاء الاصطناعي الخاصة",
   "author": "MADE IN AI",
   "license": "UNLICENSED",
   "private": true,
   "main": "main.js",
   "scripts": {
-    "setup": "node node_modules/electron/install.js",
+    "setup": "install-electron",
     "dev": "concurrently -k \"npm:dev:renderer\" \"npm:dev:electron\"",
     "dev:renderer": "vite --host 127.0.0.1",
     "dev:electron": "wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .",
@@ -18,7 +18,7 @@
     "start": "npm run build && electron .",
     "preview": "vite preview",
     "build:native": "npm --prefix native install && npm --prefix native run build",
-    "dist": "npm run build && electron-builder"
+    "dist": "npm run build && npm exec --yes --package=electron-builder@26.18.0 -- electron-builder"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-arabic": "^5.2.6",
@@ -26,7 +26,7 @@
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-router-dom": "^6.30.0",
+    "react-router-dom": "^7.18.8",
     "zustand": "^5.0.5"
   },
   "devDependencies": {
@@ -34,15 +34,14 @@
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
-    "@vitejs/plugin-react": "^4.4.1",
-    "concurrently": "^9.1.2",
-    "cross-env": "^7.0.3",
-    "electron": "^33.4.11",
-    "electron-builder": "^25.1.8",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "cross-env": "^10.1.0",
+    "electron": "45.8.2",
     "typescript": "^5.8.3",
-    "vite": "^6.3.5",
-    "vitest": "^2.1.9",
-    "wait-on": "^8.0.3"
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "wait-on": "^9.5.1"
   },
   "build": {
     "appId": "ai.madein.app",
@@ -76,5 +75,8 @@
       "target": "AppImage",
       "category": "Development"
     }
+  },
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   }
 }

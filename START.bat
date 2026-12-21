@@ -9,6 +9,12 @@ echo.
 
 where node >nul 2>&1
 if errorlevel 1 goto install_node
+node -e "const [major,minor]=process.versions.node.split('.').map(Number);process.exit((major===22 && minor>=12) || major===24 || major>=26 ? 0 : 1)"
+if errorlevel 1 (
+  echo Please install Node.js 24 LTS or newer supported LTS from https://nodejs.org and reopen START.bat.
+  pause
+  exit /b 1
+)
 echo [1/5] Node.js OK
 goto node_ok
 :install_node
@@ -48,28 +54,25 @@ exit /b 1
 :py_ok
 echo [2/5] Python OK
 
-if exist "node_modules\electron" if exist "node_modules\.bin\vite.cmd" if exist "node_modules\react" if exist "node_modules\zustand" goto npm_ok
-echo [3/5] Installing app packages. First time only, takes a few minutes...
-call npm install
+if not exist "node_modules\.bin\install-electron.cmd" goto install_packages
+if not exist "node_modules\.bin\vite.cmd" goto install_packages
+node -e "const fs=require('node:fs');const lock=require('./package-lock.json');const pkg=require('./package.json');for(const n of Object.keys({...pkg.dependencies,...pkg.devDependencies})){const dir='node_modules/'+n;if(!fs.existsSync(dir+'/package.json') || require('./'+dir+'/package.json').version!==lock.packages[dir].version)process.exit(1)}"
+if not errorlevel 1 goto npm_ok
+:install_packages
+echo [3/5] Installing app packages...
+call npm ci --include=dev --no-fund
 if errorlevel 1 goto fail
 :npm_ok
-set "ELECTRON_SKIP_BINARY_DOWNLOAD="
-node node_modules\electron\install.js
-if exist "node_modules\electron\path.txt" goto electron_ok
-echo Electron binary was not installed by npm. Downloading it directly...
-for /f "usebackq delims=" %%v in (`node -p "require('./node_modules/electron/package.json').version"`) do set "EV=%%v"
-set "EA=x64"
-if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "EA=arm64"
-set "EZ=%TEMP%\electron-v%EV%.zip"
-powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/electron/electron/releases/download/v%EV%/electron-v%EV%-win32-%EA%.zip' -OutFile '%EZ%'"
-if errorlevel 1 goto fail
-if exist "node_modules\electron\dist" rmdir /s /q "node_modules\electron\dist"
-powershell -NoProfile -Command "Expand-Archive -Force -Path '%EZ%' -DestinationPath 'node_modules\electron\dist'"
-if errorlevel 1 goto fail
-powershell -NoProfile -Command "[IO.File]::WriteAllText('node_modules\electron\path.txt','electron.exe')"
-del "%EZ%" >nul 2>&1
-:electron_ok
+echo [3/5] Checking Electron. The first download can take a few minutes...
+call npm run setup
+if errorlevel 1 goto electron_fail
+if not exist "node_modules\electron\dist\electron.exe" goto electron_fail
 echo [3/5] App packages OK
+goto electron_ok
+:electron_fail
+echo Could not install Electron. Check access to GitHub Releases and run START.bat again.
+goto fail
+:electron_ok
 
 if exist ".venv\.ready" goto env_ok
 echo [4/5] Preparing the training environment. First time only, large download...

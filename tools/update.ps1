@@ -26,12 +26,13 @@ if ($incoming.name -ne $installed.name -or !$incoming.version -or
     [version]$incoming.version -lt [version]$installed.version) {
   throw "Update rejected. Use MADE IN AI $($installed.version) or newer."
 }
-foreach ($item in @('src\App.tsx', 'index.html', 'main.js', 'preload.js', 'vite.config.ts', 'electron\providers.js', 'public\icon.png')) {
+foreach ($item in @('src\App.tsx', 'package-lock.json', 'index.html', 'main.js', 'preload.js', 'vite.config.ts', 'electron\providers.js', 'public\icon.png')) {
   if (!(Test-Path -LiteralPath (Join-Path $src $item) -PathType Leaf)) { throw "Incomplete update. Missing $item" }
 }
 
 function Hash($p) { if (Test-Path $p) { (Get-FileHash $p -Algorithm SHA256).Hash } else { '' } }
 $pk0 = Hash 'package.json'
+$lock0 = Hash 'package-lock.json'
 $rq0 = Hash 'backend\requirements.txt'
 
 $bk = Join-Path $root ('.backup\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
@@ -42,9 +43,9 @@ robocopy $src $root /E /XD node_modules .venv .backup .git dist release /XF UPDA
 if ($LASTEXITCODE -ge 8) { Write-Host 'Copy failed.'; exit 1 }
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 
-if ((Hash 'package.json') -ne $pk0) {
-  Write-Host 'App packages changed. Running npm install...'
-  npm install
+if ((Hash 'package.json') -ne $pk0 -or (Hash 'package-lock.json') -ne $lock0) {
+  Write-Host 'App packages changed. Running npm ci...'
+  npm ci --include=dev --no-fund
   if ($LASTEXITCODE -ne 0) { exit 1 }
 }
 if ((Hash 'backend\requirements.txt') -ne $rq0) {
