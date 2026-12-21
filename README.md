@@ -1,9 +1,10 @@
 <div align="center">
   <img src="public/icon.png" width="96" height="96" alt="MADE IN AI logo">
   <h1>MADE IN AI</h1>
-  <p><strong>Train, test, and export language models from your desktop.</strong></p>
-  <p>Arabic and English · Local training with PyTorch · Optional model providers</p>
+  <h2>Train your AI by chatting with it!</h2>
+  <p>Answer questions in your own words. MADE IN AI turns your replies into training examples you can review, train on, and test locally.</p>
   <p>
+    <a href="#how-chat-training-works">Chat training</a> ·
     <a href="#quick-start">Quick start</a> ·
     <a href="#your-first-project">First project</a> ·
     <a href="#model-ids">Model IDs</a> ·
@@ -11,9 +12,36 @@
   </p>
 </div>
 
-[![Six local models with training curves and controls for testing and export](docs/screenshots/models.png)](docs/screenshots/models.png)
+[![Chat training turns two replies about library cards and borrowing books into two new examples, ready for the next training run](docs/screenshots/chat-training.png)](docs/screenshots/chat-training.png)
 
-MADE IN AI brings dataset preparation, training runs, and model testing into one desktop workspace. Start with a small byte-level transformer, fine-tune an existing model, or connect a model to your own documents. You can run the first training exercise on a CPU without a provider account.
+## How chat training works
+
+Imagine building an assistant for your local library. You want it to sound like the person at the front desk. Open **Chat training**, pick your project, and give the trainer a role.
+
+> **Trainer prompt**<br>
+> Play a first-time library visitor. Ask one short question at a time about borrowing books, getting a card, or finding a quiet place to read.
+
+| The trainer asks | You teach it how to answer |
+| --- | --- |
+| I just moved here. How do I get a library card? | Welcome! Bring a photo ID and proof of address. Your first card is free. |
+| Can I borrow books the same day? | Yes! You can take home up to 10 books today. |
+
+1. **Start a conversation.** Choose a connected model for custom questions, or use the built-in Arabic question bank offline. Select **Start session**.
+2. **Build a dataset as you talk.** Each reply is saved with its question. Open **Examples** to review the pairs and remove any you want to leave out.
+3. **Choose when to train.** In **Setup**, select **New only** to continue from your last checkpoint or include all saved examples. Click **Start training** to update the model.
+4. **Try a question it hasn't seen.** Open **Test model** and ask *“I signed up this morning. Can I take five books home?”* Check whether the reply gets both the borrowing rule and the tone right.
+
+## What else can you teach it?
+
+- **Your voice.** Pick an Arabic dialect such as Gulf, Egyptian, Levantine, or Maghrebi. Adjust formality, humor, and personality to suit your audience.
+- **Your subject.** Use **Self-training** to generate examples about a topic with a connected model, or import question–answer pairs from JSONL, JSON, or CSV.
+- **Your documents.** Connect a model to local notes or manuals with retrieval-augmented generation. It can use relevant passages at answer time without retraining.
+
+## Track your models
+
+Train a small transformer from scratch or fine-tune an existing model on your computer. Compare loss curves, test a saved model, and export its files from the same workspace. Switch between English and right-to-left Arabic at any time.
+
+[![Six local models with training curves and controls for testing and export](docs/screenshots/models.png)](docs/screenshots/models.png)
 
 | Review a training run | Compare runs in Arabic |
 | --- | --- |
@@ -50,10 +78,10 @@ The self-test trains a tiny model in a temporary directory, reloads it, and gene
 
 ## Your first project
 
-1. Open **New project**. Give the project a name and enter a local model ID such as `support/assistant-v1`.
-2. Choose **From scratch** and start with a small configuration. Save a draft to collect examples through **Chat training**, or attach a UTF-8 JSONL dataset.
-3. Start training and watch the loss and progress in the project details.
-4. Open **Test model** to try a prompt. Use **Deploy & export** to copy the resulting files to a folder you choose.
+1. Open **New project**. Give the project a name and enter a local model ID such as `library/guide-v1`.
+2. Choose **Fine-tuning** with a compatible base model for a conversational assistant. For a small CPU experiment, choose **From scratch**.
+3. Select **Save as draft** and [collect your first examples in chat](#how-chat-training-works). You can also attach a UTF-8 JSONL dataset.
+4. Start training, monitor the loss curve, and try your own prompts in **Test model**. Use **Deploy & export** to copy the resulting files to a folder you choose.
 
 ### Training and retrieval
 
