@@ -112,11 +112,12 @@ export function Dashboard() {
       <div className="dash-hero">
         <div className="dash-hero-main">
           <div className="hero-badge"><Logo size={18} /> <Wordmark compact /> <span>· مساحة عملك الخاصة</span></div>
-          <h1>ابنِ نموذجك الخاص، بصوتك ومعرفتك.</h1>
+          <h1 dir="ltr">{BRAND.tagline}</h1>
           <p>اختر طريقة البناء، علّم النموذج بالمحادثة، درّبه على جهازك، ثم اختبره وصدّره — كل ذلك في مكان واحد.</p>
           <div className="hero-actions">
             <Button variant="primary" size="lg" icon={PlusCircle} onClick={() => navigate('/new')}>مشروع جديد</Button>
             <Button size="lg" icon={MessagesSquare} onClick={() => navigate('/chat-training')}>التدريب بالمحادثة</Button>
+            <Button size="lg" onClick={() => navigate('/chat')}>دردشة محلية</Button>
             <Button variant="ghost" size="lg" onClick={openTour}>جولة تعريفية</Button>
           </div>
         </div>

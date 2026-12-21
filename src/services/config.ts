@@ -176,7 +176,7 @@ function fixTeach(raw: any, legacyPv: Record<string, any> | null, providers: Rec
     pairs,
     sessions: fixSessions(raw.sessions, pairs),
     mode: raw.mode === 1 ? 1 : 0,
-    epochs: Number.isFinite(Number(raw.epochs)) ? Math.max(1, Math.min(10, Number(raw.epochs))) : 2,
+    epochs: Number.isFinite(Number(raw.epochs)) ? Math.max(1, Math.min(100, Number(raw.epochs))) : 2,
     runIds: Array.isArray(raw.runIds) ? raw.runIds.map(String) : [],
   };
 }

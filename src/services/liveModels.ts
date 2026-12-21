@@ -180,7 +180,7 @@ export async function fetchHfModels(query: string, token: string | null): Promis
   url.searchParams.set('filter', 'text-generation');
   url.searchParams.set('sort', 'downloads');
   url.searchParams.set('direction', '-1');
-  url.searchParams.set('limit', '40');
+  url.searchParams.set('limit', '100');
   if (query) url.searchParams.set('search', query);
   ['safetensors', 'downloads', 'likes', 'gated'].forEach((name) => url.searchParams.append('expand[]', name));
   const run = (auth: boolean) => getJson(url.toString(), auth && token ? { Authorization: `Bearer ${token}` } : {}, 25000);
@@ -196,6 +196,7 @@ export async function fetchHfModels(query: string, token: string | null): Promis
     downloads: Number(model.downloads) || 0,
     likes: Number(model.likes) || 0,
     gated: !!model.gated,
+    bytes: Number(model.safetensors?.totalFileSize) || 0,
     params: (model.safetensors && Number(model.safetensors.total)) || 0,
   })).filter((model) => model.id);
 }

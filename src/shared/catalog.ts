@@ -8,11 +8,11 @@ import type { ProviderCategory, ProjectStatus } from './types';
 
 export const BRAND = {
   name: 'MADE IN AI',
-  tagline: 'نماذج ذكاء اصطناعي خاصة بك',
+  tagline: 'Build your AI. Teach it. Own it.',
   handle: '@B5d2z',
   xUrl: 'https://x.com/B5d2z',
   year: 2026,
-  version: '0.3.1',
+  version: '0.4.0',
 } as const;
 
 export type ProviderCatalogItem = {

@@ -15,6 +15,7 @@ import { Dashboard } from './pages/Dashboard';
 import { NewProject } from './pages/NewProject';
 import { Projects } from './pages/Projects';
 import { ProjectDetail } from './pages/ProjectDetail';
+import { LocalChat } from './pages/LocalChat';
 import { ChatTraining } from './pages/ChatTraining';
 import { TestModel } from './pages/TestModel';
 import { Datasets } from './pages/Datasets';
@@ -114,6 +115,7 @@ function Shell() {
           <Route path="/new" element={<NewProject />} />
           <Route path="/projects" element={<Projects />} />
           <Route path="/projects/:id" element={<ProjectDetail />} />
+          <Route path="/chat" element={<LocalChat />} />
           <Route path="/chat-training" element={<ChatTraining />} />
           <Route path="/test" element={<TestModel />} />
           <Route path="/datasets" element={<Datasets />} />

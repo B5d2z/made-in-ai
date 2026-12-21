@@ -105,6 +105,7 @@ const spawnPython = (args, env = {}) => spawn(pythonCommand(), args, {
   env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1', ...env },
 });
 const readLines = (stream, cb) => {
+  stream.setEncoding('utf8');
   let buffer = '';
   stream.on('data', (chunk) => {
     buffer += chunk;
@@ -225,8 +226,9 @@ const inferenceCall = (payload) => new Promise((resolve, reject) => {
     reject(error);
   }
 });
-ipcMain.handle('chat:load', (_event, dir) => inferenceCall({ cmd: 'load', dir }).then(() => true));
-ipcMain.handle('chat:gen', (_event, query) => inferenceCall({ cmd: 'gen', ...query }).then((payload) => payload.text));
+ipcMain.handle('chat:load', (_event, dir, raw = false) => inferenceCall({ cmd: 'load', dir, raw }).then(() => true));
+ipcMain.handle('chat:unload', () => inferenceServer ? inferenceCall({ cmd: 'unload' }).then(() => true) : true);
+ipcMain.handle('chat:gen', (_event, query) => inferenceCall({ ...query, cmd: 'gen' }).then((payload) => payload.text));
 
 ipcMain.handle('env:check', () => new Promise((resolve) => {
   const child = spawnPython([TRAINER, 'check']);
@@ -278,7 +280,7 @@ ipcMain.handle('hf:search', async (_event, query) => {
   url.searchParams.set('filter', 'text-generation');
   url.searchParams.set('sort', 'downloads');
   url.searchParams.set('direction', '-1');
-  url.searchParams.set('limit', '40');
+  url.searchParams.set('limit', '100');
   if (query) url.searchParams.set('search', query);
   ['safetensors', 'downloads', 'likes', 'gated'].forEach((name) => url.searchParams.append('expand[]', name));
   const token = hfToken();
@@ -291,12 +293,14 @@ ipcMain.handle('hf:search', async (_event, query) => {
     downloads: model.downloads || 0,
     likes: model.likes || 0,
     gated: !!model.gated,
+    bytes: Number(model.safetensors?.totalFileSize) || 0,
     params: (model.safetensors && model.safetensors.total) || 0,
   }));
 });
 let downloadProcess = null;
 ipcMain.handle('hf:download', (event, { repo, expected }) => new Promise((resolve) => {
   if (downloadProcess) return resolve({ error: 'يوجد تنزيل آخر قيد التنفيذ' });
+  if (!/^[\w-][\w.-]*(\/[\w-][\w.-]*)?$/.test(repo)) return resolve({ error: 'Invalid model ID' });
   const destination = path.join(workspace(), 'Downloads', repo.replace('/', '--'));
   fs.mkdirSync(destination, { recursive: true });
   const token = hfToken();

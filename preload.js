@@ -26,7 +26,8 @@ contextBridge.exposeInMainWorld('madeinai', {
   stopTrain: (id) => invoke('train:stop', id),
   onTrain: (callback) => subscribe('train:event', callback),
 
-  chatLoad: (dir) => invoke('chat:load', dir),
+  chatLoad: (dir, raw) => invoke('chat:load', dir, raw),
+  chatUnload: () => invoke('chat:unload'),
   chatGen: (query) => invoke('chat:gen', query),
 
   envCheck: () => invoke('env:check'),

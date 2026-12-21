@@ -168,6 +168,7 @@ export function TestModel() {
         }
       }
       const reply = await api.chatGen({
+        dir: target.out || undefined,
         text,
         system: typeof target.cfg.system === 'string' ? target.cfg.system : '',
         docs: ragActive ? target.rag.docs : [],

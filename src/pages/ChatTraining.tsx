@@ -1020,7 +1020,7 @@ export function ChatTraining() {
 
                   <div className="side-block">
                     <div className="side-block-title"><GraduationCap size={13} /> إعدادات التدريب</div>
-                    <Slider label="عدد الدورات (Epochs)" value={teach.epochs} min={1} max={5} unit="دورة" onChange={(value) => patchTeach((current) => ({ ...current, epochs: value }))} />
+                    <Slider label="عدد الدورات (Epochs)" value={teach.epochs} min={1} max={100} unit="دورة" onChange={(value) => patchTeach((current) => ({ ...current, epochs: value }))} />
                     <div className="field">
                       <span className="label">الأمثلة المستخدمة في التدريب</span>
                       <Segmented

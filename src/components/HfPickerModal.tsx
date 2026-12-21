@@ -8,7 +8,7 @@ import { useAppStore } from '../store/useAppStore';
 import { toast, useUiStore } from '../store/useUiStore';
 import { Button, Input, Modal, Spinner, Tag } from './ui';
 
-type SizeFilter = 'all' | '1' | '3' | '8' | 'fit';
+type SizeFilter = 'all' | '1' | '3' | '8' | '14' | '32' | '70' | '120' | 'large' | 'fit';
 
 const FILTERS: Array<{ id: SizeFilter; label: string }> = [
   { id: 'all', label: 'الكل' },
@@ -16,6 +16,11 @@ const FILTERS: Array<{ id: SizeFilter; label: string }> = [
   { id: '1', label: 'حتى 1B' },
   { id: '3', label: 'حتى 3B' },
   { id: '8', label: 'حتى 8B' },
+  { id: '14', label: 'حتى 14B' },
+  { id: '32', label: 'حتى 32B' },
+  { id: '70', label: 'حتى 70B' },
+  { id: '120', label: 'حتى 120B' },
+  { id: 'large', label: 'أكبر من 120B' },
 ];
 
 const paramCount = (model: HfModel) => model.params || guessParamsFromId(model.id);
@@ -35,24 +40,25 @@ export function HfPickerModal() {
   const [progress, setProgress] = useState<{ bytes: number; expected: number } | null>(null);
   const searchSeq = useRef(0);
   const open = !!request;
+  const chat = request?.mode === 'chat';
 
   const memory = useMemo(() => {
     const vram = hwInfo?.device === 'cuda' && hwInfo.gpu ? hwInfo.gpu.vram / 1024 ** 3 : 0;
-    const ram = hwInfo ? hwInfo.ram : 0;
+    const ram = hwInfo ? hwInfo.ram / 1024 ** 3 : 0;
     return { vramGB: vram, ramGB: ram, source: vram > 0 ? 'vram' : 'ram' };
   }, [hwInfo]);
 
   const needGB = useCallback((model: HfModel) => {
     const params = paramCount(model);
     if (!params) return 0;
-    return (params * 2) / 1e9 + 1.4;
-  }, []);
+    return (params * (memory.vramGB ? 2 : 4)) / 1024 ** 3 + 1.4;
+  }, [memory.vramGB]);
 
   const fits = useCallback((model: HfModel) => {
     const need = needGB(model);
-    if (!need || !hwInfo) return true;
+    if (!need || !hwInfo) return false;
     if (memory.source === 'vram') return need <= memory.vramGB;
-    return need <= memory.ramGB / 1e9 * 0.6;
+    return need <= Math.min(hwInfo.free / 1024 ** 3 * 0.85, memory.ramGB * 0.7);
   }, [hwInfo, memory, needGB]);
 
   const runSearch = useCallback(async (text: string) => {
@@ -81,7 +87,7 @@ export function HfPickerModal() {
     setResults([]);
     setDownloading(null);
     setProgress(null);
-    void runSearch('');
+
     void loadHwInfo();
   }, [open, runSearch, loadHwInfo]);
 
@@ -111,13 +117,15 @@ export function HfPickerModal() {
 
   const filtered = useMemo(() => {
     return results.filter((model) => {
+      if (chat && /gguf|ggml|onnx|mlx-community/i.test(model.id)) return false;
       const params = paramCount(model);
       if (filter === 'all') return true;
       if (filter === 'fit') return fits(model);
-      const limit = Number(filter) * 1e9 * 1.1;
+      if (filter === 'large') return params > 120e9;
+      const limit = Number(filter) * 1e9;
       return params > 0 && params <= limit;
     });
-  }, [results, filter, fits]);
+  }, [results, filter, fits, chat]);
 
   const choose = (model: HfModel) => {
     request?.onPick(model.id);
@@ -127,7 +135,7 @@ export function HfPickerModal() {
 
   const download = async (model: HfModel) => {
     if (downloading) return;
-    const expected = paramCount(model) * 2;
+    const expected = model.bytes || paramCount(model) * 2;
     setDownloading(model.id);
     setProgress({ bytes: 0, expected });
     try {
@@ -149,7 +157,7 @@ export function HfPickerModal() {
 
   const cancelDownload = () => { void api.hfCancel(); };
 
-  const pct = progress && progress.expected > 0 ? Math.min(100, Math.round((progress.bytes / progress.expected) * 100)) : 0;
+  const pct = progress && progress.expected > 0 ? Math.min(99, Math.round((progress.bytes / progress.expected) * 100)) : 0;
 
   return (
     <Modal
@@ -161,7 +169,7 @@ export function HfPickerModal() {
       footer={(
         <div className="hf-foot">
           <span className="hint">
-            «اختيار» يستخدم معرّف المستودع مباشرة عند التدريب (يتطلب إنترنت). «تنزيل» يحفظ النموذج في مجلد Downloads داخل مساحة العمل.
+            {chat ? 'نزّل نموذج Instruct أو Chat بصيغة Transformers لتشغيله محلياً. ملفات GGUF غير مدعومة.' : '«اختيار» يستخدم معرّف المستودع مباشرة عند التدريب (يتطلب إنترنت). «تنزيل» يحفظ النموذج في مجلد Downloads داخل مساحة العمل.'}
           </span>
           <Button variant="ghost" onClick={close} disabled={!!downloading}>إغلاق</Button>
         </div>
@@ -198,9 +206,9 @@ export function HfPickerModal() {
       <div className="hf-hw">
         {hwInfo ? (
           <>
-            {hwInfo.gpu ? <Tag tone="info"><Cpu size={12} /> {hwInfo.gpu.name} · {formatBytes(hwInfo.gpu.vram)} VRAM</Tag> : <Tag><Cpu size={12} /> بدون GPU · تدريب على المعالج</Tag>}
+            {hwInfo.gpu ? <Tag tone="info"><Cpu size={12} /> {hwInfo.gpu.name} · {formatBytes(hwInfo.gpu.vram)} VRAM</Tag> : <Tag><Cpu size={12} /> تشغيل على المعالج</Tag>}
             <Tag><HardDrive size={12} /> {formatBytes(hwInfo.ram)} RAM</Tag>
-            <span className="hint">التقدير لتحميل النموذج بدقة 16-bit؛ يمكن تدريب النماذج الأكبر عبر QLoRA على GPU مناسب.</span>
+            <span className="hint">تقدير لتحميل الأوزان فقط. التدريب والسياق يحتاجان ذاكرة إضافية.</span>
           </>
         ) : <span className="hint">جارٍ قراءة مواصفات الجهاز…</span>}
       </div>
@@ -236,6 +244,7 @@ export function HfPickerModal() {
                 <div className="hf-row-id ltr">{model.id}</div>
                 <div className="hf-row-meta">
                   <span>{formatParams(params)}</span>
+                  {!!model.bytes && <span>{formatBytes(model.bytes)}</span>}
                   {need > 0 && <span>يحتاج ~{need.toFixed(1)} GB</span>}
                   <span><Download size={11} /> {formatNumber(model.downloads)}</span>
                   <span><Heart size={11} /> {formatNumber(model.likes)}</span>
@@ -244,8 +253,8 @@ export function HfPickerModal() {
                 </div>
               </div>
               <div className="hf-row-actions">
-                <Button size="sm" variant="primary" onClick={() => choose(model)} disabled={!!downloading}>اختيار</Button>
-                <Button size="sm" icon={Download} onClick={() => void download(model)} disabled={!!downloading}>تنزيل</Button>
+                {!chat && <Button size="sm" variant="primary" onClick={() => choose(model)} disabled={!!downloading}>اختيار</Button>}
+                <Button size="sm" variant={chat ? "primary" : "default"} icon={Download} onClick={() => void download(model)} disabled={!!downloading}>{chat ? 'تثبيت وتشغيل' : 'تنزيل'}</Button>
               </div>
             </div>
           );

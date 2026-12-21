@@ -4668,3 +4668,75 @@
   background: var(--source-fill);
   box-shadow: 0 0 14px var(--source-fill);
 }
+
+.sidebar-brand-text small { white-space: normal; line-height: 1.35; }
+.training-tools, .local-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.training-tools {
+  padding: 16px;
+  background: linear-gradient(125deg, rgba(183,166,255,.07), var(--panel));
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.training-tools .block-row, .local-chat .page-head { flex-wrap: wrap; }
+.profile-actions, .local-controls strong {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.local-layout {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(230px,27%);
+  flex: 1;
+  min-height: 480px;
+  gap: 14px;
+}
+.local-session {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+.local-session .alert { max-height: 130px; overflow: auto; }
+.local-controls { min-width: 0; overflow: auto; }
+.local-controls strong + .select { direction: ltr; }
+.local-controls strong:nth-of-type(2) { border-top: 1px solid var(--line); padding-top: 18px; }
+.local-controls svg, .local-welcome svg { color: var(--violet); }
+.local-log {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  padding: 10px;
+}
+.local-welcome {
+  margin: auto;
+  max-width: 390px;
+  padding: 40px 10px;
+  background: radial-gradient(ellipse,rgba(183,166,255,.08),transparent 70%);
+  text-align: center;
+}
+.local-welcome h2 { margin: 12px 0 6px; }
+.local-welcome p, .local-turn small { color: var(--muted); }
+.local-turn {
+  align-self: flex-start;
+  max-width: 90%;
+  padding: 12px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.local-turn.user { align-self: flex-end; background: rgba(183,166,255,.1); }
+.local-turn p { white-space: pre-wrap; margin-top: 4px; line-height: 1.8; }
+.local-input { display: flex; align-items: center; gap: 10px; }
+.local-input textarea { min-height: 64px; flex: 1; resize: vertical; max-height: 180px; }
+@media (max-width: 920px) {
+  .local-layout { grid-template-columns: 1fr; grid-template-rows: 60vh auto; flex: none; }
+}

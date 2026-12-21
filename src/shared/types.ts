@@ -31,6 +31,7 @@ export type TeachConfig = {
 };
 
 export type ProjectCfg = {
+  engine?: 'torch' | 'accelerate';
   method: TrainingMethod | string;
   data: string[];
   pairs: Array<Record<string, unknown>>;
@@ -146,6 +147,7 @@ export type AppConfig = {
 };
 
 export type HfModel = {
+  bytes?: number;
   id: string;
   downloads: number;
   likes: number;
@@ -190,7 +192,7 @@ export type LibraryItem = { name: string; path: string; size: number; mtime: num
 export type LibrarySection = { name: string; path: string; items: LibraryItem[] };
 export type LibraryData = { root: string; sections: LibrarySection[] };
 
-export type HfMode = 'infer' | 'lora' | 'qlora' | 'full' | 'distill';
+export type HfMode = 'infer' | 'lora' | 'qlora' | 'full' | 'distill' | 'chat';
 
 export type LlmProviderKey = string;
 
@@ -221,8 +223,9 @@ export type MadeInAiApi = {
   stopTrain(id: string): Promise<boolean>;
   onTrain(callback: (event: TrainEvent) => void): () => void;
 
-  chatLoad(dir: string): Promise<boolean>;
-  chatGen(query: { text: string; system?: string; docs?: string[]; k?: number; size?: number; max?: number }): Promise<string>;
+  chatUnload(): Promise<boolean>;
+  chatLoad(dir: string, raw?: boolean): Promise<boolean>;
+  chatGen(query: { text: string; dir?: string; raw?: boolean; history?: LlmChatPayload['messages']; temperature?: number; ctx?: number; system?: string; docs?: string[]; k?: number; size?: number; max?: number }): Promise<string>;
 
   envCheck(): Promise<EnvReport>;
   envInstall(): Promise<boolean>;

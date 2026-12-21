@@ -17,7 +17,7 @@ import { defaultTeach } from '../services/config';
 import { modelIdError, suggestModelId } from '../services/modelIds';
 import { effectiveModels, generatePairs, usableProviders } from '../services/providers';
 import {
-  buildProjectPayload, estimateScratch, initialNewProjectForm, type FinetuneType, type NewProjectForm,
+  applyProfile, deviceProfile, buildProjectPayload, estimateScratch, initialNewProjectForm, type FinetuneType, type NewProjectForm,
 } from '../services/training';
 import { useAppStore } from '../store/useAppStore';
 import { toast, useUiStore } from '../store/useUiStore';
@@ -133,8 +133,11 @@ export function NewProject() {
   const addProject = useAppStore((state) => state.addProject);
   const startProject = useAppStore((state) => state.startProject);
 
+  const hw = useAppStore(state => state.hwInfo);
+  const loadHw = useAppStore(state => state.loadHwInfo);
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<NewProjectForm>(initialNewProjectForm);
+  useEffect(() => { if (step === 1 && !hw) void loadHw(); }, [step, hw, loadHw]);
   const projects = useAppStore((state) => state.projects);
   const suggestion = useMemo(() => suggestModelId(form.name, projects), [form.name, projects]);
   const modelId = form.modelId.trim() || suggestion;
@@ -165,7 +168,7 @@ export function NewProject() {
   const usableList = useMemo(() => usableProviders(providers), [providers]);
   const docCount = form.ragDocs.length;
   const needsDocsInStep3 = form.method === 'rag';
-  const scratchEstimate = useMemo(() => estimateScratch(form.scratch.layers, form.scratch.hidden), [form.scratch.layers, form.scratch.hidden]);
+  const scratchEstimate = useMemo(() => estimateScratch(form.scratch.layers, form.scratch.hidden, form.scratch.ctx, form.scratch.batch), [form.scratch]);
 
   const setMethod = (method: NewProjectForm['method']) => {
     setForm((current) => ({ ...current, method }));
@@ -367,6 +370,10 @@ export function NewProject() {
     const methodKey = form.method === 'distill' ? 'distill' : payload.ok ? String(payload.cfg.method) : form.method === 'rag' ? 'none' : form.method;
     const fallbackTitle = METHOD_CARDS.find((item) => item.id === form.method)?.title || form.method;
     lines.push({ label: 'الطريقة', value: METHOD_LABEL[methodKey] || fallbackTitle });
+    if (form.method !== 'rag') {
+      lines.push({ label: 'مكتبة التدريب', value: form.engine === 'torch' ? 'PyTorch' : 'Accelerate' });
+      if (form.method !== 'scratch') lines.push({ label: 'السياق', value: String(form.context) });
+    }
     if (form.method === 'finetune') {
       const ft = form.finetune;
       if (ft.base.trim()) lines.push({ label: 'النموذج الأساسي', value: ft.base.trim() });
@@ -492,6 +499,32 @@ export function NewProject() {
                   <p>{methodCard?.description}</p>
                 </div>
 
+                <div className="training-tools">
+                  <div className="block-row">
+                    <span className="label">إعدادات جاهزة</span>
+                    <div className="profile-actions">
+                      <Button size="sm" variant="soft" icon={Sparkles} disabled={!hw} onClick={() => hw && setForm(applyProfile(form, deviceProfile(hw)))}>يناسب جهازي</Button>
+                      <Button size="sm" onClick={() => setForm(applyProfile(form, 'light'))}>خفيف</Button>
+                      <Button size="sm" onClick={() => setForm(applyProfile(form, 'medium'))}>متوسط</Button>
+                      <Button size="sm" onClick={() => setForm(applyProfile(form, 'high'))}>متقدم</Button>
+                    </div>
+                  </div>
+                  <p className="hint">اقتراح حسب الذاكرة المتاحة. راجع حجم النموذج قبل التشغيل، فالسياق الأطول يستهلك ذاكرة أكبر.</p>
+                  {form.method !== 'rag' && (
+                    <div className="block-row">
+                      <span className="label">مكتبة التدريب</span>
+                      <Segmented value={form.engine} onChange={value => patch('engine', value)}
+                        options={[{ value: 'torch', label: 'PyTorch' }, { value: 'accelerate', label: 'HF Accelerate' }]} />
+                    </div>
+                  )}
+                  {form.method !== 'scratch' && form.method !== 'rag' && (
+                    <Slider label="طول السياق (Context)" value={form.context} min={64} max={32768} step={64} unit="رمز" onChange={value => patch('context', value)} hint="يُطبّق حد النموذج إذا كان أقل من القيمة المختارة." />
+                  )}
+                  {form.method === 'distill' && (
+                    <Slider label="حجم الدفعة (Batch Size)" value={form.distill.batch} min={1} max={64} onChange={batch => patchDistill({ batch })} />
+                  )}
+                </div>
+
                 {form.method === 'finetune' && (
                   <>
                     <div className="form-block flat">
@@ -519,17 +552,17 @@ export function NewProject() {
                     />
 
                     <div className="two-col">
-                      <Slider label="الدورات (Epochs)" value={form.finetune.epochs} min={1} max={10} unit="دورة" onChange={(value) => patchFt({ epochs: value })} />
+                      <Slider label="الدورات (Epochs)" value={form.finetune.epochs} min={1} max={100} unit="دورة" onChange={(value) => patchFt({ epochs: value })} />
                       <Field label="معدل التعلم (Learning Rate)" hint="القيم الشائعة: 2e-4 لـ LoRA وQLoRA، و5e-5 لـ Full FT.">
                         <Input dir="ltr" className="mono" value={form.finetune.lr} onChange={(event) => patchFt({ lr: event.target.value })} placeholder="2e-4" />
                       </Field>
                       {form.finetune.type !== 'full' && (
                         <>
-                          <Slider label="رتبة LoRA (Rank)" value={form.finetune.rank} min={4} max={128} step={4} onChange={(value) => patchFt({ rank: value })} hint="قيم أعلى = قدرة تعلم أكبر وذاكرة أكثر." />
-                          <Slider label="معامل Alpha" value={form.finetune.alpha} min={8} max={256} step={8} onChange={(value) => patchFt({ alpha: value })} hint="يُفضّل أن يساوي Alpha ضعف الرتبة تقريباً." />
+                          <Slider label="رتبة LoRA (Rank)" value={form.finetune.rank} min={4} max={512} step={4} onChange={(value) => patchFt({ rank: value })} hint="قيم أعلى = قدرة تعلم أكبر وذاكرة أكثر." />
+                          <Slider label="معامل Alpha" value={form.finetune.alpha} min={8} max={1024} step={8} onChange={(value) => patchFt({ alpha: value })} hint="يُفضّل أن يساوي Alpha ضعف الرتبة تقريباً." />
                         </>
                       )}
-                      <Slider label="حجم الدفعة (Batch Size)" value={form.finetune.batch} min={1} max={32} unit="عينة" onChange={(value) => patchFt({ batch: value })} hint="قلّل الحجم عند نقص الذاكرة." />
+                      <Slider label="حجم الدفعة (Batch Size)" value={form.finetune.batch} min={1} max={128} unit="عينة" onChange={(value) => patchFt({ batch: value })} hint="قلّل الحجم عند نقص الذاكرة." />
                       <div className="switch-field">
                         <div>
                           <span className="label">Gradient Checkpointing</span>
@@ -553,8 +586,8 @@ export function NewProject() {
                         <div className="extra-body">
                           <DocsEditor docs={form.ragDocs} onAdd={() => void addDocs()} onRemove={(file) => patch('ragDocs', form.ragDocs.filter((item) => item !== file))} />
                           <div className="two-col">
-                            <Slider label="عدد المقاطع المسترجعة (Top-K)" value={form.rag.topk} min={1} max={10} onChange={(value) => patchRag({ topk: value })} />
-                            <Slider label="حجم المقطع" value={form.rag.size} min={128} max={1024} step={64} unit="رمز" onChange={(value) => patchRag({ size: value })} />
+                            <Slider label="عدد المقاطع المسترجعة (Top-K)" value={form.rag.topk} min={1} max={20} onChange={(value) => patchRag({ topk: value })} />
+                            <Slider label="حجم المقطع" value={form.rag.size} min={128} max={4096} step={64} unit="رمز" onChange={(value) => patchRag({ size: value })} />
                           </div>
                         </div>
                       )}
@@ -616,10 +649,12 @@ export function NewProject() {
                       <div><small>بيانات مطلوبة تقريباً</small><b dir="ltr">{scratchEstimate.tokensLabel} رمز</b></div>
                     </div>
                     <div className="two-col">
-                      <Slider label="عدد الطبقات (Layers)" value={form.scratch.layers} min={2} max={12} onChange={(value) => patchScratch({ layers: value })} />
-                      <Slider label="البعد الخفي (Hidden Size)" value={form.scratch.hidden} min={64} max={1024} step={64} onChange={(value) => patchScratch({ hidden: value })} />
-                      <Slider label="عدد الرؤوس (Heads)" value={form.scratch.heads} min={1} max={16} onChange={(value) => patchScratch({ heads: value })} hint="يُعدَّل تلقائياً ليقبل القسمة على البعد الخفي." />
-                      <Slider label="طول السياق (Context)" value={form.scratch.ctx} min={64} max={1024} step={64} unit="رمز" onChange={(value) => patchScratch({ ctx: value })} />
+                      <Slider label="عدد الطبقات (Layers)" value={form.scratch.layers} min={2} max={48} onChange={(value) => patchScratch({ layers: value })} />
+                      <Slider label="البعد الخفي (Hidden Size)" value={form.scratch.hidden} min={64} max={4096} step={64} onChange={(value) => patchScratch({ hidden: value })} />
+                      <Slider label="عدد الرؤوس (Heads)" value={form.scratch.heads} min={1} max={64} onChange={(value) => patchScratch({ heads: value })} hint="يُعدَّل تلقائياً ليقبل القسمة على البعد الخفي." />
+                      <Slider label="طول السياق (Context)" value={form.scratch.ctx} min={64} max={32768} step={64} unit="رمز" onChange={(value) => patchScratch({ ctx: value })} />
+                      <Slider label="حجم الدفعة (Batch Size)" value={form.scratch.batch} min={1} max={64} onChange={batch => patchScratch({ batch })} />
+                      <Slider label="الدورات (Epochs)" value={form.scratch.epochs} min={1} max={100} onChange={epochs => patchScratch({ epochs })} />
                     </div>
                     <div className="info-strip">
                       <Sparkles size={15} />
@@ -713,7 +748,7 @@ export function NewProject() {
                     <div className="two-col">
                       <Slider label="حرارة المعلّم (Temperature)" value={form.distill.temp} min={1} max={10} step={0.5} format={(value) => value.toFixed(1)} onChange={(value) => patchDistill({ temp: value })} />
                       <Slider label="وزن تقارب التوزيع (KL)" value={form.distill.kl} min={10} max={100} step={5} unit="٪" onChange={(value) => patchDistill({ kl: value })} />
-                      <Slider label="الدورات (Epochs)" value={form.distill.epochs} min={1} max={5} unit="دورة" onChange={(value) => patchDistill({ epochs: value })} />
+                      <Slider label="الدورات (Epochs)" value={form.distill.epochs} min={1} max={100} unit="دورة" onChange={(value) => patchDistill({ epochs: value })} />
                     </div>
                   </>
                 )}
@@ -722,8 +757,8 @@ export function NewProject() {
                   <>
                     <ModelSourceField label="النموذج الأساسي" value={form.rag.base} onChange={(value) => patchRag({ base: value })} mode="infer" hint="نموذج جاهز من Hugging Face أو مجلد محلي؛ لا يتم تدريبه، بل يُربط بملفات معرفتك (تضيفها في الخطوة التالية)." />
                     <div className="two-col">
-                      <Slider label="عدد المقاطع المسترجعة (Top-K)" value={form.rag.topk} min={1} max={10} onChange={(value) => patchRag({ topk: value })} hint="كم مقطعاً من ملفاتك تُرفق مع كل سؤال." />
-                      <Slider label="حجم المقطع" value={form.rag.size} min={128} max={1024} step={64} unit="رمز" onChange={(value) => patchRag({ size: value })} hint="أكبر = سياق أوسع لكن أبطأ." />
+                      <Slider label="عدد المقاطع المسترجعة (Top-K)" value={form.rag.topk} min={1} max={20} onChange={(value) => patchRag({ topk: value })} hint="كم مقطعاً من ملفاتك تُرفق مع كل سؤال." />
+                      <Slider label="حجم المقطع" value={form.rag.size} min={128} max={4096} step={64} unit="رمز" onChange={(value) => patchRag({ size: value })} hint="أكبر = سياق أوسع لكن أبطأ." />
                     </div>
                     <div className="info-strip">
                       <BookOpen size={15} />

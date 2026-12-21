@@ -108,6 +108,7 @@ export function createMockBridge(): MadeInAiApi {
     },
     onTrain(callback) { trainListeners.add(callback); return () => trainListeners.delete(callback); },
 
+    async chatUnload() { loadedDir = ''; return true; },
     async chatLoad(dir) { await wait(500); loadedDir = dir; return true; },
     async chatGen(query) {
       await wait(850);

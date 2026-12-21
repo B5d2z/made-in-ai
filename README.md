@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/icon.png" width="96" height="96" alt="MADE IN AI logo">
   <h1>MADE IN AI</h1>
-  <h2>Train your AI by chatting with it!</h2>
+  <h2>Build your AI. Teach it. Own it.</h2>
   <p>Answer questions in your own words. MADE IN AI turns your replies into training examples you can review, train on, and test locally.</p>
   <p>
     <a href="#how-chat-training-works">Chat training</a> ·
@@ -48,6 +48,16 @@ Train a small transformer from scratch or fine-tune an existing model on your co
 | [![LoRA project with its loss curve, training settings, and example conversations](docs/screenshots/training.png)](docs/screenshots/training.png) | [![Right-to-left evaluation table comparing validation loss and perplexity across six projects](docs/screenshots/evaluation-ar.png)](docs/screenshots/evaluation-ar.png) |
 
 *Screenshots use sample projects and simulated metrics. Select any image to view it at full size.*
+
+## Local chat
+
+Open **Local chat** and choose **Hugging Face**. Search for a Transformers text generation model such as `HuggingFaceTB/SmolLM2-135M-Instruct`, then click **Install and run**. Once the weights load, send a message. Reopen downloaded models from the selector or choose a local model folder. Chat uses the local Python environment and keeps messages in the current session. No training project is required.
+
+Choose a Chat or Instruct model with a tokenizer and complete model weights. GGUF and repositories that require custom Python code are unsupported. Gated models require access from the publisher. The size filters cover up to 120B parameters and beyond. Memory estimates are approximate.
+
+## Training settings
+
+Choose native PyTorch or Hugging Face Accelerate for optimization, backpropagation and gradient clipping. Both use PyTorch models on a single device. **Fit my device**, **Light**, **Medium** and **Advanced** provide editable starting points. Context is configurable up to 32,768 tokens within model limits. The scratch model counts UTF-8 bytes as tokens. Larger contexts and batches require more memory.
 
 ## Quick start
 

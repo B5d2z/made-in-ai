@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import {
-  Activity, Boxes, Database, FlaskConical, FolderKanban, LayoutDashboard, Library, MessagesSquare, PlusCircle, Plug, Rocket, Settings,
+  Activity, Boxes, Database, FlaskConical, FolderKanban, LayoutDashboard, Library, MessageCircle, MessagesSquare, PlusCircle, Plug, Rocket, Settings,
   type LucideIcon,
 } from 'lucide-react';
 import { BRAND } from '../shared/catalog';
@@ -18,6 +18,7 @@ const GROUPS: Array<{ label: string; items: NavItem[] }> = [
       { to: '/', label: 'لوحة التحكم', icon: LayoutDashboard, end: true },
       { to: '/new', label: 'مشروع جديد', icon: PlusCircle, tour: 'new' },
       { to: '/projects', label: 'المشاريع', icon: FolderKanban, badge: 'projects' },
+      { to: '/chat', label: 'دردشة محلية', icon: MessageCircle },
       { to: '/chat-training', label: 'التدريب بالمحادثة', icon: MessagesSquare, tour: 'chat', badge: 'pairs' },
       { to: '/test', label: 'اختبار النموذج', icon: FlaskConical },
     ],
@@ -65,7 +66,7 @@ export function Sidebar() {
         <Logo size={40} />
         <div className="sidebar-brand-text">
           <Wordmark />
-          <small>{BRAND.tagline}</small>
+          <small dir="ltr">{BRAND.tagline}</small>
         </div>
       </div>
 

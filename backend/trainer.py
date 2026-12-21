@@ -97,6 +97,34 @@ def make_gpt():
 
     return GPT
 
+def sequence_length(c, *models):
+    requested = max(64, min(int(c.get("ctx", 512)), 32768))
+    limits = [getattr(model.config, "max_position_embeddings", None) for model in models]
+    length = min([requested] + [v for v in limits if isinstance(v, int) and v > 0])
+    if length < requested:
+        emit("log", msg=f"Model context limit: {length}")
+    return length
+
+def optimizer_step(c, parameters, lr):
+    import torch
+    params = list(parameters)
+    opt = torch.optim.AdamW(params, lr=lr)
+    accelerator = None
+    if c.get("engine") == "accelerate":
+        from accelerate import Accelerator
+        accelerator = Accelerator(mixed_precision="no")
+        opt = accelerator.prepare_optimizer(opt)
+    def update(loss):
+        opt.zero_grad()
+        if accelerator:
+            accelerator.backward(loss)
+            accelerator.clip_grad_norm_(params, 1.0)
+        else:
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(params, 1.0)
+        opt.step()
+    return update
+
 def train_scratch(c):
     import torch
     GPT = make_gpt()
@@ -104,7 +132,7 @@ def train_scratch(c):
     if not texts:
         raise ValueError("لا توجد بيانات تدريب صالحة")
     ids = torch.tensor(list("\n\n".join(texts).encode("utf-8")), dtype=torch.long)
-    L, H, ctx, nh = int(c["layers"]), int(c["hidden"]), min(int(c["ctx"]), 1024), max(1, int(c["heads"]))
+    L, H, ctx, nh = int(c["layers"]), int(c["hidden"]), sequence_length(c), max(1, int(c["heads"]))
     while H % nh:
         nh -= 1
     ck = None
@@ -112,8 +140,13 @@ def train_scratch(c):
         ck = torch.load(os.path.join(c["out"], "model.pt"), map_location="cpu")
         L, H, nh, ctx = ck["cfg"]
     d = dev()
-    if 12 * L * H * H > (600e6 if d != "cpu" else 60e6):
-        raise ValueError("حجم النموذج كبير على هذا الجهاز؛ قلّل الطبقات أو الأبعاد")
+    import psutil
+    bs = int(c.get("batch", 8))
+    free = torch.cuda.mem_get_info()[0] if d == "cuda" else psutil.virtual_memory().available
+    params = 12 * L * H * H + (ctx + 512) * H
+    estimate = params * 16 + bs * ctx * H * L * 48
+    if estimate > free * 0.85:
+        raise ValueError("الذاكرة المتاحة لا تكفي للتقدير الأولي. قلّل طول السياق أو الدفعة أو أبعاد النموذج.")
     if len(ids) < ctx * 2 + 2:
         ids = ids.repeat((ctx * 2 + 2) // len(ids) + 1)
     cut = int(len(ids) * 0.9)
@@ -123,8 +156,7 @@ def train_scratch(c):
     m = GPT(L, H, nh, ctx).to(d)
     if ck:
         m.load_state_dict(ck["sd"])
-    opt = torch.optim.AdamW(m.parameters(), lr=float(c.get("lr", 3e-4)))
-    bs = 16 if d != "cpu" else 8
+    update = optimizer_step(c, m.parameters(), float(c.get("lr", 3e-4)))
     per = max(30, min(300, len(tr) // (bs * ctx) * 2 + 1)); total = per * int(c["epochs"])
 
     def batch(src):
@@ -134,7 +166,7 @@ def train_scratch(c):
     for step in range(1, total + 1):
         x, y = batch(tr)
         _, loss = m(x, y)
-        opt.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0); opt.step()
+        update(loss)
         emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=(step - 1) // per + 1, phase="scratch")
     m.eval()
     with torch.no_grad():
@@ -143,11 +175,11 @@ def train_scratch(c):
     torch.save({"cfg": [L, H, nh, ctx], "sd": m.state_dict()}, os.path.join(c["out"], "model.pt"))
     save_meta(c, {"kind": "scratch"})
 
-def hf_load(base, q4=False):
+def hf_load(base, q4=False, local=False):
     import torch
     from transformers import AutoTokenizer, AutoModelForCausalLM
     d = dev()
-    tok = AutoTokenizer.from_pretrained(base); tok.padding_side = "right"
+    tok = AutoTokenizer.from_pretrained(base, local_files_only=local, trust_remote_code=False); tok.padding_side = "right"
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
     kw = {}
@@ -160,7 +192,7 @@ def hf_load(base, q4=False):
             emit("log", msg="QLoRA يحتاج GPU من NVIDIA؛ سيُستخدم LoRA العادي")
         if d == "cuda":
             kw["torch_dtype"] = torch.bfloat16
-    m = AutoModelForCausalLM.from_pretrained(base, **kw)
+    m = AutoModelForCausalLM.from_pretrained(base, local_files_only=local, trust_remote_code=False, **kw)
     if "device_map" not in kw:
         m.to(d)
     return tok, m, d
@@ -174,13 +206,13 @@ def batches(tok, texts, bs, maxlen, d, shuffle=True):
         lab = enc["input_ids"].clone(); lab[enc["attention_mask"] == 0] = -100
         yield {k: v.to(d) for k, v in enc.items()}, lab.to(d)
 
-def evaluate(model, tok, ev, d):
+def evaluate(model, tok, ev, d, c):
     import torch
     if not ev:
         return
     model.eval(); ls = []
     with torch.no_grad():
-        for enc, lab in batches(tok, ev, 4, 512, d, False):
+        for enc, lab in batches(tok, ev, 1, sequence_length(c, model), d, False):
             ls.append(model(**enc, labels=lab).loss.item())
     l = sum(ls) / len(ls)
     emit("eval", loss=round(l, 4), ppl=round(math.exp(min(l, 20)), 2))
@@ -188,21 +220,22 @@ def evaluate(model, tok, ev, d):
 def sft_loop(model, tok, texts, c, d):
     import torch
     ps = [p for p in model.parameters() if p.requires_grad]
-    opt = torch.optim.AdamW(ps, lr=float(c["lr"]))
+    update = optimizer_step(c, ps, float(c["lr"]))
     tr, ev = split(texts)
     bs, epochs = int(c.get("batch", 4)), int(c["epochs"])
     per = math.ceil(len(tr) / bs); total = per * epochs; step = 0
+    length = sequence_length(c, model)
     model.train()
     for e in range(epochs):
-        for enc, lab in batches(tok, tr, bs, 512, d):
+        for enc, lab in batches(tok, tr, bs, length, d):
             loss = model(**enc, labels=lab).loss
-            opt.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(ps, 1.0); opt.step(); step += 1
+            update(loss); step += 1
             emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=e + 1, phase="sft")
     return ev
 
-def logp(model, tok, prompts, resps, d):
+def logp(model, tok, prompts, resps, d, length):
     import torch
-    enc = tok([p + r for p, r in zip(prompts, resps)], return_tensors="pt", padding=True, truncation=True, max_length=512).to(d)
+    enc = tok([p + r for p, r in zip(prompts, resps)], return_tensors="pt", padding=True, truncation=True, max_length=length).to(d)
     lo = model(**enc).logits[:, :-1].float()
     lp = torch.log_softmax(lo, -1).gather(-1, enc["input_ids"][:, 1:].unsqueeze(-1)).squeeze(-1)
     mask = enc["attention_mask"][:, 1:].clone()
@@ -213,8 +246,9 @@ def logp(model, tok, prompts, resps, d):
 def dpo_loop(model, tok, pref, c, d):
     import torch, torch.nn.functional as F
     ps = [p for p in model.parameters() if p.requires_grad]
-    opt = torch.optim.AdamW(ps, lr=float(c.get("lr", 5e-5)))
-    beta, bs, s = float(c.get("beta", 0.1)), 2, c.get("system", "")
+    update = optimizer_step(c, ps, float(c.get("lr", 5e-5)))
+    length = sequence_length(c, model)
+    beta, bs, s = float(c.get("beta", 0.1)), int(c.get("batch", 2)), c.get("system", "")
     epochs = max(1, int(c.get("epochs", 1))); total = math.ceil(len(pref) / bs) * epochs; step = 0
     model.train()
     for _ in range(epochs):
@@ -222,11 +256,11 @@ def dpo_loop(model, tok, pref, c, d):
         for i in range(0, len(pref), bs):
             b = pref[i:i + bs]; P = [pfx(s, r["prompt"]) for r in b]
             C, R = [r["chosen"] for r in b], [r["rejected"] for r in b]
-            pc, pr = logp(model, tok, P, C, d), logp(model, tok, P, R, d)
+            pc, pr = logp(model, tok, P, C, d, length), logp(model, tok, P, R, d, length)
             with torch.no_grad(), model.disable_adapter():
-                rc, rr = logp(model, tok, P, C, d), logp(model, tok, P, R, d)
+                rc, rr = logp(model, tok, P, C, d, length), logp(model, tok, P, R, d, length)
             loss = -F.logsigmoid(beta * ((pc - rc) - (pr - rr))).mean()
-            opt.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(ps, 1.0); opt.step(); step += 1
+            update(loss); step += 1
             emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=1, phase="dpo")
 
 def train_hf(c):
@@ -258,7 +292,7 @@ def train_hf(c):
         dpo_loop(model, tok, pref, c, d)
     elif m_ == "dpo":
         raise ValueError("لا توجد أزواج تفضيل (prompt / chosen / rejected)")
-    evaluate(model, tok, ev, d)
+    evaluate(model, tok, ev, d, c)
     model.save_pretrained(c["out"]); tok.save_pretrained(c["out"])
     save_meta(c, {"kind": "hf", "base": c["base"]})
 
@@ -271,12 +305,13 @@ def train_distill(c):
         raise ValueError("لا توجد بيانات تدريب صالحة")
     tr, ev = split(texts)
     ps = [p for p in st.parameters() if p.requires_grad]
-    opt = torch.optim.AdamW(ps, lr=float(c["lr"]))
+    update = optimizer_step(c, ps, float(c["lr"]))
     bs, epochs, T, a = int(c.get("batch", 2)), int(c["epochs"]), float(c["temp"]), float(c["kl"])
     total = math.ceil(len(tr) / bs) * epochs; step = 0
+    length = sequence_length(c, st, te)
     st.train()
     for e in range(epochs):
-        for enc, lab in batches(tok, tr, bs, 512, d):
+        for enc, lab in batches(tok, tr, bs, length, d):
             with torch.no_grad():
                 tl = te(**enc).logits
             out = st(**enc, labels=lab); sl = out.logits
@@ -285,9 +320,9 @@ def train_distill(c):
             mk = enc["attention_mask"].unsqueeze(-1)
             kl = (F.kl_div(F.log_softmax(sl.float() / T, -1), F.softmax(tl.float() / T, -1), reduction="none") * mk).sum() / mk.sum() * T * T
             loss = a * kl + (1 - a) * out.loss
-            opt.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(ps, 1.0); opt.step(); step += 1
+            update(loss); step += 1
             emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=e + 1, phase="distill")
-    evaluate(st, tok, ev, d)
+    evaluate(st, tok, ev, d, c)
     st.save_pretrained(c["out"]); tok.save_pretrained(c["out"])
     save_meta(c, {"kind": "hf", "base": c["student"]})
 
@@ -295,6 +330,9 @@ def train(c):
     try:
         os.makedirs(c["out"], exist_ok=True)
         m = c["method"]
+        if c.get("engine", "torch") not in ("torch", "accelerate"):
+            raise ValueError("Unsupported training library")
+        emit("log", msg="Training library: " + c.get("engine", "torch"))
         if m == "scratch": train_scratch(c)
         elif m in ("lora", "qlora", "full", "dpo"): train_hf(c)
         elif m == "distill": train_distill(c)
@@ -321,8 +359,14 @@ def retrieve(paths, query, k=3, size=600):
     sc = [sum(ts.count(w) * math.log(1 + N / df[w]) for w in qs if w in df) for ts in toks]
     return [chunks[i] for i in sorted(range(N), key=lambda i: -sc[i])[:k] if sc[i] > 0]
 
-def load_model(dr):
+def load_model(dr, raw=False):
     import torch
+    if raw:
+        if not os.path.isfile(os.path.join(dr, "config.json")):
+            raise ValueError("Select a complete Transformers model folder with config.json")
+        tok, model, device = hf_load(dr, local=True)
+        model.eval()
+        return {"kind": "chat", "tok": tok, "m": model, "d": device}
     meta = json.load(open(os.path.join(dr, "meta.json"), encoding="utf-8")); d = dev()
     if meta["kind"] == "scratch":
         ck = torch.load(os.path.join(dr, "model.pt"), map_location=d)
@@ -338,7 +382,36 @@ def load_model(dr):
     m.eval()
     return {"kind": "hf", "tok": tok, "m": m, "d": d}
 
+def local_reply(s, q):
+    import torch
+    tok, model = s["tok"], s["m"]
+    messages = [item for item in q.get("history", []) if item.get("role") in ("user", "assistant")][-40:]
+    messages.append({"role": "user", "content": q["text"]})
+    context = sequence_length({"ctx": q.get("ctx", 4096)}, model)
+    budget = max(1, min(int(q.get("max", 256)), context // 2, 4096))
+    def encode():
+        if getattr(tok, "chat_template", None):
+            text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            return tok(text, add_special_tokens=False, return_tensors="pt")
+        text = "".join(f"{item['role']}: {item['content']}\n" for item in messages)
+        return tok(text + "assistant:", return_tensors="pt")
+    enc = encode()
+    while enc["input_ids"].shape[1] + budget > context and len(messages) > 2:
+        del messages[:2]
+        enc = encode()
+    if enc["input_ids"].shape[1] + budget > context:
+        raise ValueError("Message too long. Increase context or shorten the message.")
+    enc = enc.to(s["d"])
+    temperature = max(0., min(float(q.get("temperature", 0.7)), 2.))
+    options = {"temperature": temperature, "top_p": 0.9} if temperature else {}
+    with torch.inference_mode():
+        output = model.generate(**enc, max_new_tokens=budget, do_sample=bool(temperature),
+                                pad_token_id=tok.pad_token_id, **options)
+    return tok.decode(output[0, enc["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+
 def answer(s, q):
+    if s["kind"] == "chat":
+        return local_reply(s, q)
     import torch
     ctx = retrieve(q["docs"], q["text"], int(q.get("k", 3)), int(q.get("size", 600))) if q.get("docs") else []
     prompt = pfx(q.get("system", ""), ("### السياق:\n" + "\n---\n".join(ctx) + "\n\n" if ctx else "") + q["text"])
@@ -362,12 +435,30 @@ def answer(s, q):
 
 def serve():
     state = {}
+    def release():
+        if not state:
+            return
+        import gc, torch
+        state.clear()
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
     for line in sys.stdin:
         q = {}
         try:
             q = json.loads(line)
+            if q["cmd"] == "unload":
+                release()
+                emit("unloaded", id=q["id"])
+                continue
+            if q.get("dir"):
+                key = (q["dir"], bool(q.get("raw")))
+                if q["cmd"] == "load" or state.get("key") != key:
+                    release()
+                    state.update(load_model(*key))
+                    state["key"] = key
             if q["cmd"] == "load":
-                state = load_model(q["dir"]); emit("loaded", id=q["id"])
+                emit("loaded", id=q["id"])
             elif q["cmd"] == "gen":
                 emit("reply", id=q["id"], text=answer(state, q))
         except Exception as e:
@@ -394,10 +485,13 @@ def download(repo, dest):
     try:
         from huggingface_hub import snapshot_download
         tk = os.environ.get("HF_TOKEN") or None
-        pats = ["*.json", "*.safetensors", "*.model", "*.txt", "tokenizer*", "*.tiktoken"]
-        snapshot_download(repo_id=repo, local_dir=dest, allow_patterns=pats, token=tk)
+        pats = ["*.json", "*.safetensors", "*.model", "*.txt", "tokenizer*", "*.tiktoken", "*.jinja"]
+        snapshot_download(repo_id=repo, local_dir=dest, ignore_patterns=["*/*"], allow_patterns=pats, token=tk)
         if not any(f.endswith(".safetensors") for f in os.listdir(dest)):
-            snapshot_download(repo_id=repo, local_dir=dest, allow_patterns=["*.bin"] + pats, token=tk)
+            snapshot_download(repo_id=repo, local_dir=dest, ignore_patterns=["*/*"], allow_patterns=["*.bin"] + pats, token=tk)
+        files = os.listdir(dest)
+        if "config.json" not in files or not any(f.endswith((".safetensors", ".bin")) for f in files):
+            raise ValueError("This repository does not contain a complete Transformers model.")
         emit("done")
     except Exception as e:
         msg = str(e) or e.__class__.__name__

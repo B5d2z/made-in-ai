@@ -1,6 +1,6 @@
 import { DEFAULT_TRAINER_PROMPT } from '../shared/catalog';
 import type {
-  DpoPair, Project, ProjectCfg, RagConfig, TeachConfig, TeachPair,
+  DpoPair, HwInfo, Project, ProjectCfg, RagConfig, TeachConfig, TeachPair,
 } from '../shared/types';
 import type { MethodChoice } from '../shared/catalog';
 import { defaultRag, defaultTeach } from './config';
@@ -8,6 +8,8 @@ import { defaultRag, defaultTeach } from './config';
 export type FinetuneType = 'lora' | 'qlora' | 'full';
 
 export type NewProjectForm = {
+  engine: 'torch' | 'accelerate';
+  context: number;
   name: string;
   modelId: string;
   description: string;
@@ -22,8 +24,9 @@ export type NewProjectForm = {
     batch: number;
     gradientCheckpointing: boolean;
   };
-  scratch: { layers: number; hidden: number; heads: number; ctx: number };
+  scratch: { layers: number; hidden: number; heads: number; ctx: number; batch: number; epochs: number };
   distill: {
+    batch: number;
     mode: 'local' | 'api';
     teacher: string;
     student: string;
@@ -46,13 +49,14 @@ export type NewProjectForm = {
 
 export function initialNewProjectForm(): NewProjectForm {
   return {
+    engine: 'torch', context: 512,
     name: '',
     modelId: '',
     description: '',
     method: 'finetune',
     finetune: { type: 'lora', base: '', rank: 16, alpha: 32, epochs: 3, lr: '2e-4', batch: 4, gradientCheckpointing: false },
-    scratch: { layers: 6, hidden: 256, heads: 4, ctx: 256 },
-    distill: { mode: 'local', teacher: '', student: '', teacherProviderId: '', teacherModel: '', topic: '', count: 60, temp: 4, kl: 70, epochs: 2 },
+    scratch: { layers: 6, hidden: 256, heads: 4, ctx: 256, batch: 8, epochs: 10 },
+    distill: { batch: 2, mode: 'local', teacher: '', student: '', teacherProviderId: '', teacherModel: '', topic: '', count: 60, temp: 4, kl: 70, epochs: 2 },
     rag: { base: '', topk: 5, size: 512 },
     persona: { enabled: false, dialect: 'خليجي', traits: ['ودود', 'مختصر'], formality: 35, humor: 60 },
     data: [],
@@ -69,13 +73,13 @@ export function buildPersonaSystem(persona: NewProjectForm['persona']): string |
   return `تحدث بلهجة ${persona.dialect}. الأسلوب: ${traits}. الرسمية ${persona.formality}٪ والدعابة ${persona.humor}٪.`;
 }
 
-export function estimateScratch(layers: number, hidden: number) {
-  const params = 12 * layers * hidden * hidden;
+export function estimateScratch(layers: number, hidden: number, ctx = 256, batch = 8) {
+  const params = 12 * layers * hidden * hidden + (ctx + 512) * hidden;
   const format = (value: number) => value >= 1e9 ? `${(value / 1e9).toFixed(2)}B` : `${Math.round(value / 1e6)}M`;
   return {
     params,
     paramsLabel: format(params),
-    memoryGB: ((params * 2) / 1e9).toFixed(params >= 1e9 ? 1 : 2),
+    memoryGB: ((params * 16 + batch * ctx * hidden * layers * 48) / 1024 ** 3).toFixed(params >= 1e9 ? 1 : 2),
     tokensLabel: `${((params * 20) / 1e9).toFixed(1)}B`,
   };
 }
@@ -112,14 +116,12 @@ export function buildProjectPayload(
     if (!base) return { ok: false, error: 'حدّد النموذج الأساسي (من Hugging Face أو مجلد محلي).' };
     const lr = Number.parseFloat(ft.lr);
     if (!Number.isFinite(lr) || lr <= 0) return { ok: false, error: 'معدل التعلم غير صالح. مثال صحيح: 2e-4' };
-    if (ft.type === 'qlora') {
-    }
     const dpoPairs = ft.type !== 'full' && form.dpoEnabled
       ? form.dpoPairs.filter((pair) => pair.prompt.trim() && pair.chosen.trim() && pair.rejected.trim())
       : [];
     const draft = form.data.length === 0;
     const cfg: ProjectCfg = {
-      method: ft.type,
+      method: ft.type, ctx: form.context, engine: form.engine,
       base,
       data: [...form.data],
       pairs: dpoPairs.map((pair) => ({ prompt: pair.prompt.trim(), chosen: pair.chosen.trim(), rejected: pair.rejected.trim() })),
@@ -140,9 +142,9 @@ export function buildProjectPayload(
     let heads = Math.max(1, Math.min(s.heads, s.hidden));
     while (s.hidden % heads !== 0 && heads > 1) heads -= 1;
     const cfg: ProjectCfg = {
-      method: 'scratch',
+      method: 'scratch', engine: form.engine,
       layers: s.layers, hidden: s.hidden, heads, ctx: s.ctx,
-      epochs: 10, lr: 3e-4, batch: 8,
+      epochs: s.epochs, lr: 3e-4, batch: s.batch,
       data: [...form.data], pairs: [],
       ...(system ? { system } : {}),
     };
@@ -168,8 +170,8 @@ export function buildProjectPayload(
     if (teacher === student) return { ok: false, error: 'يجب أن يختلف نموذج المعلّم عن نموذج الطالب.' };
     const draft = form.data.length === 0;
     const cfg: ProjectCfg = {
-      method: 'distill', teacher, student,
-      temp: dist.temp, kl: dist.kl / 100, epochs: dist.epochs, lr: 5e-5, batch: 2,
+      method: 'distill', teacher, student, engine: form.engine, ctx: form.context,
+      temp: dist.temp, kl: dist.kl / 100, epochs: dist.epochs, lr: 5e-5, batch: dist.batch,
       data: [...form.data], pairs: [],
       ...(system ? { system } : {}),
     };
@@ -184,8 +186,8 @@ export function buildProjectPayload(
     return { ok: false, error: 'اكتب موضوع التقطير لتوليد الأمثلة، أو أضف ملف بيانات.' };
   }
   const cfg: ProjectCfg = {
-    method: 'lora', base: student,
-    rank: 16, alpha: 32, epochs: 3, lr: 2e-4, batch: 4,
+    method: 'lora', base: student, engine: form.engine, ctx: form.context,
+    rank: 16, alpha: 32, epochs: dist.epochs, lr: 2e-4, batch: dist.batch,
     teacherApi: dist.teacherProviderId, teacherModel: dist.teacherModel,
     data: [...form.data],
     pairs: generatedPairs.map((pair) => ({ prompt: pair.prompt, response: pair.response })),
@@ -247,3 +249,26 @@ export function latestLoss(project: Pick<Project, 'loss'>): number | null {
 }
 
 export { DEFAULT_TRAINER_PROMPT };
+
+export const profiles = {
+  light: { ctx: 512, batch: 1, rank: 8, hidden: 128, layers: 4, heads: 4 },
+  medium: { ctx: 2048, batch: 2, rank: 16, hidden: 256, layers: 6, heads: 4 },
+  high: { ctx: 4096, batch: 4, rank: 32, hidden: 512, layers: 8, heads: 8 },
+} as const;
+
+export type Profile = keyof typeof profiles;
+
+export function deviceProfile(hw: Pick<HwInfo, 'device' | 'gpu' | 'free'>): Profile {
+  const cuda = hw.device === 'cuda' && hw.gpu;
+  const gib = (cuda ? cuda.vram : hw.free) / 1024 ** 3;
+  if (cuda && gib >= 24) return 'high';
+  return gib >= (cuda ? 10 : 16) ? 'medium' : 'light';
+}
+
+export function applyProfile(form: NewProjectForm, key: Profile): NewProjectForm {
+  const { ctx, batch, rank, hidden, layers, heads } = profiles[key];
+  if (form.method === 'scratch') return { ...form, scratch: { ...form.scratch, ctx, batch, hidden, layers, heads } };
+  if (form.method === 'distill') return { ...form, context: ctx, distill: { ...form.distill, batch: Math.max(1, batch / 2) } };
+  if (form.method === 'rag') return { ...form, rag: { ...form.rag, size: Math.min(ctx, 2048), topk: batch * 2 } };
+  return { ...form, context: ctx, finetune: { ...form.finetune, batch, rank, alpha: rank * 2, gradientCheckpointing: key !== 'high' } };
+}
