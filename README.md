@@ -11,7 +11,15 @@
   </p>
 </div>
 
+[![Six local models with training curves and controls for testing and export](docs/screenshots/models.png)](docs/screenshots/models.png)
+
 MADE IN AI brings dataset preparation, training runs, and model testing into one desktop workspace. Start with a small byte-level transformer, fine-tune an existing model, or connect a model to your own documents. You can run the first training exercise on a CPU without a provider account.
+
+| Review a training run | Compare runs in Arabic |
+| --- | --- |
+| [![LoRA project with its loss curve, training settings, and example conversations](docs/screenshots/training.png)](docs/screenshots/training.png) | [![Right-to-left evaluation table comparing validation loss and perplexity across six projects](docs/screenshots/evaluation-ar.png)](docs/screenshots/evaluation-ar.png) |
+
+*Screenshots use sample projects and simulated metrics. Select any image to view it at full size.*
 
 ## Quick start
 
