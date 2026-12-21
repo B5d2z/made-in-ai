@@ -48,19 +48,20 @@ function ModelSourceField({ label, hint, value, onChange, mode }: {
   };
   return (
     <Field
+      className="model-source"
       label={label}
       hint={hint}
       aside={(
         <span className="source-actions">
           <button
             type="button"
-            className="mini-link"
+            className="btn btn-sm source-hub"
             onClick={() => openHfPicker({ mode, onPick: onChange, title: `اختيار ${label} من Hugging Face` })}
           >
-            <Smile size={13} /> من Hugging Face
+            <Smile size={16} aria-hidden="true" /> من Hugging Face
           </button>
-          <button type="button" className="mini-link" onClick={() => void pickLocal()}>
-            <FolderOpen size={13} /> مجلد محلي
+          <button type="button" className="btn btn-sm source-folder" onClick={() => void pickLocal()}>
+            <FolderOpen size={16} aria-hidden="true" /> مجلد محلي
           </button>
         </span>
       )}
