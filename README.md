@@ -56,7 +56,8 @@ Train a small transformer from scratch or fine-tune an existing model on your co
 1. [Download the source](https://github.com/B5d2z/made-in-ai/archive/refs/heads/main.zip) and extract it into a writable folder, or clone the repository.
 2. Run **[START.bat](START.bat)**. It checks for Node.js and Python, installs missing runtimes through WinGet when available, and creates a local Python environment in `.venv`. If a runtime was just installed, reopen the launcher when prompted.
 3. Wait for the first setup to finish. PyTorch can require several gigabytes of downloads. The launcher tries a CUDA build on systems with NVIDIA drivers and falls back to a standard installation.
-4. To switch the default Arabic interface to English, open **الإعدادات → عام → English**. In **Settings → General**, select **Check environment** to verify the Python runtime and device.
+4. Open **MADE IN AI** from your desktop on future launches. The shortcut uses the built app directly. Keep the project folder in place and rerun **START.bat** if you move it or change the source code.
+5. To switch the default Arabic interface to English, open **الإعدادات → عام → English**. In **Settings → General**, select **Check environment** to verify the Python runtime and device.
 
 ### Manual setup
 

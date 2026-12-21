@@ -101,8 +101,12 @@ echo ok> ".venv\.ready"
 :env_ok
 echo [4/5] Training environment OK
 
-echo [5/5] Starting MADE IN AI...
-call npm start
+echo [5/5] Building MADE IN AI...
+call npm run build
+if errorlevel 1 goto fail
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "tools\desktop-shortcut.ps1"
+if errorlevel 1 echo Could not create the desktop shortcut. Starting the app anyway.
+start "" "node_modules\electron\dist\electron.exe" "%CD%"
 if errorlevel 1 goto fail
 exit /b 0
 
