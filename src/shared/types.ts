@@ -126,6 +126,7 @@ export type ProviderState = {
 
 export type Settings = {
   device?: string;
+  pulse?: boolean;
   sound?: string;
   name?: string;
   email?: string;

@@ -6,12 +6,13 @@ import type { Metrics } from '../shared/types';
 import { formatBytes, errorMessage } from '../shared/utils';
 import { useAppStore, flushConfig } from '../store/useAppStore';
 import { toast } from '../store/useUiStore';
-import { Button, Card, CardHead, Field, Input, Select } from './ui';
+import { Button, Card, CardHead, Field, Input, Select, Switch } from './ui';
 
 export function Hardware({ settings = false }: { settings?: boolean }) {
   const [sample, setSample] = useState<Metrics>();
   const [key, setKey] = useState('');
   const config = useAppStore(state => state.settings);
+  const [releasing,setReleasing]=useState(false);
   const update = useAppStore(state => state.updateSettings);
   const hasKey = useAppStore(state => state.providers['Hugging Face']?.hasKey);
   const device = config.device || 'auto';
@@ -61,6 +62,14 @@ export function Hardware({ settings = false }: { settings?: boolean }) {
         </Select>
       </Field>
       {bars}
+      <div className="profile-actions"><Switch checked={config.pulse!==false} onChange={pulse=>update({pulse})} label="نبض التدريب"/> نبض صوتي أثناء التدريب</div>
+      <Button loading={releasing} disabled={releasing} onClick={async()=>{
+        if(!window.confirm('إيقاف التدريب بعد حفظ التقدم وفك النماذج المحمّلة؟ سيبقى التطبيق مفتوحًا.'))return;
+        setReleasing(true);
+        try{await api.studio('release',{});toast('تم تحرير موارد التدريب والتشغيل','success')}
+        catch(e){toast(errorMessage(e),'error')}
+        finally{setReleasing(false)}
+      }}>{releasing?'جارٍ الحفظ والتفريغ…':'تفريغ موارد التطبيق · GPU / RAM / CPU'}</Button>
       <Field label="صوت اكتمال التدريب">
         <div className="input-action">
           <Select value={config.sound || 'chime'} onChange={e => update({ sound: e.target.value })}>

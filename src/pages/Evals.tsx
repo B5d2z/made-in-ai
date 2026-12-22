@@ -1,3 +1,4 @@
+import { Benchmarks } from '../components/Benchmarks';
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -61,6 +62,7 @@ export function Evals() {
         </div>
       </div>
 
+      <Benchmarks projects={projects}/>
       {rows.length === 0 ? (
         <Card className="fill-card">
           <EmptyState

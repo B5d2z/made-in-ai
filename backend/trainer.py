@@ -130,7 +130,7 @@ def optimizer_step(c, parameters, lr):
     def update(loss):
         import time
         flag = os.path.join(c["out"], ".paused")
-        while os.path.isfile(flag):
+        while os.path.isfile(flag) and not stopping(c):
             time.sleep(0.25)
         opt.zero_grad()
         if hybrid:
@@ -152,6 +152,28 @@ def optimizer_step(c, parameters, lr):
                     gpu.copy_(cpu)
     return update
 
+def stopping(c):
+    return os.path.exists(os.path.join(c["out"], ".stop"))
+
+def expand(model, ck, dims):
+    import torch
+    if any(a < b for a, b in zip(dims, ck["cfg"])) or dims[1] % dims[2]:
+        raise ValueError("اختر أبعاداً أكبر وعرضاً يقبل القسمة على الرؤوس")
+    with torch.no_grad():
+        target = model.state_dict()
+        for name, old in ck["sd"].items():
+            dest = target[name]
+            if ".qkv." in name:
+                dest = dest.view(3, -1, *dest.shape[1:])
+                old = old.view(3, -1, *old.shape[1:])
+            if name.endswith("weight") and old.ndim >= 2:
+                dest[..., :old.shape[-2], old.shape[-1]:].zero_()
+            dest[tuple(slice(0, n) for n in old.shape)].copy_(old)
+        for block in model.blocks[ck["cfg"][0]:]:
+            for layer in (block.o, block.ff[2]):
+                layer.weight.zero_()
+                layer.bias.zero_()
+
 def train_scratch(c):
     import torch
     GPT = make_gpt()
@@ -163,7 +185,7 @@ def train_scratch(c):
     while H % nh:
         nh -= 1
     ck = None
-    if c.get("resume") and os.path.exists(os.path.join(c["out"], "model.pt")):
+    if c.get("resume"):
         ck = torch.load(os.path.join(c["out"], "model.pt"), map_location="cpu")
         L, H, nh, ctx = ck["cfg"]
     d = dev()
@@ -183,6 +205,10 @@ def train_scratch(c):
     m = GPT(L, H, nh, ctx).to(d)
     if ck:
         m.load_state_dict(ck["sd"])
+    elif c.get("growFrom"):
+        parent = torch.load(os.path.join(c["growFrom"], "model.pt"), map_location="cpu", weights_only=True)
+        expand(m, parent, [L, H, nh, ctx])
+        del parent
     update = optimizer_step(c, m.parameters(), float(c.get("lr", 3e-4)))
     per = max(30, min(300, len(tr) // (bs * ctx) * 2 + 1)); total = per * int(c["epochs"])
 
@@ -190,17 +216,27 @@ def train_scratch(c):
         s = torch.randint(0, len(src) - ctx - 1, (bs,))
         return (torch.stack([src[i:i + ctx] for i in s]).to(d), torch.stack([src[i + 1:i + ctx + 1] for i in s]).to(d))
 
-    for step in range(1, total + 1):
+    def checkpoint():
+        f = os.path.join(c["out"], "model.pt")
+        torch.save({"cfg": [L,H,nh,ctx], "sd": m.state_dict()}, f+".tmp")
+        os.replace(f+".tmp", f)
+        save_meta(c, {"kind":"scratch"})
+    step = 0
+    while step < total or c.get("continuous"):
+        step += 1
         x, y = batch(tr)
         _, loss = m(x, y)
         update(loss)
         emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=(step - 1) // per + 1, phase="scratch")
+        if stopping(c):
+            break
+        if c.get("continuous") and step % per == 0:
+            checkpoint()
     m.eval()
     with torch.no_grad():
         el = sum(m(*batch(ev))[1].item() for _ in range(10)) / 10
     emit("eval", loss=round(el, 4), ppl=round(math.exp(min(el, 20)), 2))
-    torch.save({"cfg": [L, H, nh, ctx], "sd": m.state_dict()}, os.path.join(c["out"], "model.pt"))
-    save_meta(c, {"kind": "scratch"})
+    checkpoint()
 
 def inference_options(device):
     if device != "cuda":
@@ -270,6 +306,7 @@ def sft_loop(model, tok, texts, c, d):
             loss = model(**enc, labels=lab).loss
             update(loss); step += 1
             emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=e + 1, phase="sft")
+            if stopping(c): return ev
     return ev
 
 def logp(model, tok, prompts, resps, d, length):
@@ -301,6 +338,7 @@ def dpo_loop(model, tok, pref, c, d):
             loss = -F.logsigmoid(beta * ((pc - rc) - (pr - rr))).mean()
             update(loss); step += 1
             emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=1, phase="dpo")
+            if stopping(c): return
 
 def train_hf(c):
     m_ = c["method"]
@@ -327,9 +365,9 @@ def train_hf(c):
             raise ValueError("لا توجد بيانات تدريب صالحة")
         ev = sft_loop(model, tok, [t + (tok.eos_token or "") for t in texts], c, d)
     pref = [r for r in data(c) if "chosen" in r]
-    if pref and m_ in ("lora", "qlora", "dpo"):
+    if pref and not stopping(c) and m_ in ("lora", "qlora", "dpo"):
         dpo_loop(model, tok, pref, c, d)
-    elif m_ == "dpo":
+    elif not pref and m_ == "dpo":
         raise ValueError("لا توجد أزواج تفضيل (prompt / chosen / rejected)")
     evaluate(model, tok, ev, d, c)
     model.save_pretrained(c["out"]); tok.save_pretrained(c["out"])
@@ -337,7 +375,7 @@ def train_hf(c):
 
 def train_distill(c):
     import torch, torch.nn.functional as F
-    tok, st, d = hf_load(c["student"])
+    tok, st, d = hf_load(c["out"] if c.get("resume") else c["student"])
     _, te, _ = hf_load(c["teacher"]); te.eval()
     texts = [t + (tok.eos_token or "") for t in sft_texts(c)]
     if not texts:
@@ -361,6 +399,8 @@ def train_distill(c):
             loss = a * kl + (1 - a) * out.loss
             update(loss); step += 1
             emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=e + 1, phase="distill")
+            if stopping(c): break
+        if stopping(c): break
     evaluate(st, tok, ev, d, c)
     st.save_pretrained(c["out"]); tok.save_pretrained(c["out"])
     save_meta(c, {"kind": "hf", "base": c["student"]})
@@ -373,8 +413,16 @@ def train(c):
             raise ValueError("Unsupported training library")
         emit("log", msg="Training library: " + c.get("engine", "torch"))
         if m == "scratch": train_scratch(c)
-        elif m in ("lora", "qlora", "full", "dpo"): train_hf(c)
-        elif m == "distill": train_distill(c)
+        elif m in ("lora", "qlora", "full", "dpo"):
+            while True:
+                train_hf(c)
+                if not c.get("continuous") or stopping(c): break
+                c["resume"] = True
+        elif m == "distill":
+            while True:
+                train_distill(c)
+                if not c.get("continuous") or stopping(c): break
+                c["resume"] = True
         elif m == "none": save_meta(c, {"kind": "hf", "base": c["base"]})
         elif m in ("image", "audio"):
             from media_training import train as train_media
@@ -586,6 +634,21 @@ def download(repo, dest, filename=None):
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "check": check()
+    elif cmd == "benchmark":
+        import torch
+        torch.set_num_threads(2)
+        ck = torch.load(os.path.join(sys.argv[2], "model.pt"), map_location="cpu", weights_only=True)
+        model = make_gpt()(*ck["cfg"])
+        model.load_state_dict(ck["sd"])
+        model.eval()
+        tokens = torch.tensor(list(sys.argv[3].encode("utf8")))
+        losses = []
+        with torch.inference_mode():
+            for start in range(0, len(tokens)-1, 64):
+                part = tokens[start:start+65]
+                losses.extend([model(part[None,:-1],part[None,1:])[1].item()] * (len(part)-1))
+            if not losses: raise ValueError("Sample too short")
+        emit("result", result=sum(losses)/len(losses))
     elif cmd == "classify":
         from media_training import predict
         emit("result", result=predict(sys.argv[2], sys.argv[3], dev()))

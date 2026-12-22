@@ -146,6 +146,25 @@ export function App() {
   const bootstrap = useAppStore((state) => state.bootstrap);
   const settings = useAppStore((state) => state.settings);
   const openTour = useUiStore((state) => state.openTour);
+  const pulsing = useAppStore(s=>s.settings.pulse!==false && s.projects.some(p=>p.status==='training' && !p.paused && !p.stop));
+  useEffect(()=>{
+    if(!pulsing || typeof AudioContext==='undefined')return;
+    const audio=new AudioContext();
+    const tick=()=>{
+      const at=audio.currentTime;
+      const tone=audio.createOscillator(),gain=audio.createGain();
+      tone.frequency.setValueAtTime(720,at);
+      tone.frequency.exponentialRampToValueAtTime(620,at+.095);
+      gain.gain.setValueAtTime(0,at);
+      gain.gain.linearRampToValueAtTime(.028,at+.009);
+      gain.gain.exponentialRampToValueAtTime(.0001,at+.14);
+      tone.connect(gain).connect(audio.destination);
+      tone.start(at);tone.stop(at+.15);
+    };
+    tick();
+    const timer=window.setInterval(tick,1800);
+    return ()=>{clearInterval(timer);void audio.close()};
+  },[pulsing]);
   const autoTourTried = useRef(false);
   const langChecked = useRef(false);
 

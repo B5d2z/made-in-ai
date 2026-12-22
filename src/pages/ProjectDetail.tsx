@@ -1,4 +1,5 @@
 import { Hardware } from '../components/Hardware';
+import { Grow } from '../components/Grow';
 import { ModelDate, PauseTraining, ProjectTools } from '../components/ProjectTools';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -250,6 +251,8 @@ export function ProjectDetail() {
       <div className="detail-layout">
         <div className="detail-main">
           {training && <Hardware />}
+          {training && !!cfg.continuous && <p className="hint">تدريب مستمر · اضغط إيقاف لحفظ النموذج</p>}
+          {!training && project.hasModel && project.out && project.method!=='none' && <Grow project={project} key={project.id}/>}
           {ready && project.out && <ProjectTools key={project.id} project={project} />}
           <Card className={cx('train-card', training && 'is-training')}>
             <CardHead

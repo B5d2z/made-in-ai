@@ -23,4 +23,12 @@ $shortcut.Description = $description
 $shortcut.Save()
 $check = $shell.CreateShortcut($link)
 if ($check.TargetPath -ne $shortcut.TargetPath -or $check.Arguments -ne $shortcut.Arguments) { throw 'Shortcut verification failed.' }
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'MADE IN AI.lnk'
+$search = $shell.CreateShortcut($menu)
+$search.TargetPath = $shortcut.TargetPath
+$search.Arguments = $shortcut.Arguments
+$search.WorkingDirectory = $root
+$search.IconLocation = "$icon,0"
+$search.Description = $description
+$search.Save()
 Write-Host "Desktop shortcut ready: $link"

@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.6.0",
+    "features": [
+      {"ar":"وسّع نموذجك من الصفر واحتفظ بالأصل، وقارن النتائج عبر Benchmarks.","en":"Grow a scratch model as a separate project and compare benchmarks."},
+      {"ar":"كرّر التدريب على آخر البيانات وتحكم بالنبض الصوتي وتفريغ الذاكرة.","en":"Reuse training data, control training sounds and release memory."}
+    ]
+  },
+  {
     "version": "0.5.1",
     "features": [
       { "ar": "اختر مجلد التثبيت على ويندوز وافتح التطبيق من اختصار سطح المكتب.", "en": "Choose the Windows installation folder and open the app from your desktop." }

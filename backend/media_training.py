@@ -48,6 +48,10 @@ def train(c, device, update_fn, emit):
     samples = [(p, i) for i, (_, files) in enumerate(groups) for p in files]
     size, seconds = int(c.get("size", 96)), int(c.get("seconds", 3))
     model = network(kind, len(labels)).to(device)
+    if c.get("resume"):
+        prior = torch.load(Path(c["out"]) / "classifier.pt", map_location="cpu", weights_only=True)
+        if prior["labels"] != labels: raise ValueError("تغيرت فئات البيانات")
+        model.load_state_dict(prior["weights"])
     update = update_fn(c, model.parameters(), float(c["lr"]))
     def collate(batch):
         x = torch.stack([sample(p, kind, size, seconds) for p, _ in batch])
@@ -56,15 +60,20 @@ def train(c, device, update_fn, emit):
         return x, torch.tensor([i for _, i in batch])
     loader = torch.utils.data.DataLoader(samples, batch_size=c["batch"], shuffle=True, collate_fn=collate)
     step = 0
-    for epoch in range(c["epochs"]):
+    epoch = -1
+    flag = Path(c["out"]) / ".stop"
+    while epoch+1 < c["epochs"] or c.get("continuous"):
+        epoch += 1
         for x, y in loader:
             loss = F.cross_entropy(model(x.to(device)), y.to(device))
             update(loss)
             step += 1
             emit("progress", step=step, total=c["epochs"] * len(loader), loss=loss.item(), epoch=epoch+1, phase=kind)
+            if flag.exists(): break
         tmp = Path(c["out"]) / "classifier.tmp"
         torch.save(dict(labels=labels, kind=kind, size=size, seconds=seconds, weights=model.state_dict()), tmp)
         os.replace(tmp, Path(c["out"]) / "classifier.pt")
+        if flag.exists(): break
     (Path(c["out"]) / "meta.json").write_text(json.dumps(dict(kind=kind, method=kind, labels=labels)), encoding="utf8")
 
 

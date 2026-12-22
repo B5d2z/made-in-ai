@@ -243,9 +243,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   stopProject: async (id) => {
-    get().patchProject(id, { stop: true, status: 'stopped' });
-    try { await api.stopTrain(id); } catch {}
-    toast('تم إيقاف التدريب.', 'info');
+    get().patchProject(id, { stop: true, paused:false });
+    try { await api.stopTrain(id); } catch(e) { toast(errorMessage(e),'error'); }
   },
 
   deleteProject: async (id) => {
@@ -555,7 +554,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       }
       next = {
         ...project,
-        status: 'ready',
+        status: 'ready', paused:false, cfg:{...project.cfg,continuous:false},
         hasModel: project.method !== 'none',
         ev: project.ev || (project.loss.length ? { loss: project.loss[project.loss.length - 1], ppl: Math.exp(Math.min(project.loss[project.loss.length - 1], 20)) } : null),
         teach,

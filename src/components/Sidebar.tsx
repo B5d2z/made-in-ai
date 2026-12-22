@@ -30,7 +30,7 @@ const GROUPS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { to: '/datasets', label: 'مجموعات البيانات', icon: Database },
       { to: '/models', label: 'النماذج', icon: Boxes },
-      { to: '/evals', label: 'التقييم', icon: Activity },
+      { to: '/evals', label: 'التقييم · Benchmarks', icon: Activity },
       { to: '/deploy', label: 'النشر والتصدير', icon: Rocket },
     ],
   },

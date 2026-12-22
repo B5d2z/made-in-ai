@@ -222,6 +222,7 @@ export function buildTeachTrainingConfig(
   if (!pairsToUse.length) return { ok: false, error: 'لا توجد أمثلة جديدة للتدريب.' };
   const baseCfg = deepClone(project.cfg0 || (project.cfg as ProjectCfg));
   const cfg: ProjectCfg = deepClone(baseCfg);
+  cfg.continuous = false;
   cfg.resume = !!project.hasModel;
   cfg.epochs = teach.epochs;
   cfg.pairs = (teach.mode === 1 ? baseCfg.pairs : []).concat(pairsToUse.map((pair) => ({ prompt: pair.q, response: pair.a })));

@@ -26,9 +26,13 @@ async function hardware() {
   } catch {}
   return { ram, used, gpus };
 }
-module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, app }) => {
+module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, app, unload, finishRun }) => {
+  const models = new Set();
+  const tasks = new Set();
   const python = args => new Promise((resolve, reject) => {
     const child = spawnPython([TRAINER, ...args]);
+    tasks.add(child);
+    child.once('close', () => tasks.delete(child));
     let result = '', err = '';
     child.stdout.setEncoding('utf8').on('data', v => { result += v; });
     child.stderr.setEncoding('utf8').on('data', v => { err = (err + v).slice(-500); });
@@ -40,6 +44,17 @@ module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, 
   });
   const handlers = {
     hardware,
+    benchmark({dir,text}) {
+      if (typeof text !== 'string' || text.length < 2 || text.length > 2000) throw Error('Invalid sample');
+      return python(['benchmark',dir,text]);
+    },
+    async release() {
+      const jobs = [...runs.values()].map(finishRun);
+      for (const child of tasks) jobs.push(new Promise(resolve => {child.once('close',resolve);child.kill();}));
+      await Promise.all([unload(), ...jobs]);
+      for (const model of models) await handlers.ollama({model,unload:true});
+      return true;
+    },
     pause({ id, paused }) {
       const child = runs.get(id);
       if (!child) throw Error('Training is not running');
@@ -74,7 +89,12 @@ module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, 
       } finally { fs.unlinkSync(spec); fs.rmdirSync(folder); }
     },
     async ollama({ model, text, history, image, ctx, max, temperature, unload }) {
-      if (unload) return ollama('generate', { model, keep_alive: 0 });
+      if (unload) {
+        await ollama('generate', {model, keep_alive:0});
+        models.delete(model);
+        return true;
+      }
+      models.add(model);
       const message = { role: 'user', content: text };
       if (image) {
         if (!/\.(png|jpe?g|webp)$/i.test(image) || fs.statSync(image).size > 15000000) throw Error('Image must be under 15 MB');

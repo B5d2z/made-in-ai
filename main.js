@@ -187,6 +187,12 @@ ipcMain.handle('train:start', (event, { id, modelId, name, cfg }) => {
   const slug = String(name || 'project').replace(/[^\w\u0600-\u06FF-]+/g, '_').slice(0, 40) || 'project';
   const dir = path.join(workspace(), 'Projects', `${slug}-${id}`);
   const out = path.join(dir, 'model');
+  if (runs.has(id)) throw Error('التدريب يعمل بالفعل');
+  for (const file of cfg.data || []) {
+    if (!fs.existsSync(file)) throw Error('ملف التدريب محذوف أو تغيّر مساره: ' + file);
+  }
+  if (cfg.resume && !fs.existsSync(path.join(out, 'meta.json'))) throw Error('آخر نموذج محفوظ غير موجود: ' + out);
+  if (cfg.growFrom && !cfg.resume && !fs.existsSync(path.join(cfg.growFrom,'model.pt'))) throw Error('ملف النموذج الأصلي غير موجود');
   if (!cfg.resume) fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   fs.mkdirSync(out, { recursive: true });
@@ -194,7 +200,10 @@ ipcMain.handle('train:start', (event, { id, modelId, name, cfg }) => {
   fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({ name, id, modelId, created: Date.now(), cfg }, null, 2));
   const configFile = path.join(dir, 'train.json');
   fs.writeFileSync(configFile, JSON.stringify({ ...cfg, out }));
+  const stopPath = path.join(out,'.stop');
+  fs.rmSync(stopPath,{force:true});
   const child = spawnPython([TRAINER, 'train', configFile], hfToken() ? { HF_TOKEN: hfToken() } : {});
+  child.stopPath = stopPath;
   child.pausePath = path.join(out, '.paused');
   fs.rmSync(child.pausePath, { force: true });
   runs.set(id, child);
@@ -207,9 +216,17 @@ ipcMain.handle('train:start', (event, { id, modelId, name, cfg }) => {
   child.on('close', (code) => { runs.delete(id); send({ type: 'exit', code }); });
   return { out, dir };
 });
-ipcMain.handle('train:stop', (_event, id) => {
+function finishRun(child) {
+  if (child.exitCode !== null || child.signalCode) return Promise.resolve();
+  return new Promise(resolve => {
+    child.once('close',resolve);
+    fs.writeFileSync(child.stopPath,'1');
+    fs.rmSync(child.pausePath,{force:true});
+  });
+}
+ipcMain.handle('train:stop', async (_event, id) => {
   const child = runs.get(id);
-  if (child) child.kill();
+  if (child) await finishRun(child);
   return true;
 });
 
@@ -261,7 +278,14 @@ const inferenceCall = (payload) => new Promise((resolve, reject) => {
   }
 });
 ipcMain.handle('chat:load', (_event, dir, raw = false) => inferenceCall({ cmd: 'load', dir, raw }).then(() => true));
-ipcMain.handle('chat:unload', () => inferenceServer ? inferenceCall({ cmd: 'unload' }).then(() => true) : true);
+async function unload() {
+  const child = inferenceServer;
+  if (!child) return true;
+  failPending(Error('تم فك تحميل النموذج'));
+  await new Promise(resolve => { child.once('close',resolve); child.kill(); });
+  return true;
+}
+ipcMain.handle('chat:unload', unload);
 ipcMain.handle('chat:gen', (_event, query) => inferenceCall({ ...query, cmd: 'gen' }).then((payload) => payload.text));
 
 ipcMain.handle('env:check', () => new Promise((resolve) => {
@@ -481,7 +505,7 @@ ipcMain.handle('hw:info', () => new Promise((resolve) => {
   });
 }));
 
-require('./electron/studio')({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, hfToken, app });
+require('./electron/studio')({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun });
 const updates = require('./electron/updates');
 const canUpdate = !app.isPackaged && process.platform === 'win32';
 let offer = null;

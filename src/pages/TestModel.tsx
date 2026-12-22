@@ -270,6 +270,10 @@ export function TestModel() {
               ))}
             </Select>
           </div>
+          <Button disabled={busy || loadState==='loading'} onClick={async()=>{
+            try { await api.chatUnload(); loadedRef.current=null; loadSeq.current++; setLoadState('idle');setLoadError('');toast('تم فك تحميل النموذج','success'); }
+            catch(e){toast(errorMessage(e),'error')}
+          }}>فك تحميل النموذج</Button>
           <Button variant="ghost" icon={Trash2} onClick={clearChat} disabled={!messages.length || busy}>مسح المحادثة</Button>
         </div>
       </div>
@@ -410,7 +414,7 @@ export function TestModel() {
               <div className="composer-bar">
                 <div className="composer-tools">
                   <span className="composer-hint">
-                    {busy ? 'النموذج يولّد الرد…' : ragActive ? `RAG مفعّل · أفضل ${project.rag.k} مقاطع · ${project.rag.size} رمز` : 'محلي بالكامل · بلا اتصال'}
+                    {busy ? 'النموذج يولّد الرد…' : ragActive ? `RAG مفعّل · أفضل ${project.rag.k} مقاطع · ${project.rag.size} رمز` : ''}
                   </span>
                 </div>
                 <div className="composer-send">
