@@ -27,7 +27,14 @@ const dirSize = (dir) => {
   return total;
 };
 
-const userFile = (name) => path.join(app.getPath('userData'), name);
+const dataDirectory = app.getPath('userData');
+const userFile = (name) => path.join(dataDirectory, name);
+if (process.platform === 'win32') {
+  const profile = userFile('DesktopSession');
+  fs.mkdirSync(profile, { recursive: true });
+  app.setPath('userData', profile);
+  app.setPath('sessionData', profile);
+}
 
 function readJson(name, fallback) {
   try {
@@ -292,7 +299,7 @@ ipcMain.handle('model:export', async (event, dir, modelId) => {
   return destination;
 });
 ipcMain.handle('dir:remove', (_event, dir) => {
-  const modelsBase = path.join(app.getPath('userData'), 'models');
+  const modelsBase = userFile('models');
   if (dir && [modelsBase, workspace()].some((base) => path.resolve(dir).startsWith(base + path.sep))) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -522,13 +529,27 @@ ipcMain.handle('updates:install', async (_event, sha) => {
 let mainWindow = null;
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1400, height: 900, minWidth: 420, minHeight: 560,
+    show: false, width: 1400, height: 900, minWidth: 420, minHeight: 560,
     backgroundColor: '#06070a', autoHideMenuBar: true, title: 'MADE IN AI',
     icon: currentAppIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true,
     },
+  });
+  const win = mainWindow;
+  win.once('ready-to-show', () => {
+    if (!win.isDestroyed()) win.show();
+  });
+  win.webContents.on('did-fail-load', (_, code, message, url, top) => {
+    if (!top || code === -3 || win.isDestroyed()) return;
+    dialog.showErrorBox('MADE IN AI', 'Could not load the interface (' + code + '). Please repair the installation.');
+    win.destroy();
+  });
+  win.webContents.on('render-process-gone', (_, details) => {
+    if (win.isDestroyed() || details.reason === 'clean-exit') return;
+    dialog.showErrorBox('MADE IN AI', 'The interface stopped (' + details.reason + '). Reopen the application.');
+    win.destroy();
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -555,10 +576,11 @@ if (!hasLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    if (!app.isReady()) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return createWindow();
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
   });
   app.whenReady().then(() => {
     if (process.platform === 'win32') app.setAppUserModelId('ai.madein.app');

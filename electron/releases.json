@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.5.1",
+    "features": [
+      { "ar": "اختر مجلد التثبيت على ويندوز وافتح التطبيق من اختصار سطح المكتب.", "en": "Choose the Windows installation folder and open the app from your desktop." }
+    ]
+  },
+  {
     "version": "0.5.0",
     "features": [
       { "ar": "اختر المعالج أو بطاقة NVIDIA وراقب استهلاك الذاكرة لحظياً.", "en": "Select your processor or NVIDIA card and monitor memory usage." },
