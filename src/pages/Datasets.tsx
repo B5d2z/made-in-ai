@@ -147,11 +147,10 @@ export function Datasets() {
               event.target.value = '';
             }}
           />
-          <Button variant="primary" icon={Upload} loading={importing} onClick={() => void pickFiles()}>رفع ملفات</Button>
+          <DataHub/>
         </div>
       </div>
 
-      <DataHub/>
       <div className="ds-top">
         <div
           className={cx('dropzone ds-drop', dragging && 'dragging', importing && 'busy')}

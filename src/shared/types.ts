@@ -188,7 +188,7 @@ export type EnvReport = { ok: boolean; torch?: string; device?: string; gpu?: st
 
 export type TrainEvent = { epoch?:number; tokens?:number;
   id: string;
-  type: 'progress' | 'log' | 'eval' | 'done' | 'error' | 'exit';
+  type: 'progress' | 'log' | 'eval' | 'done' | 'error' | 'cancelled' | 'exit';
   step?: number;
   total?: number;
   phase?: string;
@@ -225,7 +225,7 @@ export type UpdateNews = { show: boolean; failed: boolean; features: Array<{ ar:
 
 export type Metrics = { used: number; ram: number; gpus: Array<{ index: string; name: string; load: number; total: number; used: number }> };
 export type MadeInAiApi = {
-  studio<T>(action: 'job' | 'library' | 'exportData' | 'stage' | 'benchmark' | 'release' | 'pause' | 'hardware' | 'clean' | 'predict' | 'ollama' | 'models' | 'importModel', payload?: unknown): Promise<T>;
+  studio<T>(action: 'cancelTraining' | 'job' | 'library' | 'exportData' | 'stage' | 'benchmark' | 'release' | 'pause' | 'hardware' | 'clean' | 'predict' | 'ollama' | 'models' | 'importModel', payload?: unknown): Promise<T>;
   updateStartup(): Promise<UpdateNews | null>;
   checkUpdate(): Promise<UpdateResult>;
   installUpdate(sha: string): Promise<UpdateResult>;

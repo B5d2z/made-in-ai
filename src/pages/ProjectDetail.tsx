@@ -1,7 +1,7 @@
 import { TrainingPanel } from '../components/DataHub';
 import { Hardware } from '../components/Hardware';
 import { Grow } from '../components/Grow';
-import { ModelDate, PauseTraining, ProjectTools } from '../components/ProjectTools';
+import { CancelTraining, ModelDate, PauseTraining, ProjectTools } from '../components/ProjectTools';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -203,7 +203,7 @@ export function ProjectDetail() {
 
   let primaryAction: { label: string; icon: LucideIcon; onClick: () => void; disabled?: boolean; title?: string; variant?: 'primary' | 'danger' } | null = null;
   if (training) {
-    primaryAction = { label: 'إيقاف التدريب', icon: Square, variant: 'danger', onClick: () => void stopProject(project.id) };
+    primaryAction = { label: 'إيقاف وحفظ', icon: Square, variant: 'ghost', onClick: () => void stopProject(project.id) };
   } else if (ready && learnable && freshPairs.length > 0) {
     primaryAction = { label: `درّب على ${freshPairs.length} مثالاً جديداً`, icon: GraduationCap, onClick: () => void handleTeachTrain() };
   } else if (!ready) {
@@ -233,7 +233,7 @@ export function ProjectDetail() {
           </div>
           <div className="head-actions">
             {!training && <TrainingPanel key={project.id} project={project}/>}
-            {training && <PauseTraining project={project} />}
+            {training && <><PauseTraining project={project} /><CancelTraining project={project} /></>}
             {primaryAction && (
               <Button variant={primaryAction.variant || 'primary'} icon={primaryAction.icon} onClick={primaryAction.onClick} disabled={primaryAction.disabled} title={primaryAction.title}>
                 {primaryAction.label}

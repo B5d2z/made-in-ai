@@ -1,3 +1,4 @@
+import { getLocale } from '../i18n';
 import { useState } from 'react';
 import { api } from '../services/bridge';
 import type { Project } from '../shared/types';
@@ -68,4 +69,18 @@ export function ModelDate({ project }: { project: Project }) {
     <Input type="date" value={project.birthday || new Date(project.created).toISOString().slice(0,10)}
       onChange={e => change(project.id, { birthday: e.target.value })} />
   </Field>;
+}
+
+export function CancelTraining({project}:{project:Project}) {
+  const patch = useAppStore(s=>s.patchProject);
+  const en = getLocale()==='en';
+  const cancel = async () => {
+    if (!window.confirm(en ? 'Cancel training? Unsaved steps will be lost. The last saved checkpoint stays available.' : 'إلغاء التدريب؟ ستفقد الخطوات غير المحفوظة وتبقى آخر نقطة محفوظة.')) return;
+    patch(project.id,{stop:true});
+    try { await api.studio('cancelTraining',{id:project.id}); }
+    catch(e){ patch(project.id,{stop:false}); toast(errorMessage(e),'error'); }
+  };
+  return <Button size="sm" variant="danger" disabled={!!project.stop} onClick={()=>void cancel()}>
+    {project.stop ? (en?'Stopping…':'جارٍ الإيقاف…') : (en?'Cancel training':'إلغاء التدريب')}
+  </Button>;
 }

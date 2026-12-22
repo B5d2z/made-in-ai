@@ -1,3 +1,4 @@
+import { CancelTraining } from '../components/ProjectTools';
 import { Select } from '../components/Controls';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -652,7 +653,7 @@ export function ChatTraining() {
               <div className="train-bar-progress">
                 <Progress value={pct} />
                 <span dir="ltr">{pct}%</span>
-                <Button size="sm" variant="danger" icon={Square} onClick={() => void stopProject(project.id)}>إيقاف</Button>
+                <Button size="sm" variant="ghost" icon={Square} disabled={!!project.stop} onClick={() => void stopProject(project.id)}>إيقاف وحفظ</Button><CancelTraining project={project}/>
               </div>
             ) : (
               <div className="train-bar-actions">

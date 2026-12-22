@@ -572,6 +572,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
         log: [...project.log, 'خطأ: ' + String(event.msg || 'فشل التدريب')].slice(-200), updated: Date.now(),
       };
       notifyError = String(event.msg || 'فشل التدريب');
+    } else if (event.type === 'cancelled') {
+      next = {...project, status:'stopped', paused:false, stop:false, cfg:{...project.cfg,continuous:false},
+        hasModel:event.msg==='saved', log:[...project.log,'تم إلغاء التدريب'].slice(-200)};
+      toast('تم إلغاء التدريب','info');
     } else if (event.type === 'exit') {
       if (project.status === 'training') {
         next = { ...project, status: project.stop ? 'stopped' : 'failed', stop: false, updated: Date.now() };

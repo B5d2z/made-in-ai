@@ -66,6 +66,13 @@ module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, 
       for (const model of models) await handlers.ollama({model,unload:true});
       return true;
     },
+    cancelTraining({id}) {
+      const child=runs.get(id);
+      if(!child || !child.cancelPath) throw Error('Training is not running');
+      fs.writeFileSync(child.cancelPath,'1');
+      fs.rmSync(child.pausePath,{force:true});
+      return true;
+    },
     pause({ id, paused }) {
       const child = runs.get(id);
       if (!child) throw Error('Training is not running');

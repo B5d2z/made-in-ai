@@ -222,7 +222,9 @@ ipcMain.handle('train:start', (event, { id, modelId, name, cfg }) => {
   fs.writeFileSync(configFile, JSON.stringify({ ...cfg, out }));
   const stopPath = path.join(out,'.stop');
   fs.rmSync(stopPath,{force:true});
+  fs.rmSync(path.join(out,'.cancel'),{force:true});
   const child = spawnPython([TRAINER, 'train', configFile], hfToken() ? { HF_TOKEN: hfToken() } : {});
+  child.cancelPath = path.join(out,'.cancel');
   child.stopPath = stopPath;
   child.pausePath = path.join(out, '.paused');
   fs.rmSync(child.pausePath, { force: true });

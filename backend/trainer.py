@@ -49,7 +49,9 @@ def read_rows(paths):
             if row: yield row
 
 def data(c):
-    yield from read_rows(c.get("data", []))
+    for i,row in enumerate(read_rows(c.get("data", []))):
+        if i%512==0: check_cancel(c)
+        yield row
     for x in c.get("pairs", []):
         row=norm(x)
         if row: yield row
@@ -139,6 +141,7 @@ def optimizer_step(c, parameters, lr):
         accelerator = Accelerator(mixed_precision="no")
         opt = accelerator.prepare_optimizer(opt, device_placement=not hybrid)
     def update(loss):
+        check_cancel(c)
         import time
         flag = os.path.join(c["out"], ".paused")
         while os.path.isfile(flag) and not stopping(c):
@@ -163,7 +166,15 @@ def optimizer_step(c, parameters, lr):
                     gpu.copy_(cpu)
     return update
 
+class TrainingCancelled(Exception):
+    pass
+
+def check_cancel(c):
+    if os.path.isfile(os.path.join(c["out"], ".cancel")):
+        raise TrainingCancelled()
+
 def stopping(c):
+    check_cancel(c)
     return os.path.exists(os.path.join(c["out"], ".stop"))
 
 def expand(model, ck, dims):
@@ -233,6 +244,7 @@ def train_scratch(c):
         return (torch.stack([src[i:i + ctx] for i in s]).to(d,dtype=torch.long), torch.stack([src[i + 1:i + ctx + 1] for i in s]).to(d,dtype=torch.long))
 
     def checkpoint():
+        check_cancel(c)
         f = os.path.join(c["out"], "model.pt")
         torch.save({"cfg": [L,H,nh,ctx], "sd": m.state_dict()}, f+".tmp")
         os.replace(f+".tmp", f)
@@ -387,6 +399,7 @@ def train_hf(c):
     elif not pref and m_ == "dpo":
         raise ValueError("لا توجد أزواج تفضيل (prompt / chosen / rejected)")
     evaluate(model, tok, ev, d, c)
+    check_cancel(c)
     model.save_pretrained(c["out"]); tok.save_pretrained(c["out"])
     save_meta(c, {"kind": "hf", "base": c["base"]})
 
@@ -420,6 +433,7 @@ def train_distill(c):
             if stopping(c): break
         if stopping(c): break
     evaluate(st, tok, ev, d, c)
+    check_cancel(c)
     st.save_pretrained(c["out"]); tok.save_pretrained(c["out"])
     save_meta(c, {"kind": "hf", "base": c["student"]})
 
@@ -444,9 +458,12 @@ def train(c):
         elif m == "none": save_meta(c, {"kind": "hf", "base": c["base"]})
         elif m in ("image", "audio"):
             from media_training import train as train_media
-            train_media(c, dev(), optimizer_step, emit)
+            train_media(c, dev(), optimizer_step, emit, check_cancel)
         else: raise ValueError("طريقة تدريب غير معروفة")
+        check_cancel(c)
         emit("done")
+    except TrainingCancelled:
+        emit("cancelled", msg="saved" if os.path.isfile(os.path.join(c["out"],"meta.json")) else "empty")
     except Exception as e:
         msg = str(e) or e.__class__.__name__
         if isinstance(e, ImportError):
