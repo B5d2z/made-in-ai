@@ -1,3 +1,4 @@
+import { useState as usePercent, useEffect as useStage } from 'react';
 import { useEffect } from 'react';
 import { ArrowUpCircle, CheckCircle2, Download, RefreshCw, Sparkles } from 'lucide-react';
 import { create } from 'zustand';
@@ -60,9 +61,16 @@ function open() {
 
 function Status() {
   const { status, version, sha } = useUpdate();
+  const detail = useUpdate(s=>(s as {detail?:string}).detail);
+  const [pct,setPct]=usePercent(0);
+  useStage(()=>{
+    if(status!=='installing')return;
+    const timer=setInterval(()=>void api.studio<number>('stage',{}).then(setPct).catch(()=>{}),500);
+    return ()=>clearInterval(timer);
+  },[status]);
   return (
     <div className="update-status" role="status">
-      <span>{labels[status]}</span>
+      <span>{labels[status]} {status==="failed" && detail} {status==="installing" && pct+"%"}</span>
       {status === 'available' && <b dir="ltr">v{version} · {sha?.slice(0, 7)}</b>}
     </div>
   );

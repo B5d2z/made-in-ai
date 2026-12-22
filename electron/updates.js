@@ -102,7 +102,8 @@ function startup(root) {
 const run = (cwd, program, args) => execute(program, args, {
   cwd, windowsHide: true, timeout: 600000, maxBuffer: 8 * 1024 * 1024,
 });
-async function prepare(root, target) {
+async function prepare(root, target, progress=()=>{}) {
+  progress(5);
   if (!target?.available || !shaPattern.test(target.sha) || compare(target.version, pkg(root).version) < 0) throw Error('invalid');
   const sha = target.sha;
   const head = clone(root) ? await cleanMain(root) : null;
@@ -123,6 +124,7 @@ async function prepare(root, target) {
     fs.writeFileSync(archive, Buffer.from(await response.arrayBuffer()));
     files = await tree(sha);
   }
+  progress(35);
   await run(stage, 'tar.exe', ['-xf', archive, ...(head ? [] : ['--strip-components=1'])]);
   if (!head && (!files.length || !files.every(entry => matches(stage, entry)))) throw Error('incomplete');
   if (pkg(stage).name !== 'made-in-ai' || pkg(stage).version !== target.version) throw Error('incomplete');
@@ -134,6 +136,7 @@ async function prepare(root, target) {
     delete lock.packages[''].version;
     return JSON.stringify(lock.packages);
   };
+  progress(50);
   const install = deps(root) !== deps(stage);
   const npm = (...args) => run(stage, 'cmd.exe', ['/d', '/c', 'npm', ...args]);
   if (install) {
@@ -141,7 +144,9 @@ async function prepare(root, target) {
     await npm('run', 'setup');
     if (!fs.existsSync(file(stage, 'node_modules/electron/dist/electron.exe'))) throw Error('dependencies');
   }
+  progress(70);
   await npm('run', 'build');
+  progress(85);
   if (!fs.existsSync(file(stage, 'dist/renderer/index.html'))) throw Error('build');
   const requirements = 'backend/requirements.txt';
   if (fs.readFileSync(file(root, requirements), 'utf8').trim() !== fs.readFileSync(file(stage, requirements), 'utf8').trim()) {
@@ -211,10 +216,16 @@ async function restart() {
   }
   try { await apply(root, job, plan); }
   catch (error) { fs.writeFileSync(file(job, 'failure.log'), error.message); }
-  const app = spawn(file(root, 'node_modules/electron/dist/electron.exe'), [root], {
-    cwd: root, detached: true, stdio: 'ignore', windowsHide: true,
+  const launcher=file(root,'MADE IN AI.exe');
+  const installed=fs.existsSync(launcher);
+  const env={...process.env};
+  delete env.ELECTRON_RUN_AS_NODE;
+  const app = spawn(installed?launcher:file(root,'node_modules/electron/dist/electron.exe'),installed?[]:[root], {
+    env,
+    cwd: root, detached: true, stdio: 'ignore', windowsHide: false,
   });
+  await new Promise((ok,fail)=>{app.once('spawn',ok);app.once('error',fail)});
   app.unref();
 }
-if (require.main === module) restart().catch(() => { process.exitCode = 1; });
+if (require.main === module) restart().catch(e => { fs.writeFileSync(file(__dirname,'failure.log'),e.message); process.exitCode=1; });
 module.exports = { check, startup, prepare, apply, compare, notes, matches, managed };

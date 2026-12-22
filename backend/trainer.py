@@ -42,35 +42,46 @@ def norm(o):
     return d or None
 
 def read_rows(paths):
-    rows = []
+    from library import rows
     for p in paths:
-        raw = open(p, encoding="utf-8", errors="ignore").read()
-        if p.lower().endswith((".jsonl", ".json")):
-            for ln in raw.splitlines():
-                try:
-                    rows.append(norm(json.loads(ln)))
-                except Exception:
-                    pass
-        else:
-            rows += [{"text": s.strip()} for s in re.split(r"\n\s*\n", raw) if s.strip()]
-    return [r for r in rows if r]
+        for value in rows(p):
+            row=norm(value)
+            if row: yield row
 
 def data(c):
-    return read_rows(c.get("data", [])) + [r for r in (norm(x) for x in c.get("pairs", [])) if r]
+    yield from read_rows(c.get("data", []))
+    for x in c.get("pairs", []):
+        row=norm(x)
+        if row: yield row
 
 def pfx(system, p):
     return (system + "\n\n" if system else "") + "### المستخدم:\n" + p + "\n### المساعد:\n"
 
 def sft_texts(c):
     s = c.get("system", "")
-    return [r["text"] if "text" in r else pfx(s, r["prompt"]) + r["response"]
-            for r in data(c) if "text" in r or "response" in r]
+    return (r["text"] if "text" in r else pfx(s, r["prompt"]) + r["response"]
+            for r in data(c) if "text" in r or "response" in r)
+
+class DiskRows:
+    def __init__(self, values):
+        import sqlite3
+        self.db=sqlite3.connect("")
+        self.db.execute("create table records(v text)")
+        self.db.executemany("insert into records values (?)",((json.dumps(x,ensure_ascii=False),) for x in values))
+        self.n=self.db.execute("select count(*) from records").fetchone()[0]
+    def __len__(self): return self.n
+    def __getitem__(self,i):
+        if isinstance(i,slice):return [self[j] for j in range(*i.indices(self.n))]
+        if i>=self.n:raise IndexError
+        return json.loads(self.db.execute("select v from records where rowid=?",(i+1,)).fetchone()[0])
 
 def split(texts):
-    texts = list(texts)
-    random.shuffle(texts)
-    k = max(1, len(texts) // 10) if len(texts) >= 10 else 0
-    return (texts[k:] or texts), texts[:k]
+    items=DiskRows(texts)
+    if not items:raise ValueError("لا توجد بيانات صالحة")
+    k=min(256,len(items)//10)
+    ev=items[items.n-k:items.n]
+    items.n-=k
+    return items,ev
 
 def save_meta(c, extra):
     json.dump({"method": c["method"], **extra}, open(os.path.join(c["out"], "meta.json"), "w", encoding="utf-8"))
@@ -177,10 +188,15 @@ def expand(model, ck, dims):
 def train_scratch(c):
     import torch
     GPT = make_gpt()
-    texts = sft_texts(c)
-    if not texts:
-        raise ValueError("لا توجد بيانات تدريب صالحة")
-    ids = torch.tensor(list("\n\n".join(texts).encode("utf-8")), dtype=torch.long)
+    import tempfile
+    cache=tempfile.TemporaryFile(dir=c["out"])
+    for text in sft_texts(c):
+        if stopping(c): raise ValueError("Stopped")
+        cache.write(text.encode("utf8")+b"\n\n")
+    cache.flush()
+    if not cache.tell(): raise ValueError("لا توجد بيانات صالحة")
+    import numpy as np
+    ids=torch.from_numpy(np.memmap(cache,dtype="uint8",mode="r+",shape=(cache.tell(),)))
     L, H, ctx, nh = int(c["layers"]), int(c["hidden"]), sequence_length(c), max(1, int(c["heads"]))
     while H % nh:
         nh -= 1
@@ -214,7 +230,7 @@ def train_scratch(c):
 
     def batch(src):
         s = torch.randint(0, len(src) - ctx - 1, (bs,))
-        return (torch.stack([src[i:i + ctx] for i in s]).to(d), torch.stack([src[i + 1:i + ctx + 1] for i in s]).to(d))
+        return (torch.stack([src[i:i + ctx] for i in s]).to(d,dtype=torch.long), torch.stack([src[i + 1:i + ctx + 1] for i in s]).to(d,dtype=torch.long))
 
     def checkpoint():
         f = os.path.join(c["out"], "model.pt")
@@ -227,7 +243,7 @@ def train_scratch(c):
         x, y = batch(tr)
         _, loss = m(x, y)
         update(loss)
-        emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=(step - 1) // per + 1, phase="scratch")
+        emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=(step - 1) // per + 1, phase="scratch",tokens=bs*ctx)
         if stopping(c):
             break
         if c.get("continuous") and step % per == 0:
@@ -273,11 +289,11 @@ def hf_load(base, q4=False, local=False, inference=False):
     return tok, m, d
 
 def batches(tok, texts, bs, maxlen, d, shuffle=True):
-    idx = list(range(len(texts)))
-    if shuffle:
-        random.shuffle(idx)
+    idx = range(len(texts))
     for i in range(0, len(idx), bs):
-        enc = tok([texts[j] for j in idx[i:i + bs]], return_tensors="pt", padding=True, truncation=True, max_length=maxlen)
+        indices=list(idx[i:i+bs])
+        if shuffle: random.shuffle(indices)
+        enc = tok([texts[j] for j in indices], return_tensors="pt", padding=True, truncation=True, max_length=maxlen)
         lab = enc["input_ids"].clone(); lab[enc["attention_mask"] == 0] = -100
         yield {k: v.to(d) for k, v in enc.items()}, lab.to(d)
 
@@ -302,10 +318,11 @@ def sft_loop(model, tok, texts, c, d):
     length = sequence_length(c, model)
     model.train()
     for e in range(epochs):
+        if stopping(c): break
         for enc, lab in batches(tok, tr, bs, length, d):
             loss = model(**enc, labels=lab).loss
             update(loss); step += 1
-            emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=e + 1, phase="sft")
+            emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=e + 1, phase="sft",tokens=int(enc["attention_mask"].sum()))
             if stopping(c): return ev
     return ev
 
@@ -328,7 +345,7 @@ def dpo_loop(model, tok, pref, c, d):
     epochs = max(1, int(c.get("epochs", 1))); total = math.ceil(len(pref) / bs) * epochs; step = 0
     model.train()
     for _ in range(epochs):
-        random.shuffle(pref)
+        if stopping(c): break
         for i in range(0, len(pref), bs):
             b = pref[i:i + bs]; P = [pfx(s, r["prompt"]) for r in b]
             C, R = [r["chosen"] for r in b], [r["rejected"] for r in b]
@@ -363,8 +380,8 @@ def train_hf(c):
         texts = sft_texts(c)
         if not texts:
             raise ValueError("لا توجد بيانات تدريب صالحة")
-        ev = sft_loop(model, tok, [t + (tok.eos_token or "") for t in texts], c, d)
-    pref = [r for r in data(c) if "chosen" in r]
+        ev = sft_loop(model, tok, (t + (tok.eos_token or "") for t in texts), c, d)
+    pref = DiskRows(r for r in data(c) if "chosen" in r)
     if pref and not stopping(c) and m_ in ("lora", "qlora", "dpo"):
         dpo_loop(model, tok, pref, c, d)
     elif not pref and m_ == "dpo":
@@ -377,7 +394,7 @@ def train_distill(c):
     import torch, torch.nn.functional as F
     tok, st, d = hf_load(c["out"] if c.get("resume") else c["student"])
     _, te, _ = hf_load(c["teacher"]); te.eval()
-    texts = [t + (tok.eos_token or "") for t in sft_texts(c)]
+    texts = (t + (tok.eos_token or "") for t in sft_texts(c))
     if not texts:
         raise ValueError("لا توجد بيانات تدريب صالحة")
     tr, ev = split(texts)
@@ -388,6 +405,7 @@ def train_distill(c):
     length = sequence_length(c, st, te)
     st.train()
     for e in range(epochs):
+        if stopping(c): break
         for enc, lab in batches(tok, tr, bs, length, d):
             with torch.no_grad():
                 tl = te(**enc).logits
@@ -398,7 +416,7 @@ def train_distill(c):
             kl = (F.kl_div(F.log_softmax(sl.float() / T, -1), F.softmax(tl.float() / T, -1), reduction="none") * mk).sum() / mk.sum() * T * T
             loss = a * kl + (1 - a) * out.loss
             update(loss); step += 1
-            emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=e + 1, phase="distill")
+            emit("progress", step=step, total=total, loss=round(loss.item(), 4), epoch=e + 1, phase="distill",tokens=int(enc["attention_mask"].sum()))
             if stopping(c): break
         if stopping(c): break
     evaluate(st, tok, ev, d, c)
@@ -653,7 +671,9 @@ if __name__ == "__main__":
         from media_training import predict
         emit("result", result=predict(sys.argv[2], sys.argv[3], dev()))
     elif cmd == "clean":
-        seen = set()
+        import sqlite3, hashlib
+        seen = sqlite3.connect("")
+        seen.execute("create table hashes(v blob primary key)")
         with open(sys.argv[3], "x", encoding="utf8") as output:
             for row in read_rows([sys.argv[2]]):
                 clean = {k: v.strip() for k, v in row.items() if isinstance(v, str) and v.strip()}
@@ -661,11 +681,9 @@ if __name__ == "__main__":
                 if not record:
                     continue
                 key = tuple(sorted((k, " ".join(v.split()).casefold()) for k, v in record.items()))
-                if key in seen:
-                    continue
-                seen.add(key)
+                if not seen.execute("insert or ignore into hashes values(?)",(hashlib.sha256(repr(key).encode()).digest(),)).rowcount: continue
                 output.write(json.dumps(record, ensure_ascii=False) + "\n")
-        emit("result", result=len(seen))
+        emit("result", result=seen.execute("select count(*) from hashes").fetchone()[0])
     elif cmd == "train": train(json.load(open(sys.argv[2], encoding="utf-8")))
     elif cmd == "serve": serve()
     elif cmd == "download": download(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)

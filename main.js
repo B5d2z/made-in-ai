@@ -176,11 +176,31 @@ const pickFiles = async (event, extensions) => {
 };
 ipcMain.handle('dataset:pick', (event) => pickFiles(event, ['jsonl', 'json']));
 ipcMain.handle('file:pick', (event, extensions) => pickFiles(event, extensions));
-ipcMain.handle('dataset:analyze', (_event, filePath) => {
-  const report = native ? native.analyzeJsonl(filePath) : analyzeJs(filePath);
-  return { name: path.basename(filePath), path: filePath, engine: native ? 'rust' : 'js', ...report };
-});
-
+const libraryJobs = new Map();
+function libraryTask(a) {
+  const id = a.job || String(Date.now()+Math.random());
+  return new Promise((resolve,reject)=>{
+    const child=spawnPython([path.join(BK,'library.py'),path.join(workspace(),'Datasets')],hfToken()?{HF_TOKEN:hfToken()}:{});
+    const job={child,progress:'…'};
+    libraryJobs.set(id,job);
+    readLines(child.stdout,line=>{
+      try {
+        const msg=JSON.parse(line);
+        if(msg.progress)job.progress=msg.progress;
+        else if(msg.error)reject(Error(msg.error));
+        else resolve(msg.result);
+      } catch {}
+    });
+    let error='';
+    child.stderr.on('data',b=>{error=(error+b).slice(-300)});
+    child.on('error',reject);
+    child.once('close',()=>{libraryJobs.delete(id);reject(Error(error||'Cancelled'))});
+    child.stdin.on('error',reject);
+    child.stdin.end(JSON.stringify(a));
+  });
+}
+ipcMain.handle('dataset:analyze',(_,file)=>libraryTask({op:'analyze',paths:[file],dedup:false}));
+let updateStage=0;
 const runs = new Map();
 ipcMain.handle('train:start', (event, { id, modelId, name, cfg }) => {
   if (installing) throw Error('Update in progress');
@@ -505,12 +525,12 @@ ipcMain.handle('hw:info', () => new Promise((resolve) => {
   });
 }));
 
-require('./electron/studio')({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun });
+require('./electron/studio')({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun, libraryJobs, libraryTask, stage:()=>updateStage });
 const updates = require('./electron/updates');
 const canUpdate = !app.isPackaged && process.platform === 'win32';
 let offer = null;
 let installing = false;
-const busy = () => runs.size > 0 || !!downloadProcess || pending.size > 0 || envBusy;
+const busy = () => libraryJobs.size || runs.size > 0 || !!downloadProcess || pending.size > 0 || envBusy;
 ipcMain.handle('updates:startup', () => canUpdate ? updates.startup(__dirname) : null);
 ipcMain.handle('updates:check', async () => {
   if (!canUpdate) return { status: 'unsupported' };
@@ -528,7 +548,8 @@ ipcMain.handle('updates:install', async (_event, sha) => {
   if (installing || busy()) return { status: 'busy' };
   installing = true;
   try {
-    const job = await updates.prepare(__dirname, offer);
+    updateStage=1;
+    const job = await updates.prepare(__dirname, offer, n=>{updateStage=n});
     if (busy()) throw Error('busy');
     const worker = spawn('node.exe', [path.join(job, 'apply.cjs'), String(process.pid)], {
       cwd: job, detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true,
@@ -541,12 +562,13 @@ ipcMain.handle('updates:install', async (_event, sha) => {
         else reject(Error('worker'));
       });
     });
+    updateStage=98;
     worker.unref();
-    setTimeout(() => app.quit(), 350);
+    setTimeout(() => { app.releaseSingleInstanceLock(); app.quit(); setTimeout(()=>app.exit(0),2500).unref(); },350);
     return { status: 'installing' };
   } catch (error) {
     installing = false;
-    return { status: ['modified', 'changed', 'busy'].includes(error.message) ? error.message : 'failed' };
+    return { status: ['modified', 'changed', 'busy'].includes(error.message) ? error.message : 'failed', detail: String(error.message).split('\n')[0].slice(0,180) };
   }
 });
 
@@ -614,6 +636,7 @@ if (!hasLock) {
 }
 
 app.on('window-all-closed', () => {
+  libraryJobs.forEach(({child})=>child.kill());
   runs.forEach((child) => child.kill());
   if (downloadProcess) downloadProcess.kill();
   if (inferenceServer) inferenceServer.kill();

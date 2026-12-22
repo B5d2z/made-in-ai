@@ -6,3 +6,6 @@ psutil
 pillow
 soundfile
 torchvision
+ijson
+pyarrow
+requests

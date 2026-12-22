@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("MADE IN AI Setup")]
 [assembly: AssemblyProduct("MADE IN AI")]
-[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyVersion("0.7.0.0")]
 
 class Setup : Form {
     readonly Label status = new Label();
@@ -42,7 +42,7 @@ class Setup : Form {
         Controls.Add(new PictureBox { Image=Icon.ToBitmap(), Left=36,Top=30, Width=56,Height=56, SizeMode=PictureBoxSizeMode.Zoom });
         TextAt("MADE IN AI",108,30,390,30,16,silver);
         TextAt("Build your AI. Teach it. Own it.",109,61,390,27,10,muted);
-        TextAt("WINDOWS    /    0.6.0",472,43,165,28,9,muted);
+        TextAt("WINDOWS    /    0.7.0",472,43,165,28,9,muted);
         TextAt("Set up your local AI workspace",36,111,600,50,22,silver);
         TextAt("Requires Node.js 22.12+ and Python 3.11–3.14. Setup downloads the runtime and training libraries. Allow several GB of free space.",38,169,590,58,10,muted);
         gpu.Text="Install NVIDIA CUDA support (larger download)";

@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("MADE IN AI")]
 [assembly: AssemblyProduct("MADE IN AI")]
-[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyVersion("0.7.0.0")]
 
 class Launcher {
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');

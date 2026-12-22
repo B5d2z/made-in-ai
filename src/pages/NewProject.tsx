@@ -130,7 +130,7 @@ export function NewProject() {
   const navigate = useNavigate();
   const location = useLocation();
   const providers = useAppStore((state) => state.providers);
-  const datasets = useAppStore((state) => state.datasets);
+  const datasets = useAppStore((state) => state.datasets).filter(d=>!d.kind||d.kind==='train');
   const addDataset = useAppStore((state) => state.addDataset);
   const addProject = useAppStore((state) => state.addProject);
   const startProject = useAppStore((state) => state.startProject);
@@ -338,6 +338,7 @@ export function NewProject() {
       const now = Date.now();
       const id = uid('p');
       const cfg = built.cfg;
+      cfg.datasetIds = datasets.filter(d=>cfg.data?.includes(d.path)).map(d=>d.id||d.path);
       if (forceDraft || isDraft) {
         cfg.data = [];
       }

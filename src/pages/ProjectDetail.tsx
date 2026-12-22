@@ -1,3 +1,4 @@
+import { TrainingPanel } from '../components/DataHub';
 import { Hardware } from '../components/Hardware';
 import { Grow } from '../components/Grow';
 import { ModelDate, PauseTraining, ProjectTools } from '../components/ProjectTools';
@@ -231,6 +232,7 @@ export function ProjectDetail() {
             <ModelIdentity key={project.id} project={project} />
           </div>
           <div className="head-actions">
+            {!training && <TrainingPanel key={project.id} project={project}/>}
             {training && <PauseTraining project={project} />}
             {primaryAction && (
               <Button variant={primaryAction.variant || 'primary'} icon={primaryAction.icon} onClick={primaryAction.onClick} disabled={primaryAction.disabled} title={primaryAction.title}>
@@ -251,6 +253,7 @@ export function ProjectDetail() {
       <div className="detail-layout">
         <div className="detail-main">
           {training && <Hardware />}
+          {training && <p className="hint" dir="ltr">Epoch {project.epoch||1} · {project.tokens||0} tokens · {project.rate||0} steps/s · {project.elapsed||0}s · ETA {cfg.continuous || !project.rate ? '∞' : Math.ceil(Math.max(0,project.total-project.step)/project.rate)+'s'} · Training Loss {lastLoss??'—'} · Validation Loss {project.ev?.loss??'—'} · PPL {project.ev?.ppl??'—'}</p>}
           {training && !!cfg.continuous && <p className="hint">تدريب مستمر · اضغط إيقاف لحفظ النموذج</p>}
           {!training && project.hasModel && project.out && project.method!=='none' && <Grow project={project} key={project.id}/>}
           {ready && project.out && <ProjectTools key={project.id} project={project} />}

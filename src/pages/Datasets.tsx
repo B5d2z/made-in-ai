@@ -1,3 +1,4 @@
+import { DataHub } from '../components/DataHub';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -25,7 +26,7 @@ function qualityLabel(quality: number): string {
 
 export function Datasets() {
   const navigate = useNavigate();
-  const datasets = useAppStore((state) => state.datasets);
+  const datasets = useAppStore((state) => state.datasets).filter(d=>!d.kind||d.kind==='train');
   const addDataset = useAppStore((state) => state.addDataset);
   const removeDataset = useAppStore((state) => state.removeDataset);
 
@@ -150,6 +151,7 @@ export function Datasets() {
         </div>
       </div>
 
+      <DataHub/>
       <div className="ds-top">
         <div
           className={cx('dropzone ds-drop', dragging && 'dragging', importing && 'busy')}

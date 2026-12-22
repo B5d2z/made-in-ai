@@ -220,6 +220,7 @@ function fixDataset(raw: any): DatasetReport | null {
   if (!raw || typeof raw !== 'object' || !raw.path) return null;
   return {
     name: String(raw.name || String(raw.path).split(/[\\/]/).pop() || 'ملف'),
+    id:raw.id,kind:raw.kind,source:raw.source,added:raw.added,size:raw.size,
     path: String(raw.path),
     engine: raw.engine ? String(raw.engine) : undefined,
     rows: Number(raw.rows) || 0,

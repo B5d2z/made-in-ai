@@ -57,6 +57,7 @@ export type ProjectCfg = {
 };
 
 export type Project = {
+  epoch?:number;tokens?:number;elapsed?:number;rate?:number;started?:number;
   avatar?: string;
   birthday?: string;
   paused?: boolean;
@@ -85,6 +86,7 @@ export type Project = {
 };
 
 export type DatasetReport = {
+  id?: string; kind?: string; source?: string; added?: number; size?: number;
   name: string;
   path: string;
   engine?: string;
@@ -184,7 +186,7 @@ export type HwInfo = {
 
 export type EnvReport = { ok: boolean; torch?: string; device?: string; gpu?: string; vram?: number; hf?: boolean; msg?: string };
 
-export type TrainEvent = {
+export type TrainEvent = { epoch?:number; tokens?:number;
   id: string;
   type: 'progress' | 'log' | 'eval' | 'done' | 'error' | 'exit';
   step?: number;
@@ -214,7 +216,7 @@ export type LlmChatPayload = {
   temperature?: number;
 };
 
-export type UpdateResult = {
+export type UpdateResult = { detail?: string;
   status: 'available' | 'current' | 'offline' | 'unsupported' | 'installing' | 'busy' | 'changed' | 'modified' | 'failed';
   version?: string;
   sha?: string;
@@ -223,7 +225,7 @@ export type UpdateNews = { show: boolean; failed: boolean; features: Array<{ ar:
 
 export type Metrics = { used: number; ram: number; gpus: Array<{ index: string; name: string; load: number; total: number; used: number }> };
 export type MadeInAiApi = {
-  studio<T>(action: 'pause' | 'hardware' | 'clean' | 'predict' | 'ollama' | 'models' | 'importModel', payload?: unknown): Promise<T>;
+  studio<T>(action: 'job' | 'library' | 'exportData' | 'stage' | 'benchmark' | 'release' | 'pause' | 'hardware' | 'clean' | 'predict' | 'ollama' | 'models' | 'importModel', payload?: unknown): Promise<T>;
   updateStartup(): Promise<UpdateNews | null>;
   checkUpdate(): Promise<UpdateResult>;
   installUpdate(sha: string): Promise<UpdateResult>;

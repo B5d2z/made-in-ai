@@ -26,7 +26,7 @@ async function hardware() {
   } catch {}
   return { ram, used, gpus };
 }
-module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, app, unload, finishRun }) => {
+module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, app, unload, finishRun, libraryJobs, libraryTask, stage }) => {
   const models = new Set();
   const tasks = new Set();
   const python = args => new Promise((resolve, reject) => {
@@ -43,7 +43,18 @@ module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, 
     });
   });
   const handlers = {
-    hardware,
+    hardware, stage,
+    library: libraryTask,
+    async exportData({bank,dest}) {
+      if(path.dirname(bank)!==path.join(workspace(),'Datasets') || !bank.endsWith('.jsonl')) throw Error('Invalid dataset');
+      await fs.promises.copyFile(bank,path.join(dest,'questions-'+Date.now()+'.jsonl'),fs.constants.COPYFILE_EXCL);
+      return true;
+    },
+    job({job,cancel}) {
+      const item=libraryJobs.get(job);
+      if(cancel && item)item.child.kill();
+      return item?.progress || '';
+    },
     benchmark({dir,text}) {
       if (typeof text !== 'string' || text.length < 2 || text.length > 2000) throw Error('Invalid sample');
       return python(['benchmark',dir,text]);
