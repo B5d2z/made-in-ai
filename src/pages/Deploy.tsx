@@ -154,7 +154,7 @@ export function Deploy() {
                         <Button variant="primary" size="sm" icon={Rocket} onClick={() => void handleExport(project)}>تصدير</Button>
                         <Button size="sm" icon={FolderOpen} onClick={() => void openFolder(project)}>فتح المجلد</Button>
                         <Button size="sm" variant="ghost" icon={Copy} onClick={() => void copy(project.out || '', 'مسار النموذج')} title="نسخ مسار النموذج" aria-label="نسخ مسار النموذج" />
-                        <Button size="sm" variant="ghost" icon={FlaskConical} onClick={() => navigate(`/test?model=${project.id}`)} title="اختبار النموذج" aria-label="اختبار النموذج" />
+                        <Button size="sm" variant="ghost" icon={FlaskConical} onClick={() => navigate((['image', 'audio'].includes(project.method) ? '/projects/' : '/test?model=') + project.id)} title="اختبار النموذج" aria-label="اختبار النموذج" />
                       </div>
                       {active && project.out && (
                         <div className="deploy-row-path">

@@ -76,6 +76,10 @@ export function defaultTemplateId(prompt: string): string | undefined {
 }
 
 export async function generatePairs(options: {
+  stopped?: () => boolean;
+  delay?: number;
+  random?: boolean;
+  continuous?: boolean;
   providers: Record<string, ProviderState>;
   providerId: string;
   model: string;
@@ -89,13 +93,19 @@ export async function generatePairs(options: {
   if (!providerId) throw new Error('اختر مزوداً لتوليد الأمثلة.');
   if (!model) throw new Error('اختر النموذج الذي سيلد الأمثلة.');
   if (!topic.trim()) throw new Error('اكتب موضوع التوليد أولاً.');
-  const target = Math.max(1, Math.min(300, Math.floor(count)));
+  const target = options.continuous ? Infinity : Math.max(1, Math.min(10000, Math.floor(count)));
   const system = `أنت مولّد بيانات تدريب لنماذج المحادثة. تكتب أمثلة واقعية ومتنوعة بالعربية${style ? ` ${style}` : ''}. تُعيد JSON صالحاً فقط بلا أي نص آخر أو شرح.`;
   const out: Array<{ prompt: string; response: string }> = [];
   const seen = new Set<string>();
-  const maxTries = Math.ceil(target / 8) + 4;
+  const maxTries = target + 3;
   let fails = 0;
   for (let attempt = 1; attempt <= maxTries && out.length < target; attempt += 1) {
+    if (attempt > 1 && options.delay) {
+      for (let ms = options.delay; ms > 0 && !options.stopped?.(); ms -= 100) await new Promise(resolve => setTimeout(resolve, Math.min(ms, 100)));
+    }
+    if (options.stopped?.()) break;
+    const themes = ['الرياضيات', 'الفلك', 'اللغة', 'التاريخ', 'الطبيعة', 'البرمجة', 'السفر', 'الكتابة', 'المهارات اليومية'];
+    const subject = options.random ? themes[Math.floor(Math.random() * themes.length)] : topic.trim();
     try {
       const text = await chatWithProvider(providers, {
         provider: providerId,
@@ -105,9 +115,10 @@ export async function generatePairs(options: {
         temperature: 0.85,
         messages: [{
           role: 'user',
-          content: `الموضوع: ${topic.trim()}\nالدفعة رقم ${attempt}، وتجنب تكرار أي أمثلة سابقة.\nاكتب 8 أمثلة (سؤال المستخدم وجواب المساعد) بصيغة JSON فقط: [{"prompt":"...","response":"..."}]`,
+          content: `الموضوع: ${subject}\nالدفعة رقم ${attempt}، وتجنب تكرار أي أمثلة سابقة.\nاكتب ${Math.min(8, target - out.length)} أمثلة (سؤال المستخدم وجواب المساعد) بصيغة JSON فقط: [{"prompt":"...","response":"..."}]`,
         }],
       });
+      if (options.stopped?.()) break;
       const start = text.indexOf('[');
       const end = text.lastIndexOf(']');
       if (start < 0 || end <= start) throw new Error('لم يُعد النموذج قائمة JSON صالحة.');
@@ -129,17 +140,19 @@ export async function generatePairs(options: {
         added += 1;
         if (out.length >= target) break;
       }
-      if (added === 0) fails += 1;
+      if (!added) throw Error('لم تصل أمثلة جديدة.');
+      fails = 0;
       if (batchPairs.length) onPairs?.(batchPairs);
       onProgress?.(out.length);
-      if (fails >= 3 && out.length === 0) throw new Error('تعذّر الحصول على أمثلة صالحة من النموذج.');
+
     } catch (error) {
+      if (options.stopped?.()) break;
       fails += 1;
-      if (fails >= 3 && out.length === 0) {
+      if (fails >= 3) {
         throw error instanceof Error ? error : new Error(String(error));
       }
     }
   }
-  if (!out.length) throw new Error('لم يولّد النموذج أي أمثلة صالحة. جرّب نموذجاً آخر أو صياغة موضوع أوضح.');
+  if (!out.length && !options.stopped?.()) throw new Error('لم يولّد النموذج أي أمثلة صالحة. جرّب نموذجاً آخر أو صياغة موضوع أوضح.');
   return out;
 }

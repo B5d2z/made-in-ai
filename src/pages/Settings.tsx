@@ -1,3 +1,4 @@
+import { Hardware } from '../components/Hardware';
 import { useEffect, useRef, useState } from 'react';
 import {
   CircleAlert, CircleCheck, Cpu, Download, FolderOpen, HardDrive, Image as ImageIcon, Info, Languages, Palette, Play, RefreshCw, RotateCcw, Save,
@@ -246,6 +247,7 @@ export function Settings() {
         <div className="settings-layout">
           <div className="settings-main">
             <UpdateCard />
+            <Hardware settings />
             <Card>
               <CardHead
                 title="لغة الواجهة"
@@ -255,7 +257,7 @@ export function Settings() {
               <div className="setting-row">
                 <div>
                   <b>لغة التطبيق</b>
-                  <span>اختر لغة عرض الواجهة؛ لا يؤثر التغيير على مشاريعك أو بياناتك المحفوظة.</span>
+                  <span>تُستخدم هذه اللغة للواجهة والأسئلة المحلية الجديدة. تبقى أمثلتك المحفوظة بلغتها الأصلية.</span>
                 </div>
                 <Segmented<Locale>
                   value={locale}

@@ -13,6 +13,7 @@ export const LIVE_CATALOG: Record<string, ProviderEndpoint> = {
   Groq: { kind: 'openai', baseUrl: 'https://api.groq.com/openai/v1', requiresKey: true },
   'Together AI': { kind: 'openai', baseUrl: 'https://api.together.xyz/v1', requiresKey: true },
   'Fireworks AI': { kind: 'openai', baseUrl: 'https://api.fireworks.ai/inference/v1', requiresKey: true },
+  OpenCode: { kind: 'openai', baseUrl: 'https://opencode.ai/inference/v1', requiresKey: true },
   OpenRouter: { kind: 'openai', baseUrl: 'https://openrouter.ai/api/v1', requiresKey: true },
   'Hugging Face': { kind: 'openai', baseUrl: 'https://router.huggingface.co/v1', requiresKey: true },
   Ollama: { kind: 'ollama', baseUrl: 'http://localhost:11434', requiresKey: false, local: true },

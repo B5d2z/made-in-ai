@@ -26,7 +26,7 @@ Imagine building an assistant for your local library. You want it to sound like 
 | I just moved here. How do I get a library card? | Welcome! Bring a photo ID and proof of address. Your first card is free. |
 | Can I borrow books the same day? | Yes! You can take home up to 10 books today. |
 
-1. **Start a conversation.** Choose a connected model for custom questions, or use the built-in Arabic question bank offline. Select **Start session**.
+1. **Start a conversation.** Choose a connected model for custom questions, or use the offline question bank. It offers 20 questions per language and follows your app language (Arabic or English). Select **Start session**.
 2. **Build a dataset as you talk.** Each reply is saved with its question. Open **Examples** to review the pairs and remove any you want to leave out.
 3. **Choose when to train.** In **Setup**, select **New only** to continue from your last checkpoint or include all saved examples. Click **Start training** to update the model.
 4. **Try a question it hasn't seen.** Open **Test model** and ask *“I signed up this morning. Can I take five books home?”* Check whether the reply gets both the borrowing rule and the tone right.
@@ -53,7 +53,16 @@ Train a small transformer from scratch or fine-tune an existing model on your co
 
 Open **Local chat** and choose **Hugging Face**. Search for a Transformers text generation model such as `HuggingFaceTB/SmolLM2-135M-Instruct`, then click **Install and run**. Once the weights load, send a message. Reopen downloaded models from the selector or choose a local model folder. Chat uses the local Python environment and keeps messages in the current session. No training project is required.
 
-Choose a Chat or Instruct model with a tokenizer and complete model weights. GGUF and repositories that require custom Python code are unsupported. Gated models require access from the publisher. The size filters cover up to 120B parameters and beyond. Memory estimates are approximate.
+Choose a Chat or Instruct model with a tokenizer and complete model weights. For GGUF, start Ollama and select a local GGUF file or download a single-file quantization in Local chat. Repositories that require custom Python code are unsupported. Gated models require access from the publisher. The size filters cover up to 120B parameters and beyond. Memory estimates are approximate.
+
+## Media and model tools
+
+- **Image and audio training** builds small classifiers from labeled folders. Choose a parent directory with at least two class folders containing JPG, PNG, BMP, WebP, WAV, FLAC or OGG samples. Test new files on the project page. These classifiers predict labels and do not generate media.
+- **Local chat** accepts an image with a compatible Transformers vision model or a vision-capable Ollama model. GGUF imports use the local Ollama service. Full, supported Safetensors models can also be exported to Ollama from project details.
+- **Settings** includes NVIDIA selection, CPU mode, hybrid processing, resource meters, completion sounds and an encrypted Hugging Face token. Request gated model access from its publisher first. Hybrid training runs the model on the GPU and optimizer updates on the CPU. Compatible Transformers inference can offload layers when needed. Ollama manages its own layer allocation.
+- **Chat training** can generate random examples or use a topic. Continuous generation consumes provider quota until stopped or the page is closed. Pause training between optimizer steps while the app stays open. The stop action ends the process.
+- **Datasets** can save a cleaned JSONL copy with normalized text and duplicates removed. **Project details** compares answers from the original and trained models when a base model is available.
+- Build the Windows online installer from a clean checkout using PowerShell and the script in tools/build-installer.ps1. The installer requires Python and Node.js and downloads the selected dependencies. Use in-app updates for existing installations.
 
 ## Training settings
 

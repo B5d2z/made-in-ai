@@ -1,4 +1,4 @@
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useEffect, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import {
   Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Info, LoaderCircle, TriangleAlert, X, type LucideIcon,
 } from 'lucide-react';
@@ -7,34 +7,8 @@ import type { ProjectStatus } from '../shared/types';
 import { cx } from '../shared/utils';
 import { useUiStore } from '../store/useUiStore';
 
-type ButtonVariant = 'default' | 'primary' | 'ghost' | 'danger' | 'soft';
-type ButtonSize = 'sm' | 'md' | 'lg' | 'icon';
-
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-  icon?: LucideIcon;
-  iconEnd?: LucideIcon;
-  loading?: boolean;
-};
-
-export function Button({
-  variant = 'default', size = 'md', icon: Icon, iconEnd: IconEnd, loading, children, className, disabled, type = 'button', ...rest
-}: ButtonProps) {
-  const iconSize = size === 'sm' ? 14 : size === 'lg' ? 17 : 15;
-  return (
-    <button
-      type={type}
-      className={cx('btn', variant !== 'default' && `btn-${variant}`, size !== 'md' && `btn-${size}`, !children && 'btn-icon', className)}
-      disabled={disabled || loading}
-      {...rest}
-    >
-      {loading ? <LoaderCircle size={iconSize} className="spin" /> : Icon ? <Icon size={iconSize} /> : null}
-      {children}
-      {IconEnd && !loading ? <IconEnd size={iconSize} /> : null}
-    </button>
-  );
-}
+import { Button } from './Controls';
+export { Button, Select } from './Controls';
 
 export function Card({ children, className, pad = true }: { children: ReactNode; className?: string; pad?: boolean }) {
   return <section className={cx('card', !pad && 'no-pad', className)}>{children}</section>;
@@ -83,10 +57,6 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
 
 export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea className={cx('textarea', className)} {...rest} />;
-}
-
-export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={cx('select', className)} {...rest}>{children}</select>;
 }
 
 export function Switch({ checked, onChange, disabled, label }: { checked: boolean; onChange: (value: boolean) => void; disabled?: boolean; label?: string }) {

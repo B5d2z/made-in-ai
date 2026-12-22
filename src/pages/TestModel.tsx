@@ -1,3 +1,4 @@
+import { Select } from '../components/Controls';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -63,7 +64,7 @@ export function TestModel() {
 
   const testable = useMemo(
     () => projects
-      .filter((project) => project.status === 'ready' && !!project.out)
+      .filter((project) => !['image','audio'].includes(project.method) && project.status === 'ready' && !!project.out)
       .sort((a, b) => b.updated - a.updated),
     [projects],
   );
@@ -263,11 +264,11 @@ export function TestModel() {
         <div className="head-actions">
           <div className="project-switch">
             <FlaskConical size={15} />
-            <select aria-label="اختيار النموذج" value={project.id} onChange={(event) => selectProject(event.target.value)}>
+            <Select aria-label="اختيار النموذج" value={project.id} onChange={(event) => selectProject(event.target.value)}>
               {testable.map((item) => (
                 <option key={item.id} value={item.id}>{item.name} · {item.modelId} — {METHOD_LABEL[item.method] || item.method}</option>
               ))}
-            </select>
+            </Select>
           </div>
           <Button variant="ghost" icon={Trash2} onClick={clearChat} disabled={!messages.length || busy}>مسح المحادثة</Button>
         </div>

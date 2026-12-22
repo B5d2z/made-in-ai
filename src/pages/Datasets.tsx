@@ -250,6 +250,15 @@ export function Datasets() {
                     )}
 
                     <div className="ds-actions">
+                      <Button size="sm" disabled={importing} onClick={async () => {
+                        setImporting(true);
+                        try {
+                          const path = await api.studio<string>('clean', { source: report.path });
+                          addDataset(await api.analyze(path));
+                          toast('تم حفظ نسخة نظيفة بدون تكرار', 'success');
+                        } catch (e) { toast(errorMessage(e), 'error'); }
+                        finally { setImporting(false); }
+                      }}>تنظيف وإزالة التكرار</Button>
                       <Button size="sm" variant="primary" icon={PlusCircle} onClick={() => useInProject(report.path)}>استخدام في مشروع</Button>
                       <Button
                         size="sm"

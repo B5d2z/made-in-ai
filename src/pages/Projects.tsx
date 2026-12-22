@@ -152,7 +152,7 @@ export function Projects() {
                     <StatusBadge status={project.status} />
                     <time>{relativeTime(project.updated)}</time>
                   </div>
-                  <h3>{project.name}</h3>
+                  <h3>{project.avatar && <img className="model-avatar" src={project.avatar} alt="" />}{project.name}</h3>
                   <div className="project-base ltr" title={project.modelId}>{project.modelId}</div>
                   <p className="project-desc">{project.description || statusText(project)}</p>
                   {typeof project.cfg.base === 'string' && project.cfg.base ? (
@@ -192,7 +192,7 @@ export function Projects() {
                   )}
                   {ready && project.hasModel && (
                     <>
-                      <Button size="sm" variant="ghost" icon={FlaskConical} onClick={() => navigate(`/test?model=${project.id}`)}>اختبار</Button>
+                      <Button size="sm" variant="ghost" icon={FlaskConical} onClick={() => navigate((['image', 'audio'].includes(project.method) ? '/projects/' : '/test?model=') + project.id)}>اختبار</Button>
                       <Button size="sm" variant="ghost" icon={Rocket} onClick={() => void exportProject(project.id)} title="تصدير النموذج">تصدير</Button>
                     </>
                   )}

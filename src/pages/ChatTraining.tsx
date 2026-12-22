@@ -1,3 +1,4 @@
+import { Select } from '../components/Controls';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -7,12 +8,13 @@ import {
 import { Logo } from '../components/Brand';
 import { ModelMenu, ProviderModelFields, describeSelection } from '../components/ModelMenu';
 import {
-  Button, Card, EmptyState, Field, Progress, Segmented, Slider, Tag,
+  Button, Card, EmptyState, Field, Progress, Segmented, Slider, Switch, Tag,
 } from '../components/ui';
 import {
-  DEFAULT_TRAINER_PROMPT, METHOD_LABEL, QUESTION_BANK, TRAINER_TEMPLATES, isLearnable,
+  DEFAULT_TRAINER_PROMPT, METHOD_LABEL, TRAINER_TEMPLATES, isLearnable,
 } from '../shared/catalog';
 import type { Project, ProviderState, TeachConfig, TeachPair } from '../shared/types';
+import { nextBankQuestion } from '../services/questions';
 import { getIntlLocale } from '../i18n';
 import { cx, errorMessage, relativeTime, uid } from '../shared/utils';
 import { chatWithProvider, defaultTemplateId, generatePairs, teachUsesApi } from '../services/providers';
@@ -36,12 +38,6 @@ const timeLabel = (ts: number) => {
   try { return new Intl.DateTimeFormat(getIntlLocale(), { hour: '2-digit', minute: '2-digit' }).format(new Date(ts)); }
   catch { return ''; }
 };
-
-function nextBankQuestion(used: Set<string>, asked: string[]): string {
-  const fresh = QUESTION_BANK.find((question) => !used.has(question));
-  if (fresh) return fresh;
-  return QUESTION_BANK[asked.length % QUESTION_BANK.length];
-}
 
 function pairIndexLabel(index: number): string {
   return `#${index + 1}`;
@@ -102,6 +98,11 @@ export function ChatTraining() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selfTopic, setSelfTopic] = useState('');
+  const [continuous, setContinuous] = useState(false);
+  const [delay, setDelay] = useState(1800);
+  const [random, setRandom] = useState(true);
+  const stopped = useRef(false);
+  useEffect(() => () => { stopped.current = true; epochRef.current++; }, []);
   const [selfCount, setSelfCount] = useState(30);
   const [selfBusy, setSelfBusy] = useState<'gen' | 'train' | null>(null);
   const [selfStatus, setSelfStatus] = useState('');
@@ -216,11 +217,7 @@ export function ChatTraining() {
         if (!question) throw new Error('لم يُرجع النموذج سؤالاً. أعد المحاولة أو غيّر النموذج.');
         via = `${provider.name} · ${model}`;
       } else {
-        const used = new Set<string>([
-          ...(currentTeach.pairs || []).map((pair) => pair.q),
-          ...history.map((item) => item.q),
-        ]);
-        question = nextBankQuestion(used, history.map((item) => item.q));
+        question = nextBankQuestion(currentTeach.pairs);
       }
       if (epoch !== epochRef.current) return;
       questionRef.current = question;
@@ -341,13 +338,17 @@ export function ChatTraining() {
     const providerName = providersRef.current[currentTeach.providerId]?.name || currentTeach.providerId;
     const via = `${providerName} · ${currentTeach.model}`;
     let total = 0;
+    const generation = epochRef.current;
+    stopped.current = false;
     await generatePairs({
+      stopped: () => stopped.current || generation !== epochRef.current,
+      continuous, delay, random,
       providers: providersRef.current,
       providerId: currentTeach.providerId,
       model: currentTeach.model,
       topic,
       count,
-      onProgress: (done) => setSelfStatus(`جارٍ التوليد… ${done}/${count} مثال`),
+      onProgress: (done) => setSelfStatus(`جارٍ التوليد… ${done}/${continuous ? "∞" : count} مثال`),
       onPairs: (batch) => {
         if (!batch.length) return;
         const now = Date.now();
@@ -365,7 +366,7 @@ export function ChatTraining() {
           live.push({ id: uid('m'), role: 'assistant', text: pair.q, ts: pair.t, via, self: true });
           live.push({ id: uid('m'), role: 'user', text: pair.a, ts: pair.t, pairId: pair.id, self: true });
         });
-        setMessages((previous) => [...previous, ...live]);
+        setMessages((previous) => [...previous.slice(-150), ...live]);
       },
     });
     return total;
@@ -374,7 +375,7 @@ export function ChatTraining() {
   const handleSelfGenerate = async () => {
     if (selfBusy) return;
     if (selfBlockedReason) { toast(selfBlockedReason, 'error'); return; }
-    const topic = selfTopic.trim();
+    const topic = random ? 'أسئلة متنوعة وعشوائية' : selfTopic.trim();
     if (!topic) { toast('اكتب موضوع الأمثلة أولاً.', 'error'); return; }
     if (project?.status === 'training') { toast('يوجد تدريب قيد التنفيذ. انتظر اكتماله ثم أضف أمثلة جديدة.', 'info'); return; }
     const currentProject = projectRef.current;
@@ -389,6 +390,7 @@ export function ChatTraining() {
       commitPrompt();
       const added = await runSelfGenerate(selfCount, topic);
       if (epoch !== epochRef.current) return;
+      if (stopped.current) { setSelfStatus('تم الإيقاف وحفظ الأمثلة المكتملة.'); return; }
       setSelfStatus(`تم توليد ${added} مثالاً وإضافتها إلى قائمة الأمثلة (غير مدرَّبة).`);
       toast(`أُضيف ${added} مثالاً جديداً إلى أمثلة المشروع.`, 'success');
       if (added > 0) {
@@ -412,7 +414,7 @@ export function ChatTraining() {
   const handleSelfGenerateAndTrain = async () => {
     if (selfBusy) return;
     if (selfBlockedReason) { toast(selfBlockedReason, 'error'); return; }
-    const topic = selfTopic.trim();
+    const topic = random ? 'أسئلة متنوعة وعشوائية' : selfTopic.trim();
     if (!topic) { toast('اكتب موضوع الأمثلة أولاً.', 'error'); return; }
     const currentProject = projectRef.current;
     const currentTeach = teachRef.current;
@@ -427,6 +429,7 @@ export function ChatTraining() {
       commitPrompt();
       const added = await runSelfGenerate(selfCount, topic);
       if (epoch !== epochRef.current) return;
+      if (stopped.current) { setSelfStatus('تم الإيقاف وحفظ الأمثلة المكتملة.'); return; }
       setSelfStatus(`تم توليد ${added} مثالاً. جارٍ بدء التدريب…`);
       setMessages((previous) => [...previous, { id: uid('m'), role: 'divider', text: `انتهى التوليد · ${added} مثال جديد · بدء التدريب…`, ts: Date.now() }]);
       setSelfStatus('');
@@ -589,7 +592,7 @@ export function ChatTraining() {
         <div className="head-actions">
           <div className="project-switch">
             <FolderKanban size={15} />
-            <select
+            <Select
               aria-label="اختيار المشروع"
               value={project?.id || ''}
               onChange={(event) => setChatTrainingProject(event.target.value)}
@@ -599,7 +602,7 @@ export function ChatTraining() {
               {learnable.map((item) => (
                 <option key={item.id} value={item.id}>{item.name} — {METHOD_LABEL[item.method] || item.method}</option>
               ))}
-            </select>
+            </Select>
           </div>
           <Button icon={PlusCircle} onClick={() => navigate('/new')}>مشروع جديد</Button>
         </div>
@@ -714,7 +717,7 @@ export function ChatTraining() {
                     {!useApi ? (
                       <div className="welcome-source">
                         <Sparkles size={14} />
-                        <span>المصدر الحالي: <b>بنك الأسئلة المحلي</b> — أسئلة عربية جاهزة، ولا يتطلب أي اتصال أو مفتاح API.</span>
+                        <span>المصدر الحالي: <b>بنك الأسئلة المحلي</b> يضم 20 سؤالًا بالعربية ويعمل دون إنترنت.</span>
                       </div>
                     ) : !providerReady ? (
                       <div className="alert alert-warning welcome-alert">
@@ -823,7 +826,7 @@ export function ChatTraining() {
                             <b>التدريب الذاتي</b>
                             <span>
                               {selfBusy === 'train' ? 'يولّد الأمثلة ثم يبدأ التدريب…' : 'يكتب أمثلة جديدة…'}
-                              {selfDone > 0 ? ` (${selfDone}/${selfCount})` : ''}
+                              {selfDone > 0 ? ` (${selfDone}/${continuous ? "∞" : selfCount})` : ''}
                             </span>
                           </div>
                           <div className="msg-bubble typing"><i /><i /><i /></div>
@@ -835,6 +838,10 @@ export function ChatTraining() {
               </div>
 
               <div className="composer-wrap">
+                {selfBusy && !drawerOpen && <div className="profile-actions">
+                  <Button variant="danger" size="sm" icon={Square} onClick={() => { stopped.current = true; setSelfStatus('جارٍ إيقاف التوليد…'); }}>إيقاف التوليد</Button>
+                  <span className="hint">{selfStatus}</span>
+                </div>}
                 {drawerOpen && (
                   <div className="self-drawer" role="dialog" aria-label="التدريب الذاتي">
                     <div className="self-head">
@@ -853,8 +860,16 @@ export function ChatTraining() {
                         <span>{selfBlockedReason}</span>
                       </div>
                     )}
+                    <div className="profile-actions">
+                      <Switch checked={random} label="أسئلة عشوائية" onChange={setRandom} disabled={!!selfBusy} /> أسئلة عشوائية
+                      <Switch checked={continuous} label="حتى الإيقاف" onChange={setContinuous} disabled={!!selfBusy} /> حتى الإيقاف
+                      <Select value={delay} disabled={!!selfBusy} onChange={e => setDelay(Number(e.target.value))}>
+                        <option value={5000}>هادئ · 5s</option><option value={1800}>متوازن · 1.8s</option><option value={450}>سريع · 0.45s</option>
+                      </Select>
+                    </div>
+                    {continuous && <p className="hint">تستمر الطلبات حتى الإيقاف وقد يفرض المزوّد رسوماً.</p>}
                     <div className="self-grid">
-                      <Field label="الموضوع" hint="مثال: خدمة عملاء متجر إلكتروني، شرح أساسيات البرمجة للمبتدئين…">
+                      {!random && <Field label="الموضوع" hint="مثال: خدمة عملاء متجر إلكتروني، شرح أساسيات البرمجة للمبتدئين…">
                         <input
                           className="input"
                           placeholder="عن أي موضوع تريد توليد الأسئلة والأجوبة؟"
@@ -863,18 +878,19 @@ export function ChatTraining() {
                           onKeyDown={(event) => { if (event.key === 'Enter' && !selfBusy) void handleSelfGenerate(); }}
                           disabled={selfBusy !== null}
                         />
-                      </Field>
+                      </Field>}
                       <div className="self-count">
-                        <Slider label="عدد الأمثلة" value={selfCount} min={10} max={100} step={10} unit="مثال" onChange={setSelfCount} disabled={selfBusy !== null} />
+                        {!continuous && <Field label="عدد الأمثلة"><input className="input" type="number" min={1} max={10000} value={selfCount} disabled={!!selfBusy} onChange={e => setSelfCount(Math.max(1, Math.min(10000, Math.floor(Number(e.target.value)))))} /></Field>}
                       </div>
                     </div>
                     <div className="self-actions">
+                      {selfBusy && <Button variant="danger" icon={Square} onClick={() => { stopped.current = true; setSelfStatus('جارٍ إيقاف التوليد…'); }}>إيقاف التوليد</Button>}
                       {selfStatus && <span className={cx('self-status', selfStatus.startsWith('تعذّر') && 'error')}>{selfBusy ? <span className="mini-spin" /> : null}{selfStatus}</span>}
                       <span className="spacer" />
-                      <Button icon={Sparkles} onClick={() => void handleSelfGenerate()} loading={selfBusy === 'gen'} disabled={selfBusy !== null || !!selfBlockedReason || !selfTopic.trim()}>
+                      <Button icon={Sparkles} onClick={() => void handleSelfGenerate()} loading={selfBusy === 'gen'} disabled={selfBusy !== null || !!selfBlockedReason || (!random && !selfTopic.trim())}>
                         توليد الأمثلة
                       </Button>
-                      <Button variant="primary" icon={GraduationCap} onClick={() => void handleSelfGenerateAndTrain()} loading={selfBusy === 'train'} disabled={selfBusy !== null || !!selfBlockedReason || !selfTopic.trim()}>
+                      <Button variant="primary" icon={GraduationCap} onClick={() => void handleSelfGenerateAndTrain()} loading={selfBusy === 'train'} disabled={continuous || selfBusy !== null || !!selfBlockedReason || (!random && !selfTopic.trim())}>
                         توليد وتدريب
                       </Button>
                     </div>
@@ -988,7 +1004,7 @@ export function ChatTraining() {
                         ? (providerReady
                           ? (teach.model ? `سيولّد النموذج الأسئلة ويولّد أمثلة التدريب الذاتي عبر ${selectedProvider?.name}.` : 'اختر النموذج يدوياً — لا يتم اختيار أي نموذج تلقائياً.')
                           : 'المزود المحدد غير متصل حالياً. أعد ربطه من صفحة المزودين أو اختر مزوداً آخر.')
-                        : 'بنك الأسئلة المحلي: أسئلة جاهزة ومتنوعة بالعربية. التوليد التلقائي للأمثلة يحتاج مزود API.'}
+                        : 'تتبع الأسئلة المحلية لغة التطبيق. يتطلب توليد الأمثلة تلقائيًا مزود API.'}
                     </p>
                   </div>
 

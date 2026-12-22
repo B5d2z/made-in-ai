@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.5.0",
+    "features": [
+      { "ar": "اختر المعالج أو بطاقة NVIDIA وراقب استهلاك الذاكرة لحظياً.", "en": "Select your processor or NVIDIA card and monitor memory usage." },
+      { "ar": "درّب مصنّفات الصور والصوت واختبرها من صفحة المشروع.", "en": "Train image and audio classifiers and test them from the project page." },
+      { "ar": "جرّب نماذج الرؤية وملفات GGUF عبر Ollama.", "en": "Try vision models and run GGUF files through Ollama." },
+      { "ar": "ولّد أسئلة متنوعة بالسرعة والعدد اللذين تختارهما، ونظّف البيانات قبل التدريب.", "en": "Generate random examples at your own pace and clean datasets before training." }
+    ]
+  },
+  {
     "version": "0.4.1",
     "features": [
       { "ar": "تحقّق من تحديثات GitHub وثبّتها من القائمة الجانبية أو الإعدادات.", "en": "Check for and install GitHub updates from the sidebar or Settings." },

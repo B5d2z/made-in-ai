@@ -198,7 +198,7 @@ export function Evals() {
                   <div><small>Loss</small><b dir="ltr">{bestRow.loss?.toFixed(4)}</b></div>
                   <div><small>Perplexity</small><b dir="ltr">{bestRow.ppl != null ? bestRow.ppl.toFixed(2) : '—'}</b></div>
                 </div>
-                <Button size="sm" variant="primary" icon={FlaskConical} onClick={() => navigate(`/test?model=${bestRow.project.id}`)} disabled={bestRow.project.status !== 'ready'}>
+                <Button size="sm" variant="primary" icon={FlaskConical} onClick={() => navigate((['image', 'audio'].includes(bestRow.project.method) ? '/projects/' : '/test?model=') + bestRow.project.id)} disabled={bestRow.project.status !== 'ready'}>
                   اختبار النموذج الأفضل
                 </Button>
               </Card>

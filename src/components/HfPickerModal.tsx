@@ -6,7 +6,7 @@ import type { HfModel } from '../shared/types';
 import { cx, errorMessage, formatNumber, formatParams, formatBytes, guessParamsFromId } from '../shared/utils';
 import { useAppStore } from '../store/useAppStore';
 import { toast, useUiStore } from '../store/useUiStore';
-import { Button, Input, Modal, Spinner, Tag } from './ui';
+import { Button, Input, Modal, Select, Spinner, Tag } from './ui';
 
 type SizeFilter = 'all' | '1' | '3' | '8' | '14' | '32' | '70' | '120' | 'large' | 'fit';
 
@@ -40,7 +40,10 @@ export function HfPickerModal() {
   const [progress, setProgress] = useState<{ bytes: number; expected: number } | null>(null);
   const searchSeq = useRef(0);
   const open = !!request;
-  const chat = request?.mode === 'chat';
+  const mode = request?.mode;
+  const gguf = mode === 'gguf';
+  const chat = mode === 'chat' || gguf || mode === 'vision';
+  const [selections, setSelections] = useState<Record<string, string>>({});
 
   const memory = useMemo(() => {
     const vram = hwInfo?.device === 'cuda' && hwInfo.gpu ? hwInfo.gpu.vram / 1024 ** 3 : 0;
@@ -50,9 +53,10 @@ export function HfPickerModal() {
 
   const needGB = useCallback((model: HfModel) => {
     const params = paramCount(model);
+    if (gguf && params) return (params * .65) / 1024 ** 3 + 1.4;
     if (!params) return 0;
     return (params * (memory.vramGB ? 2 : 4)) / 1024 ** 3 + 1.4;
-  }, [memory.vramGB]);
+  }, [memory.vramGB, gguf]);
 
   const fits = useCallback((model: HfModel) => {
     const need = needGB(model);
@@ -66,7 +70,7 @@ export function HfPickerModal() {
     setLoading(true);
     setError(null);
     try {
-      const list = await api.hfSearch(text);
+      const list = await api.hfSearch(text, mode);
       if (seq !== searchSeq.current) return;
       setResults(Array.isArray(list) ? list : []);
     } catch (err) {
@@ -77,7 +81,7 @@ export function HfPickerModal() {
     } finally {
       if (seq === searchSeq.current) setLoading(false);
     }
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
     if (!open) return;
@@ -117,7 +121,8 @@ export function HfPickerModal() {
 
   const filtered = useMemo(() => {
     return results.filter((model) => {
-      if (chat && /gguf|ggml|onnx|mlx-community/i.test(model.id)) return false;
+      if (gguf && !model.files?.length) return false;
+      if (chat && !gguf && /gguf|ggml|onnx|mlx-community/i.test(model.id)) return false;
       const params = paramCount(model);
       if (filter === 'all') return true;
       if (filter === 'fit') return fits(model);
@@ -125,7 +130,7 @@ export function HfPickerModal() {
       const limit = Number(filter) * 1e9;
       return params > 0 && params <= limit;
     });
-  }, [results, filter, fits, chat]);
+  }, [results, filter, fits, chat, gguf]);
 
   const choose = (model: HfModel) => {
     request?.onPick(model.id);
@@ -135,11 +140,12 @@ export function HfPickerModal() {
 
   const download = async (model: HfModel) => {
     if (downloading) return;
-    const expected = model.bytes || paramCount(model) * 2;
+    const filename = gguf ? selections[model.id] || model.files?.find(f => /Q4_K_M/i.test(f)) || model.files?.[0] : undefined;
+    const expected = gguf ? 0 : model.bytes || paramCount(model) * 2;
     setDownloading(model.id);
     setProgress({ bytes: 0, expected });
     try {
-      const result = await api.hfDownload({ repo: model.id, expected });
+      const result = await api.hfDownload({ repo: model.id, expected, filename });
       if (result && result.path) {
         request?.onPick(result.path);
         toast('تم تنزيل النموذج واختياره من المجلد المحلي.', 'success');
@@ -169,7 +175,7 @@ export function HfPickerModal() {
       footer={(
         <div className="hf-foot">
           <span className="hint">
-            {chat ? 'نزّل نموذج Instruct أو Chat بصيغة Transformers لتشغيله محلياً. ملفات GGUF غير مدعومة.' : '«اختيار» يستخدم معرّف المستودع مباشرة عند التدريب (يتطلب إنترنت). «تنزيل» يحفظ النموذج في مجلد Downloads داخل مساحة العمل.'}
+            {gguf ? 'اختر ملف GGUF منفرداً. يلزم تشغيل Ollama لاستيراده.' : chat ? 'نزّل نموذج Instruct أو Chat بصيغة Transformers لتشغيله محلياً. افتح ملفات GGUF من زر Ollama في الدردشة.' : '«اختيار» يستخدم معرّف المستودع مباشرة عند التدريب (يتطلب إنترنت). «تنزيل» يحفظ النموذج في مجلد Downloads داخل مساحة العمل.'}
           </span>
           <Button variant="ghost" onClick={close} disabled={!!downloading}>إغلاق</Button>
         </div>
@@ -208,7 +214,7 @@ export function HfPickerModal() {
           <>
             {hwInfo.gpu ? <Tag tone="info"><Cpu size={12} /> {hwInfo.gpu.name} · {formatBytes(hwInfo.gpu.vram)} VRAM</Tag> : <Tag><Cpu size={12} /> تشغيل على المعالج</Tag>}
             <Tag><HardDrive size={12} /> {formatBytes(hwInfo.ram)} RAM</Tag>
-            <span className="hint">تقدير لتحميل الأوزان فقط. التدريب والسياق يحتاجان ذاكرة إضافية.</span>
+            <span className="hint">{gguf ? 'تقدير تقريبي لضغط Q4. يعتمد الاستهلاك على الملف والسياق.' : 'تقدير لتحميل الأوزان فقط. التدريب والسياق يحتاجان ذاكرة إضافية.'}</span>
           </>
         ) : <span className="hint">جارٍ قراءة مواصفات الجهاز…</span>}
       </div>
@@ -253,6 +259,10 @@ export function HfPickerModal() {
                 </div>
               </div>
               <div className="hf-row-actions">
+                {gguf && <Select className="gguf-file" value={selections[model.id] || model.files?.find(f => /Q4_K_M/i.test(f)) || model.files?.[0] || ''}
+                  onChange={e => setSelections(current => ({ ...current, [model.id]: e.target.value }))} disabled={!!downloading}>
+                  {model.files?.map(f => <option key={f} value={f}>{f}</option>)}
+                </Select>}
                 {!chat && <Button size="sm" variant="primary" onClick={() => choose(model)} disabled={!!downloading}>اختيار</Button>}
                 <Button size="sm" variant={chat ? "primary" : "default"} icon={Download} onClick={() => void download(model)} disabled={!!downloading}>{chat ? 'تثبيت وتشغيل' : 'تنزيل'}</Button>
               </div>
@@ -262,7 +272,7 @@ export function HfPickerModal() {
       </div>
 
       <div className="hf-source hint">
-        النتائج من huggingface.co — نماذج <span className="ltr">text-generation</span> مرتبة حسب التنزيلات. {BRAND.name}
+        النتائج من huggingface.co — نماذج <span className="ltr">{gguf ? 'GGUF' : mode === 'vision' ? 'image-text-to-text' : 'text-generation'}</span> مرتبة حسب التنزيلات. {BRAND.name}
       </div>
     </Modal>
   );

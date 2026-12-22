@@ -57,6 +57,9 @@ export type ProjectCfg = {
 };
 
 export type Project = {
+  avatar?: string;
+  birthday?: string;
+  paused?: boolean;
   id: string;
   modelId: string;
   name: string;
@@ -122,6 +125,8 @@ export type ProviderState = {
 };
 
 export type Settings = {
+  device?: string;
+  sound?: string;
   name?: string;
   email?: string;
   team?: string;
@@ -147,6 +152,7 @@ export type AppConfig = {
 };
 
 export type HfModel = {
+  files?: string[];
   bytes?: number;
   id: string;
   downloads: number;
@@ -192,7 +198,7 @@ export type LibraryItem = { name: string; path: string; size: number; mtime: num
 export type LibrarySection = { name: string; path: string; items: LibraryItem[] };
 export type LibraryData = { root: string; sections: LibrarySection[] };
 
-export type HfMode = 'infer' | 'lora' | 'qlora' | 'full' | 'distill' | 'chat';
+export type HfMode = 'infer' | 'lora' | 'qlora' | 'full' | 'distill' | 'chat' | 'vision' | 'gguf';
 
 export type LlmProviderKey = string;
 
@@ -213,7 +219,9 @@ export type UpdateResult = {
 };
 export type UpdateNews = { show: boolean; failed: boolean; features: Array<{ ar: string; en: string }> };
 
+export type Metrics = { used: number; ram: number; gpus: Array<{ index: string; name: string; load: number; total: number; used: number }> };
 export type MadeInAiApi = {
+  studio<T>(action: 'pause' | 'hardware' | 'clean' | 'predict' | 'ollama' | 'models' | 'importModel', payload?: unknown): Promise<T>;
   updateStartup(): Promise<UpdateNews | null>;
   checkUpdate(): Promise<UpdateResult>;
   installUpdate(sha: string): Promise<UpdateResult>;
@@ -235,14 +243,14 @@ export type MadeInAiApi = {
 
   chatUnload(): Promise<boolean>;
   chatLoad(dir: string, raw?: boolean): Promise<boolean>;
-  chatGen(query: { text: string; dir?: string; raw?: boolean; history?: LlmChatPayload['messages']; temperature?: number; ctx?: number; system?: string; docs?: string[]; k?: number; size?: number; max?: number }): Promise<string>;
+  chatGen(query: { text: string; dir?: string; raw?: boolean; image?: string; baseline?: boolean; history?: LlmChatPayload['messages']; temperature?: number; ctx?: number; system?: string; docs?: string[]; k?: number; size?: number; max?: number }): Promise<string>;
 
   envCheck(): Promise<EnvReport>;
   envInstall(): Promise<boolean>;
   onEnvLog(callback: (message: string) => void): () => void;
 
-  hfSearch(query: string): Promise<HfModel[]>;
-  hfDownload(payload: { repo: string; expected: number }): Promise<{ path?: string; error?: string }>;
+  hfSearch(query: string, mode?: HfMode): Promise<HfModel[]>;
+  hfDownload(payload: { repo: string; expected: number; filename?: string }): Promise<{ path?: string; error?: string }>;
   hfCancel(): Promise<boolean>;
   onHf(callback: (event: HfProgress) => void): () => void;
   hwInfo(): Promise<HwInfo>;

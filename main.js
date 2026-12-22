@@ -1,5 +1,6 @@
 'use strict';
 
+require('node:tls').setDefaultCACertificates?.(require('node:tls').getCACertificates('system').concat(require('node:tls').getCACertificates('default')));
 const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, nativeImage } = require('electron');
 const { spawn } = require('child_process');
 const os = require('os');
@@ -99,10 +100,15 @@ function workspace() {
 
 const venvPython = path.join(__dirname, '.venv', process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python');
 const pythonCommand = () => settingsOf().py || (fs.existsSync(venvPython) ? venvPython : (process.platform === 'win32' ? 'python' : 'python3'));
+const computeEnv = () => {
+  const device = settingsOf().device || 'auto';
+  const cuda = path.join(__dirname, '.venv', 'cuda');
+  return { MIA_DEVICE: device, ...(device === 'cpu' ? { CUDA_VISIBLE_DEVICES: '' } : {}), ...(!settingsOf().py && fs.existsSync(path.join(cuda, 'torch', '__init__.py')) ? { PYTHONPATH: cuda } : {}) };
+};
 const spawnPython = (args, env = {}) => spawn(pythonCommand(), args, {
   cwd: BK,
   windowsHide: true,
-  env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1', ...env },
+  env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1', ...computeEnv(), ...env },
 });
 const readLines = (stream, cb) => {
   stream.setEncoding('utf8');
@@ -124,18 +130,26 @@ ipcMain.handle('secret:save', (_event, name, value) => {
   const secrets = readJson('secrets.json', {});
   secrets[key] = safeStorage.encryptString(String(value)).toString('base64');
   writeJson('secrets.json', secrets);
+  if (name === 'Hugging Face') resetInference();
   return true;
 });
 ipcMain.handle('secret:delete', (_event, name) => {
   const secrets = readJson('secrets.json', {});
   delete secrets[name];
   writeJson('secrets.json', secrets);
+  if (name === 'Hugging Face') resetInference();
   return true;
 });
 ipcMain.handle('secret:list', () => Object.keys(readJson('secrets.json', {})));
 ipcMain.handle('secret:status', () => ({ encryption: safeStorage.isEncryptionAvailable() }));
 ipcMain.handle('config:load', () => readConfig());
-ipcMain.handle('config:save', (_event, config) => { writeJson('config.json', config); return true; });
+ipcMain.handle('config:save', (_event, config) => {
+  const previous = settingsOf();
+  writeJson('config.json', config);
+  const next = settingsOf();
+  if (previous.device !== next.device || previous.py !== next.py) resetInference();
+  return true;
+});
 
 const decryptSecret = (name) => {
   try {
@@ -173,7 +187,9 @@ ipcMain.handle('train:start', (event, { id, modelId, name, cfg }) => {
   fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({ name, id, modelId, created: Date.now(), cfg }, null, 2));
   const configFile = path.join(dir, 'train.json');
   fs.writeFileSync(configFile, JSON.stringify({ ...cfg, out }));
-  const child = spawnPython([TRAINER, 'train', configFile]);
+  const child = spawnPython([TRAINER, 'train', configFile], hfToken() ? { HF_TOKEN: hfToken() } : {});
+  child.pausePath = path.join(out, '.paused');
+  fs.rmSync(child.pausePath, { force: true });
   runs.set(id, child);
   const send = (payload) => { if (!event.sender.isDestroyed()) event.sender.send('train:event', { id, ...payload }); };
   readLines(child.stdout, (line) => {
@@ -198,9 +214,16 @@ const failPending = (error) => {
   pending.clear();
   inferenceServer = null;
 };
+function resetInference() {
+  if (inferenceServer && !pending.size) {
+    const old = inferenceServer;
+    inferenceServer = null;
+    old.kill();
+  }
+}
 function ensureInferenceServer() {
   if (inferenceServer) return inferenceServer;
-  inferenceServer = spawnPython([TRAINER, 'serve']);
+  inferenceServer = spawnPython([TRAINER, 'serve'], hfToken() ? { HF_TOKEN: hfToken() } : {});
   readLines(inferenceServer.stdout, (line) => {
     try {
       const payload = JSON.parse(line);
@@ -213,8 +236,11 @@ function ensureInferenceServer() {
     } catch {}
   });
   inferenceServer.stderr.on('data', () => {});
-  inferenceServer.on('error', failPending);
-  inferenceServer.on('close', () => failPending(new Error('انتهت عملية النموذج المحلي')));
+  const running = inferenceServer;
+  const failed = error => { if (inferenceServer === running) failPending(error); };
+  running.on('error', failed);
+  running.stdin.on('error', failed);
+  running.on('close', () => failed(new Error('انتهت عملية النموذج المحلي')));
   return inferenceServer;
 }
 const inferenceCall = (payload) => new Promise((resolve, reject) => {
@@ -279,12 +305,13 @@ const hfToken = () => {
     return value ? safeStorage.decryptString(Buffer.from(value, 'base64')) : null;
   } catch { return null; }
 };
-ipcMain.handle('hf:search', async (_event, query) => {
+ipcMain.handle('hf:search', async (_event, query, mode) => {
   const url = new URL('https://huggingface.co/api/models');
-  url.searchParams.set('filter', 'text-generation');
+  url.searchParams.set('filter', mode === 'vision' ? 'image-text-to-text' : mode === 'gguf' ? 'gguf' : 'text-generation');
+  if (mode === 'gguf') url.searchParams.append('expand[]', 'siblings');
   url.searchParams.set('sort', 'downloads');
   url.searchParams.set('direction', '-1');
-  url.searchParams.set('limit', '100');
+  url.searchParams.set('limit', mode === 'gguf' ? '40' : '100');
   if (query) url.searchParams.set('search', query);
   ['safetensors', 'downloads', 'likes', 'gated'].forEach((name) => url.searchParams.append('expand[]', name));
   const token = hfToken();
@@ -297,16 +324,19 @@ ipcMain.handle('hf:search', async (_event, query) => {
     downloads: model.downloads || 0,
     likes: model.likes || 0,
     gated: !!model.gated,
+    files: (model.siblings || []).map(item => item.rfilename).filter(name => /^[\w.-]+\.gguf$/i.test(name) && !/mmproj|-\d{5}-of-/i.test(name)),
     bytes: Number(model.safetensors?.totalFileSize) || 0,
     params: (model.safetensors && model.safetensors.total) || 0,
   }));
 });
 let downloadProcess = null;
-ipcMain.handle('hf:download', (event, { repo, expected }) => new Promise((resolve) => {
+ipcMain.handle('hf:download', (event, { repo, expected, filename }) => new Promise((resolve) => {
   if (installing) return resolve({ error: 'Update in progress' });
   if (downloadProcess) return resolve({ error: 'يوجد تنزيل آخر قيد التنفيذ' });
   if (!/^[\w-][\w.-]*(\/[\w-][\w.-]*)?$/.test(repo)) return resolve({ error: 'Invalid model ID' });
+  if (filename && !/^[\w.-]+\.gguf$/i.test(filename)) return resolve({ error: 'Invalid GGUF file' });
   const destination = path.join(workspace(), 'Downloads', repo.replace('/', '--'));
+  const selectedFile = filename ? path.join(destination, filename) : destination;
   fs.mkdirSync(destination, { recursive: true });
   const token = hfToken();
   let errorMessage = '';
@@ -320,9 +350,9 @@ ipcMain.handle('hf:download', (event, { repo, expected }) => new Promise((resolv
     downloadProcess = null;
     const message = errorMessage || 'فشل التنزيل';
     send(ok ? { done: true, path: destination } : { error: message });
-    resolve(ok ? { path: destination } : { error: message });
+    resolve(ok ? { path: selectedFile } : { error: message });
   };
-  downloadProcess = spawnPython([TRAINER, 'download', repo, destination], token ? { HF_TOKEN: token } : {});
+  downloadProcess = spawnPython([TRAINER, 'download', repo, destination, filename || ''], token ? { HF_TOKEN: token } : {});
   readLines(downloadProcess.stdout, (line) => {
     try {
       const payload = JSON.parse(line);
@@ -444,6 +474,7 @@ ipcMain.handle('hw:info', () => new Promise((resolve) => {
   });
 }));
 
+require('./electron/studio')({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, hfToken, app });
 const updates = require('./electron/updates');
 const canUpdate = !app.isPackaged && process.platform === 'win32';
 let offer = null;

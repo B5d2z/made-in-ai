@@ -12,7 +12,7 @@ export const BRAND = {
   handle: '@B5d2z',
   xUrl: 'https://x.com/B5d2z',
   year: 2026,
-  version: '0.4.1',
+  version: '0.5.0',
 } as const;
 
 export type ProviderCatalogItem = {
@@ -84,6 +84,11 @@ export const PROVIDER_CATALOG: ProviderCatalogItem[] = [
     needsKey: true, keyLabel: 'مفتاح Fireworks API', keyPlaceholder: 'fw_...',
   },
   {
+    id: 'OpenCode', name: 'OpenCode', category: 'cloud', icon: Blocks, color: '#cfccff',
+    description: 'OpenCode · Chat Completions',
+    needsKey: true, keyLabel: 'OpenCode API key', keyPlaceholder: 'API key',
+  },
+  {
     id: 'OpenRouter', name: 'OpenRouter', category: 'cloud', icon: Route, color: '#c3b5ff',
     description: 'بوابة واحدة للوصول إلى مئات النماذج من مزودين مختلفين.',
     needsKey: true, keyLabel: 'مفتاح OpenRouter API', keyPlaceholder: 'sk-or-...',
@@ -149,6 +154,7 @@ export const METHOD_CARDS: MethodCard[] = [
 ];
 
 export const METHOD_LABEL: Record<string, string> = {
+  image: 'تصنيف الصور', audio: 'تصنيف الصوت',
   scratch: 'من الصفر',
   lora: 'LoRA',
   qlora: 'QLoRA',
@@ -180,28 +186,52 @@ export const LEARNABLE_METHODS = ['lora', 'qlora', 'full', 'scratch', 'none', 'd
 
 export const isLearnable = (method: string) => LEARNABLE_METHODS.includes(method);
 
-export const QUESTION_BANK = [
-  'عرّف بنفسك كأنك تتحدث مع شخص جديد.',
-  'ما الذي تعمل عليه هذه الأيام؟',
-  'كيف تبدأ يومك عادةً؟',
-  'اشرح لي مجال عملك كأنني مبتدئ.',
-  'ما أكثر سؤال يُطرح عليك في عملك وكيف تجيب عنه؟',
-  'كيف ترد على شخص غاضب منك؟',
-  'ما النصيحة التي تكررها دائماً؟',
-  'صف لي أفضل يوم عمل مرّ عليك.',
-  'ما الذي يزعجك في طريقة الناس في التواصل؟',
-  'كيف تقنع شخصاً متردداً؟',
-  'ما الكلمات أو العبارات التي تحب استخدامها؟',
-  'كيف تشرح فكرة معقدة بمثال بسيط؟',
-  'ماذا تفعل عندما لا تعرف الإجابة؟',
-  'ما رأيك في العمل عن بُعد؟',
-  'كيف تعتذر عن خطأ؟',
-  'ما أهم مهارة تعلمتها وكيف؟',
-  'كيف ترد على رسالة رسمية؟',
-  'كيف تتحدث مع صديق قديم؟',
-  'ما أكبر خطأ تعلمت منه؟',
-  'كيف تنهي محادثة بلباقة؟',
-];
+export const QUESTION_BANK = {
+  ar: [
+    'عرّف بنفسك كأنك تتحدث مع شخص جديد.',
+    'ما الذي تعمل عليه هذه الأيام؟',
+    'كيف تبدأ يومك عادةً؟',
+    'اشرح لي مجال عملك كأنني مبتدئ.',
+    'ما أكثر سؤال يُطرح عليك في عملك وكيف تجيب عنه؟',
+    'كيف ترد على شخص غاضب منك؟',
+    'ما النصيحة التي تكررها دائماً؟',
+    'صف لي أفضل يوم عمل مرّ عليك.',
+    'ما الذي يزعجك في طريقة الناس في التواصل؟',
+    'كيف تقنع شخصاً متردداً؟',
+    'ما الكلمات أو العبارات التي تحب استخدامها؟',
+    'كيف تشرح فكرة معقدة بمثال بسيط؟',
+    'ماذا تفعل عندما لا تعرف الإجابة؟',
+    'ما رأيك في العمل عن بُعد؟',
+    'كيف تعتذر عن خطأ؟',
+    'ما أهم مهارة تعلمتها وكيف؟',
+    'كيف ترد على رسالة رسمية؟',
+    'كيف تتحدث مع صديق قديم؟',
+    'ما أكبر خطأ تعلمت منه؟',
+    'كيف تنهي محادثة بلباقة؟',
+  ],
+  en: [
+    'How would you introduce yourself to someone you just met?',
+    'What are you working on these days?',
+    'How do you usually start your day?',
+    'How would you explain your work to a complete beginner?',
+    'What question do people often ask you, and how do you answer it?',
+    'What would you say to someone who is upset with you?',
+    'What advice do you find yourself giving most often?',
+    'What made one of your best days at work so memorable?',
+    'What makes a conversation frustrating for you?',
+    'How would you help a friend choose between two good options?',
+    'Which words or phrases do you use a lot?',
+    'Can you explain a difficult idea using an everyday example?',
+    'What do you say when you are unsure of the answer?',
+    'What do you like or dislike about working from home?',
+    'How would you apologize for missing a deadline?',
+    'What skill are you proud of learning, and how did you learn it?',
+    'How would you politely decline a meeting invitation?',
+    'What would you write to a friend you haven’t seen in years?',
+    'What mistake changed the way you do things?',
+    'How would you wrap up a conversation when you need to leave?',
+  ],
+};
 
 export const DEFAULT_TRAINER_PROMPT =
   'أنت تجري مقابلة ودّية لتتعلم لهجة المستخدم وأسلوب كلامه ومعرفته. اسأل سؤالاً واحداً قصيراً في كل مرة بالعربية، ومتنوعاً (عن حياته ومجاله وآرائه وطريقة شرحه). لا تعلّق على إجابته ولا تشرح، فقط اسأل.';

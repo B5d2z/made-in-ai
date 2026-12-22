@@ -1,3 +1,4 @@
+import { playCue } from '../services/sounds';
 import { create } from 'zustand';
 import { PROVIDER_BY_ID } from '../shared/catalog';
 import type {
@@ -201,7 +202,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const project = get().projects.find((item) => item.id === id);
     if (!project) return;
     const reset = {
-      status: 'training' as const, step: 0, total: 0, phase: '', loss: [], log: [], ev: null, stop: false, updated: Date.now(),
+      status: 'training' as const, paused: false, step: 0, total: 0, phase: '', loss: [], log: [], ev: null, stop: false, updated: Date.now(),
     };
     set((state) => ({ projects: state.projects.map((item) => item.id === id ? { ...item, ...reset } : item) }));
     try {
@@ -580,6 +581,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
 
     set({ projects: state.projects.map((item) => item.id === project.id ? next : item) });
+    if (notifyDone) playCue(state.settings.sound);
     if (notifyDone) toast(`اكتمل تدريب «${notifyDone}». النموذج جاهز للاختبار.`, 'success');
     if (notifyError) toast('فشل التدريب: ' + notifyError, 'error');
   },

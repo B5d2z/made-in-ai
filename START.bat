@@ -85,11 +85,11 @@ set "VP=.venv\Scripts\python.exe"
 where nvidia-smi >nul 2>&1
 if errorlevel 1 goto torch_cpu
 echo NVIDIA GPU detected. Installing PyTorch with CUDA, about 3 GB...
-"%VP%" -m pip install torch --index-url https://download.pytorch.org/whl/cu124
+"%VP%" -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 if not errorlevel 1 goto torch_done
 echo CUDA build failed. Falling back to the standard build...
 :torch_cpu
-"%VP%" -m pip install torch
+"%VP%" -m pip install torch torchvision
 if errorlevel 1 goto fail
 :torch_done
 "%VP%" -m pip install -r backend\requirements.txt

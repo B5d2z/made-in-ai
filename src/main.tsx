@@ -11,6 +11,7 @@ import '@fontsource/space-grotesk/600.css';
 import '@fontsource/space-grotesk/700.css';
 import './styles/app.css';
 import './styles/pages.css';
+import './styles/controls.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(

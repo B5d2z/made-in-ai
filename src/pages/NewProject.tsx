@@ -1,3 +1,5 @@
+import { logoPng } from '../services/logo';
+import { Select } from '../components/Controls';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -135,6 +137,8 @@ export function NewProject() {
 
   const hw = useAppStore(state => state.hwInfo);
   const loadHw = useAppStore(state => state.loadHwInfo);
+  const [avatar, setAvatar] = useState('');
+  const [birthday, setBirthday] = useState(new Date().toISOString().slice(0,10));
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<NewProjectForm>(initialNewProjectForm);
   useEffect(() => { if (step === 1 && !hw) void loadHw(); }, [step, hw, loadHw]);
@@ -338,7 +342,7 @@ export function NewProject() {
         cfg.data = [];
       }
       const project: Project = {
-        id,
+        id, avatar, birthday,
         modelId,
         name: form.name.trim(),
         description: form.description.trim(),
@@ -441,6 +445,22 @@ export function NewProject() {
                       aria-label="معرّف النموذج" aria-invalid={!!idError}
                       placeholder={suggestion} value={form.modelId}
                       onChange={(event) => patch('modelId', event.target.value)} />
+                  </Field>
+                </div>
+                <div className="two-col">
+                  <Field label="تاريخ ميلاد النموذج"><Input type="date" value={birthday} onChange={e => setBirthday(e.target.value)} /></Field>
+                  <Field label="صورة النموذج (اختياري)">
+                    <div className="profile-actions">
+                      {avatar && <img className="model-avatar" src={avatar} alt="" />}
+                      <label className="btn">اختيار صورة<input type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={async e => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const url = URL.createObjectURL(file);
+                        try { setAvatar(await logoPng(url)); } catch (err) { toast(errorMessage(err), 'error'); }
+                        finally { URL.revokeObjectURL(url); }
+                      }} /></label>
+                      {avatar && <Button icon={X} aria-label="إزالة الصورة" onClick={() => setAvatar('')} />}
+                    </div>
                   </Field>
                 </div>
                 <Field label="وصف مختصر (اختياري)">
@@ -1011,19 +1031,19 @@ function ProviderTeacherFields({ providers, providerId, model, onChange }: {
   return (
     <>
       <Field label="مزود API للمعلّم">
-        <select className="select" value={providerId} onChange={(event) => onChange(event.target.value, '')}>
+        <Select className="select" value={providerId} onChange={(event) => onChange(event.target.value, '')}>
           <option value="">— اختر المزود —</option>
           {usable.map((provider) => (
             <option key={provider.id} value={provider.id}>{provider.name}</option>
           ))}
-        </select>
+        </Select>
       </Field>
       <Field label="نموذج المعلّم" hint={providerId && !models.length ? 'لا توجد نماذج محفوظة لهذا المزود.' : undefined}>
-        <select className="select" value={model} onChange={(event) => onChange(providerId, event.target.value)} disabled={!providerId}>
+        <Select className="select" value={model} onChange={(event) => onChange(providerId, event.target.value)} disabled={!providerId}>
           <option value="">— اختر النموذج —</option>
           {!known && model && <option value={model}>{model}</option>}
           {models.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
-        </select>
+        </Select>
       </Field>
     </>
   );

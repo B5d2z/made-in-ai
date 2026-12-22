@@ -10,6 +10,7 @@ const subscribe = (channel, callback) => {
 };
 
 contextBridge.exposeInMainWorld('madeinai', {
+  studio: (action, payload) => invoke('studio:run', action, payload),
   updateStartup: () => invoke('updates:startup'),
   checkUpdate: () => invoke('updates:check'),
   installUpdate: (sha) => invoke('updates:install', sha),
@@ -37,7 +38,7 @@ contextBridge.exposeInMainWorld('madeinai', {
   envInstall: () => invoke('env:install'),
   onEnvLog: (callback) => subscribe('env:log', callback),
 
-  hfSearch: (query) => invoke('hf:search', query),
+  hfSearch: (query, mode) => invoke('hf:search', query, mode),
   hfDownload: (payload) => invoke('hf:download', payload),
   hfCancel: () => invoke('hf:cancel'),
   onHf: (callback) => subscribe('hf:progress', callback),

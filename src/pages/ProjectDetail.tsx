@@ -1,3 +1,5 @@
+import { Hardware } from '../components/Hardware';
+import { ModelDate, PauseTraining, ProjectTools } from '../components/ProjectTools';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -219,6 +221,7 @@ export function ProjectDetail() {
         <div className="page-head detail-head">
           <div>
             <div className="detail-title-row">
+              {project.avatar && <img className="model-avatar" src={project.avatar} alt="" />}
               <h1>{project.name}</h1>
               <StatusBadge status={project.status} />
               <MethodBadge method={project.method} />
@@ -227,6 +230,7 @@ export function ProjectDetail() {
             <ModelIdentity key={project.id} project={project} />
           </div>
           <div className="head-actions">
+            {training && <PauseTraining project={project} />}
             {primaryAction && (
               <Button variant={primaryAction.variant || 'primary'} icon={primaryAction.icon} onClick={primaryAction.onClick} disabled={primaryAction.disabled} title={primaryAction.title}>
                 {primaryAction.label}
@@ -234,7 +238,7 @@ export function ProjectDetail() {
             )}
             {ready && project.hasModel && (
               <>
-                <Button icon={FlaskConical} onClick={() => navigate(`/test?model=${project.id}`)}>اختبار النموذج</Button>
+                {!['image','audio'].includes(project.method) && <Button icon={FlaskConical} onClick={() => navigate(`/test?model=${project.id}`)}>اختبار النموذج</Button>}
                 <Button icon={Rocket} onClick={() => void exportProject(project.id)}>تصدير</Button>
               </>
             )}
@@ -245,9 +249,11 @@ export function ProjectDetail() {
 
       <div className="detail-layout">
         <div className="detail-main">
+          {training && <Hardware />}
+          {ready && project.out && <ProjectTools key={project.id} project={project} />}
           <Card className={cx('train-card', training && 'is-training')}>
             <CardHead
-              title={training ? 'التدريب قيد التنفيذ' : ready ? (project.hasModel ? 'نتيجة التدريب' : 'حالة المشروع') : 'لوحة التدريب'}
+              title={training && project.paused ? 'متوقف مؤقتاً' : training ? 'التدريب قيد التنفيذ' : ready ? (project.hasModel ? 'نتيجة التدريب' : 'حالة المشروع') : 'لوحة التدريب'}
               icon={Activity}
               hint={training ? steps : ready ? `${project.total || project.loss.length || 0} خطوة` : undefined}
               actions={training ? <Tag tone="info" className="pulse-tag">{project.phase || 'training'}</Tag> : ready ? <Tag tone="success"><CircleCheck size={12} /> جاهز</Tag> : undefined}
@@ -418,6 +424,7 @@ export function ProjectDetail() {
               <p className="hint">سيُنشأ مجلد المشروع والنموذج تلقائياً عند بدء التدريب داخل مساحة العمل.</p>
             )}
             <div className="kv-list tight">
+              <ModelDate project={project} />
               <KeyValue label="أُنشئ">{formatDate(project.created, true)}</KeyValue>
               <KeyValue label="آخر تحديث">{relativeTime(project.updated)}</KeyValue>
             </div>

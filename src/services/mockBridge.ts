@@ -38,6 +38,7 @@ export function createMockBridge(): MadeInAiApi {
   };
 
   return {
+    async studio() { throw Error('Open the desktop app'); },
     async updateStartup() { return null; },
     async checkUpdate() { return { status: 'unsupported' }; },
     async installUpdate() { return { status: 'unsupported' }; },

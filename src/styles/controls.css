@@ -1,0 +1,74 @@
+.mia-select.select {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  min-width:0;
+  text-align:start;
+  font-family:inherit;
+  background:linear-gradient(165deg,rgba(175,183,220,.09),rgba(6,8,16,.64));
+  border:1px solid var(--line-2);
+  color:var(--silver);
+  cursor:pointer;
+}
+.mia-select[aria-expanded=true], .mia-select.select:hover {border-color: #b7a6ff85;box-shadow:0 0 0 3px #b7a6ff10}
+.mia-select span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mia-select svg,.mia-menu svg {flex:none;color:var(--violet)}
+.mia-menu {
+  position:fixed;
+  z-index:20000;
+  overflow:auto;
+  padding:5px;
+  border:1px solid #b7a6ff3b;
+  background:#13151e;
+  color:var(--text);
+  border-radius:13px;
+  box-shadow:0 15px 38px #0009,inset 0 1px #ffffff0a;
+}
+.mia-menu button {
+  display:flex;
+  gap:8px;
+  width:100%;
+  align-items:center;
+  justify-content:space-between;
+  border:0;
+  border-radius:8px;
+  padding:10px 11px;
+  font:inherit;
+  text-align:start;
+  background:none;
+  color:var(--muted);
+  cursor:pointer;
+  overflow-wrap:anywhere;
+}
+.mia-menu button.highlight,.mia-menu button:hover {background:var(--panel-2);color:var(--text)}
+.mia-menu button[aria-selected=true] {color:#e0dbff;background:#b7a6ff18}
+.mia-menu button:disabled {opacity:.45}
+.studio-stack.card {display:flex;flex-direction:column;gap:15px;flex-shrink:0}
+.studio-stack .block-row {flex-wrap:wrap}
+.studio-stack .hint, .studio-answer {overflow-wrap:anywhere;white-space:pre-wrap}
+.studio-answer {background:var(--panel);padding:14px;border-radius:12px}
+.studio-answer strong {color:var(--violet)}
+.mia-metrics {display:flex;flex-wrap:wrap;gap:12px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.mia-metrics>div {flex:1;min-width:128px}
+.mia-metrics span {display:flex;justify-content:space-between;font:500 .82em var(--font-lat);color:var(--muted);margin-bottom:6px}
+.mia-metrics b {color:var(--silver)}
+.mia-metrics .progress i {background:linear-gradient(90deg,#8b78df,#b8d4ff)}
+.local-controls .mia-metrics {flex-direction:column}
+.model-avatar {width:36px;height:36px;object-fit:contain;border-radius:10px;vertical-align:middle;margin-inline-end:8px}
+.project-switch .mia-select {width:min(300px,32vw);height:34px}
+.profile-actions .mia-select {width:auto;max-width:100%}
+.local-chat .local-session {background:radial-gradient(ellipse at 50% 45%,#a797ff0a,transparent 65%),var(--panel)}
+.local-chat .local-input {padding:7px;background:#0a0b11aa;border:1px solid var(--line-2);border-radius:15px;flex-wrap:wrap}
+.local-chat .local-input:focus-within {border-color:#b7a6ff75}
+.local-chat .local-input textarea {border:0;background:transparent;box-shadow:none;min-width:100px}
+.local-chat .local-welcome svg {padding:13px;width:64px;height:64px;border:1px solid #b7a6ff44;border-radius:21px;background:#b7a6ff12;box-shadow:0 4px 36px #998bff16}
+.local-chat .page-head .profile-actions {flex-wrap:wrap}
+.local-chat .local-session .block-row {flex-wrap:wrap}
+
+.gguf-file.select { max-width:190px; font-size:.8em; direction:ltr; }
+
+.self-drawer {max-height:min(60vh,480px);overflow:auto}
+.local-controls .mia-select {flex-shrink:0}
+.local-controls {min-height:0}
+.local-chat .local-input .btn {flex-shrink:0}

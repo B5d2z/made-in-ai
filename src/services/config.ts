@@ -189,6 +189,8 @@ function fixProject(raw: any, index: number, providers: Record<string, ProviderS
   const cfg = fixCfg(raw.cfg);
   const created = Number(raw.created) || now - index * 60_000;
   const project: Project = {
+    avatar: isLogoData(raw.avatar) ? raw.avatar : undefined,
+    birthday: typeof raw.birthday === 'string' ? raw.birthday : undefined,
     modelId: typeof raw.modelId === 'string' ? raw.modelId.trim() : '',
     id: String(raw.id || `p${created.toString(36)}${index}`),
     name: String(raw.name || 'مشروع بدون اسم'),

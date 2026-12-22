@@ -1,10 +1,21 @@
 import sys, os, json, re, math, random, traceback
 
+os.environ["USE_HUB_KERNELS"] = "NO"
+os.environ["DISABLE_KERNEL_MAPPING"] = "1"
+
 def emit(t, **k):
     print(json.dumps({"type": t, **k}, ensure_ascii=False), flush=True)
 
 def dev():
     import torch
+    choice = os.environ.get("MIA_DEVICE", "auto")
+    if choice == "cpu":
+        return "cpu"
+    if choice.startswith(("cuda", "hybrid")):
+        if not torch.cuda.is_available():
+            raise RuntimeError("CUDA غير متاحة في بيئة Python المحددة. اختر المعالج أو ثبّت PyTorch مع CUDA.")
+        torch.cuda.set_device(int(choice.split(":")[-1]))
+        return "cuda"
     if torch.cuda.is_available():
         return "cuda"
     mps = getattr(torch.backends, "mps", None)
@@ -108,21 +119,37 @@ def sequence_length(c, *models):
 def optimizer_step(c, parameters, lr):
     import torch
     params = list(parameters)
-    opt = torch.optim.AdamW(params, lr=lr)
+    hybrid = os.getenv("MIA_DEVICE", "").startswith("hybrid") and dev() == "cuda"
+    weights = [torch.nn.Parameter(p.detach().float().cpu().clone()) for p in params] if hybrid else params
+    opt = torch.optim.AdamW(weights, lr=lr)
     accelerator = None
     if c.get("engine") == "accelerate":
         from accelerate import Accelerator
         accelerator = Accelerator(mixed_precision="no")
-        opt = accelerator.prepare_optimizer(opt)
+        opt = accelerator.prepare_optimizer(opt, device_placement=not hybrid)
     def update(loss):
+        import time
+        flag = os.path.join(c["out"], ".paused")
+        while os.path.isfile(flag):
+            time.sleep(0.25)
         opt.zero_grad()
+        if hybrid:
+            for p in params:
+                p.grad = None
         if accelerator:
             accelerator.backward(loss)
             accelerator.clip_grad_norm_(params, 1.0)
         else:
             loss.backward()
             torch.nn.utils.clip_grad_norm_(params, 1.0)
+        if hybrid:
+            for cpu, gpu in zip(weights, params):
+                cpu.grad = gpu.grad.detach().float().cpu() if gpu.grad is not None else None
         opt.step()
+        if hybrid:
+            with torch.no_grad():
+                for cpu, gpu in zip(weights, params):
+                    gpu.copy_(cpu)
     return update
 
 def train_scratch(c):
@@ -175,7 +202,17 @@ def train_scratch(c):
     torch.save({"cfg": [L, H, nh, ctx], "sd": m.state_dict()}, os.path.join(c["out"], "model.pt"))
     save_meta(c, {"kind": "scratch"})
 
-def hf_load(base, q4=False, local=False):
+def inference_options(device):
+    if device != "cuda":
+        return {}
+    import torch
+    options = {"torch_dtype": torch.float16}
+    if os.getenv("MIA_DEVICE", "").startswith("hybrid"):
+        gpu = torch.cuda.current_device()
+        options.update(device_map="auto", max_memory={gpu: int(torch.cuda.mem_get_info()[0] * 0.65), "cpu": int(__import__("psutil").virtual_memory().available * 0.7)})
+    return options
+
+def hf_load(base, q4=False, local=False, inference=False):
     import torch
     from transformers import AutoTokenizer, AutoModelForCausalLM
     d = dev()
@@ -191,7 +228,9 @@ def hf_load(base, q4=False, local=False):
         if q4:
             emit("log", msg="QLoRA يحتاج GPU من NVIDIA؛ سيُستخدم LoRA العادي")
         if d == "cuda":
-            kw["torch_dtype"] = torch.bfloat16
+            kw["torch_dtype"] = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
+    if local or inference:
+        kw.update(inference_options(d))
     m = AutoModelForCausalLM.from_pretrained(base, local_files_only=local, trust_remote_code=False, **kw)
     if "device_map" not in kw:
         m.to(d)
@@ -337,6 +376,9 @@ def train(c):
         elif m in ("lora", "qlora", "full", "dpo"): train_hf(c)
         elif m == "distill": train_distill(c)
         elif m == "none": save_meta(c, {"kind": "hf", "base": c["base"]})
+        elif m in ("image", "audio"):
+            from media_training import train as train_media
+            train_media(c, dev(), optimizer_step, emit)
         else: raise ValueError("طريقة تدريب غير معروفة")
         emit("done")
     except Exception as e:
@@ -364,6 +406,17 @@ def load_model(dr, raw=False):
     if raw:
         if not os.path.isfile(os.path.join(dr, "config.json")):
             raise ValueError("Select a complete Transformers model folder with config.json")
+        with open(os.path.join(dr, "config.json"), encoding="utf8") as f:
+            vision = json.load(f).get("vision_config")
+        if vision is not None:
+            from transformers import AutoModelForImageTextToText, AutoProcessor
+            device = dev()
+            processor = AutoProcessor.from_pretrained(dr, trust_remote_code=False, local_files_only=True)
+            options = inference_options(device)
+            model = AutoModelForImageTextToText.from_pretrained(dr, local_files_only=True, trust_remote_code=False, **options)
+            if "device_map" not in options:
+                model.to(device)
+            return {"kind": "vision", "m": model.eval(), "processor": processor, "d": device}
         tok, model, device = hf_load(dr, local=True)
         model.eval()
         return {"kind": "chat", "tok": tok, "m": model, "d": device}
@@ -373,12 +426,12 @@ def load_model(dr, raw=False):
         m = make_gpt()(*ck["cfg"]).to(d); m.load_state_dict(ck["sd"]); m.eval()
         return {"kind": "scratch", "m": m, "d": d}
     if meta.get("method") in ("lora", "qlora", "dpo", "none"):
-        tok, m, d = hf_load(meta["base"])
+        tok, m, d = hf_load(meta["base"], inference=True)
         if meta["method"] != "none":
             from peft import PeftModel
             m = PeftModel.from_pretrained(m, dr)
     else:
-        tok, m, d = hf_load(dr)
+        tok, m, d = hf_load(dr, inference=True)
     m.eval()
     return {"kind": "hf", "tok": tok, "m": m, "d": d}
 
@@ -410,6 +463,29 @@ def local_reply(s, q):
     return tok.decode(output[0, enc["input_ids"].shape[1]:], skip_special_tokens=True).strip()
 
 def answer(s, q):
+    if s["kind"] == "vision":
+        import torch
+        from PIL import Image
+        processor = s["processor"]
+        content = []
+        if q.get("image"):
+            with Image.open(q["image"]) as pic:
+                rgb = pic.convert("RGB")
+                rgb.thumbnail((1024, 1024))
+                content.append({"type": "image", "image": rgb})
+        content.append({"type": "text", "text": q["text"]})
+        history = [{"role": m["role"], "content": [{"type":"text","text":m["content"]}]} for m in q.get("history", [])[-10:]]
+        enc = processor.apply_chat_template(history + [{"role":"user","content":content}], tokenize=True, add_generation_prompt=True, return_dict=True, return_tensors="pt").to(s["d"])
+        budget = min(int(q.get("max", 256)), 4096)
+        if enc.input_ids.shape[-1] + budget > sequence_length(q, s["m"]):
+            raise ValueError("Increase context or start a new chat.")
+        with torch.inference_mode():
+            temperature = float(q.get("temperature", 0.7))
+            options = {"temperature": temperature} if temperature > 0 else {}
+            out = s["m"].generate(**enc, max_new_tokens=budget, do_sample=temperature > 0, **options)
+        return processor.decode(out[0, enc.input_ids.shape[-1]:], skip_special_tokens=True).strip()
+    if q.get("image"):
+        raise ValueError("اختر نموذجاً يدعم الرؤية لإرفاق الصور.")
     if s["kind"] == "chat":
         return local_reply(s, q)
     import torch
@@ -428,7 +504,7 @@ def answer(s, q):
     else:
         tok = s["tok"]; enc = tok(prompt, return_tensors="pt").to(d)
         with torch.no_grad():
-            out = m.generate(**enc, max_new_tokens=int(q.get("max", 200)), do_sample=True, temperature=0.7, top_p=0.9,
+            out = m.generate(**enc, max_new_tokens=int(q.get("max", 200)), do_sample=q.get("temperature") != 0, temperature=0.7, top_p=0.9,
                              pad_token_id=tok.pad_token_id)
         text = tok.decode(out[0][enc["input_ids"].shape[1]:], skip_special_tokens=True)
     return text.split("\n###")[0].strip()
@@ -452,10 +528,14 @@ def serve():
                 emit("unloaded", id=q["id"])
                 continue
             if q.get("dir"):
-                key = (q["dir"], bool(q.get("raw")))
+                key = (q["dir"], bool(q.get("raw")), bool(q.get("baseline")))
                 if q["cmd"] == "load" or state.get("key") != key:
                     release()
-                    state.update(load_model(*key))
+                    if key[2]:
+                        tok, model, device = hf_load(key[0], inference=True)
+                        state.update(kind="hf", tok=tok, m=model.eval(), d=device)
+                    else:
+                        state.update(load_model(*key[:2]))
                     state["key"] = key
             if q["cmd"] == "load":
                 emit("loaded", id=q["id"])
@@ -481,9 +561,13 @@ def check():
         r["msg"] = str(e)
     emit("check", **r)
 
-def download(repo, dest):
+def download(repo, dest, filename=None):
     try:
-        from huggingface_hub import snapshot_download
+        from huggingface_hub import snapshot_download, hf_hub_download
+        if filename:
+            hf_hub_download(repo_id=repo, filename=filename, local_dir=dest, token=os.environ.get("HF_TOKEN") or None)
+            emit("done")
+            return
         tk = os.environ.get("HF_TOKEN") or None
         pats = ["*.json", "*.safetensors", "*.model", "*.txt", "tokenizer*", "*.tiktoken", "*.jinja"]
         snapshot_download(repo_id=repo, local_dir=dest, ignore_patterns=["*/*"], allow_patterns=pats, token=tk)
@@ -502,6 +586,23 @@ def download(repo, dest):
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "check": check()
+    elif cmd == "classify":
+        from media_training import predict
+        emit("result", result=predict(sys.argv[2], sys.argv[3], dev()))
+    elif cmd == "clean":
+        seen = set()
+        with open(sys.argv[3], "x", encoding="utf8") as output:
+            for row in read_rows([sys.argv[2]]):
+                clean = {k: v.strip() for k, v in row.items() if isinstance(v, str) and v.strip()}
+                record = norm(clean)
+                if not record:
+                    continue
+                key = tuple(sorted((k, " ".join(v.split()).casefold()) for k, v in record.items()))
+                if key in seen:
+                    continue
+                seen.add(key)
+                output.write(json.dumps(record, ensure_ascii=False) + "\n")
+        emit("result", result=len(seen))
     elif cmd == "train": train(json.load(open(sys.argv[2], encoding="utf-8")))
     elif cmd == "serve": serve()
-    elif cmd == "download": download(sys.argv[2], sys.argv[3])
+    elif cmd == "download": download(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)

@@ -35,7 +35,7 @@ function ModelCard({ project, onTest, onExport, onOpen }: {
       <div className="model-card-title">
         <span className="model-card-ico"><Boxes size={19} /></span>
         <div>
-          <h3>{project.name}</h3>
+          <h3>{project.avatar && <img className="model-avatar" src={project.avatar} alt="" />}{project.name}</h3>
           <span className="ltr model-card-base" title={project.modelId}>{project.modelId}</span>
           <span className="ltr model-card-base" title={base}>{base || 'بدون نموذج أساسي'}</span>
         </div>
@@ -143,7 +143,7 @@ export function Models() {
                   <ModelCard
                     key={project.id}
                     project={project}
-                    onTest={() => navigate(`/test?model=${project.id}`)}
+                    onTest={() => navigate((['image', 'audio'].includes(project.method) ? '/projects/' : '/test?model=') + project.id)}
                     onExport={() => void exportProject(project.id)}
                     onOpen={() => navigate(`/projects/${project.id}`)}
                   />
@@ -170,7 +170,7 @@ export function Models() {
                         </span>
                       </div>
                       <StatusBadge status={project.status} />
-                      <Button size="sm" variant="primary" icon={FlaskConical} onClick={() => navigate(`/test?model=${project.id}`)}>اختبار</Button>
+                      <Button size="sm" variant="primary" icon={FlaskConical} onClick={() => navigate((['image', 'audio'].includes(project.method) ? '/projects/' : '/test?model=') + project.id)}>اختبار</Button>
                       <Button size="sm" variant="ghost" icon={FolderOpen} onClick={() => void copyPath(project.dir || project.out || '')} title="فتح مجلد المشروع" aria-label="فتح مجلد المشروع" />
                     </div>
                   ))}

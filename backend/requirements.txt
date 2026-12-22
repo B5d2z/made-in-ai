@@ -1,5 +1,8 @@
 torch
-transformers>=4.40
+transformers>=4.52
 peft>=0.10
 accelerate
 psutil
+pillow
+soundfile
+torchvision
