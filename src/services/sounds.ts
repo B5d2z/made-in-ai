@@ -16,3 +16,43 @@ export function playCue(name = 'chime') {
   });
   setTimeout(() => void audio.close(), 1200);
 }
+
+export function trainingSound(settings: { pulse?: boolean; trainingSound?: string }) {
+  return settings.trainingSound ?? (settings.pulse === false ? 'off' : 'mellow');
+}
+
+export function playTrainingSound(name: string, repeat = false) {
+  if (name === 'off' || typeof AudioContext === 'undefined') return;
+  const audio = new AudioContext();
+  const tick = () => {
+    const note = (hz: number, end: number, length: number, delay = 0) => {
+      const at = audio.currentTime + delay;
+      const tone = audio.createOscillator();
+      const gain = audio.createGain();
+      tone.frequency.setValueAtTime(hz, at);
+      tone.frequency.exponentialRampToValueAtTime(end, at + length * .68);
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(.028, at + .012);
+      gain.gain.exponentialRampToValueAtTime(.0001, at + length);
+      tone.connect(gain).connect(audio.destination);
+      tone.start(at);
+      tone.stop(at + length);
+    };
+    switch (name) {
+      case 'pulse': note(720, 620, .14); break;
+      case 'drop': note(375, 840, .17); break;
+      case 'duet': note(330, 330, .22); note(495, 495, .28, .16); break;
+      default: note(294, 277, .48);
+    }
+  };
+  tick();
+  if (!repeat) {
+    window.setTimeout(() => void audio.close(), 600);
+    return;
+  }
+  const timer = window.setInterval(tick, 1800);
+  return () => {
+    window.clearInterval(timer);
+    void audio.close();
+  };
+}

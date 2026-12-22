@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Cpu, KeyRound, Volume2 } from 'lucide-react';
 import { api } from '../services/bridge';
-import { playCue } from '../services/sounds';
+import { playCue, playTrainingSound, trainingSound } from '../services/sounds';
 import type { Metrics } from '../shared/types';
 import { formatBytes, errorMessage } from '../shared/utils';
 import { useAppStore, flushConfig } from '../store/useAppStore';
 import { toast } from '../store/useUiStore';
-import { Button, Card, CardHead, Field, Input, Select, Switch } from './ui';
+import { Button, Card, CardHead, Field, Input, Select } from './ui';
 
 export function Hardware({ settings = false }: { settings?: boolean }) {
   const [sample, setSample] = useState<Metrics>();
@@ -15,6 +15,7 @@ export function Hardware({ settings = false }: { settings?: boolean }) {
   const [releasing,setReleasing]=useState(false);
   const update = useAppStore(state => state.updateSettings);
   const hasKey = useAppStore(state => state.providers['Hugging Face']?.hasKey);
+  const sound = trainingSound(config);
   const device = config.device || 'auto';
   const gpu = sample?.gpus.find(item => device.endsWith(':' + item.index)) ?? sample?.gpus[0];
   useEffect(() => {
@@ -62,7 +63,6 @@ export function Hardware({ settings = false }: { settings?: boolean }) {
         </Select>
       </Field>
       {bars}
-      <div className="profile-actions"><Switch checked={config.pulse!==false} onChange={pulse=>update({pulse})} label="نبض التدريب"/> نبض صوتي أثناء التدريب</div>
       <Button loading={releasing} disabled={releasing} onClick={async()=>{
         if(!window.confirm('إيقاف التدريب بعد حفظ التقدم وفك النماذج المحمّلة؟ سيبقى التطبيق مفتوحًا.'))return;
         setReleasing(true);
@@ -76,6 +76,18 @@ export function Hardware({ settings = false }: { settings?: boolean }) {
             <option value="chime">رنين</option><option value="soft">هادئ</option><option value="pulse">نبض</option><option value="off">بدون صوت</option>
           </Select>
           <Button icon={Volume2} onClick={() => playCue(config.sound)}>تجربة</Button>
+        </div>
+      </Field>
+      <Field label="صوت أثناء التدريب">
+        <div className="input-action">
+          <Select value={sound} onChange={e => update({ trainingSound: e.target.value, pulse: e.target.value !== 'off' })}>
+            <option value="mellow">نغمة دافئة</option>
+            <option value="drop">قطرة ماء</option>
+            <option value="duet">رنين مزدوج</option>
+            <option value="pulse">النبض الأصلي</option>
+            <option value="off">بدون صوت</option>
+          </Select>
+          <Button icon={Volume2} disabled={sound === 'off'} onClick={() => { playTrainingSound(sound); }}>تجربة</Button>
         </div>
       </Field>
     </Card>
