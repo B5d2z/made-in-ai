@@ -2,6 +2,7 @@ import { logoPng } from '../services/logo';
 import { Select } from '../components/Controls';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { DatasetPicker } from '../components/DatasetPicker';
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, CircleAlert, CircleCheck, FileJson, FolderOpen, Plus, Rocket, Save,
   Smile, Sparkles, Trash2, Upload, X,
@@ -130,8 +131,6 @@ export function NewProject() {
   const navigate = useNavigate();
   const location = useLocation();
   const providers = useAppStore((state) => state.providers);
-  const datasets = useAppStore((state) => state.datasets).filter(d=>!d.kind||d.kind==='train');
-  const addDataset = useAppStore((state) => state.addDataset);
   const addProject = useAppStore((state) => state.addProject);
   const startProject = useAppStore((state) => state.startProject);
 
@@ -151,8 +150,6 @@ export function NewProject() {
   const [genProgress, setGenProgress] = useState(0);
   const [genError, setGenError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [dragging, setDragging] = useState(false);
 
   const patch = <K extends keyof NewProjectForm>(key: K, value: NewProjectForm[K]) => setForm((current) => ({ ...current, [key]: value }));
   const patchFt = (value: Partial<NewProjectForm['finetune']>) => setForm((current) => ({ ...current, finetune: { ...current.finetune, ...value } }));
@@ -162,9 +159,9 @@ export function NewProject() {
   const patchPersona = (value: Partial<NewProjectForm['persona']>) => setForm((current) => ({ ...current, persona: { ...current.persona, ...value } }));
 
   useEffect(() => {
-    const preset = (location.state as { datasetPath?: string } | null)?.datasetPath;
+    const preset = (location.state as { datasetId?: string } | null)?.datasetId;
     if (preset) {
-      setForm((current) => ({ ...current, data: [...new Set([...current.data, preset])] }));
+      setForm((current) => ({ ...current, datasetIds: [...new Set([...current.datasetIds, preset])] }));
     }
   }, [location.state]);
 
@@ -178,53 +175,6 @@ export function NewProject() {
     setForm((current) => ({ ...current, method }));
     setGenerated([]);
     setGenError(null);
-  };
-
-  const analyzeAndAdd = async (paths: string[]) => {
-    const added: string[] = [];
-    for (const filePath of paths) {
-      try {
-        const report = await api.analyze(filePath);
-        addDataset(report);
-        added.push(filePath);
-      } catch (error) {
-        toast(`تعذّر تحليل «${filePath.split(/[\\/]/).pop()}»: ${errorMessage(error)}`, 'error');
-      }
-    }
-    if (added.length) {
-      setForm((current) => ({ ...current, data: [...new Set([...current.data, ...added])] }));
-      toast(`تم تحليل وإضافة ${added.length} ملف بيانات.`, 'success');
-    }
-  };
-
-  const pickData = async () => {
-    try {
-      const paths = await api.pickDatasets();
-      if (!paths.length) return;
-      setAnalyzing(true);
-      await analyzeAndAdd(paths);
-      setAnalyzing(false);
-    } catch (error) {
-      setAnalyzing(false);
-      toast('تعذّر فتح الملفات: ' + errorMessage(error), 'error');
-    }
-  };
-
-  const handleDrop = async (files: FileList | null) => {
-    if (!files || !files.length) return;
-    const paths: string[] = [];
-    try {
-      Array.from(files).forEach((file) => {
-        const filePath = api.pathFor(file);
-        if (filePath) paths.push(filePath);
-      });
-    } catch {}
-    if (!paths.length) return;
-    const dataFiles = paths.filter((item) => /\.(jsonl|json)$/i.test(item));
-    const docFiles = paths.filter((item) => /\.(pdf|txt|md)$/i.test(item));
-    if (dataFiles.length) { setAnalyzing(true); await analyzeAndAdd(dataFiles); setAnalyzing(false); }
-    if (docFiles.length) setForm((current) => ({ ...current, ragDocs: [...new Set([...current.ragDocs, ...docFiles])] }));
-    if (!dataFiles.length && !docFiles.length) toast('الصيغ المدعومة: JSONL / JSON للبيانات، وPDF / TXT / MD لملفات المعرفة.', 'info');
   };
 
   const addDocs = async () => {
@@ -338,9 +288,9 @@ export function NewProject() {
       const now = Date.now();
       const id = uid('p');
       const cfg = built.cfg;
-      cfg.datasetIds = datasets.filter(d=>cfg.data?.includes(d.path)).map(d=>d.id||d.path);
       if (forceDraft || isDraft) {
         cfg.data = [];
+        cfg.datasetIds = [];
       }
       const project: Project = {
         id, avatar, birthday,
@@ -405,7 +355,7 @@ export function NewProject() {
     if (form.dpoEnabled && validDpoCount > 0) lines.push({ label: 'أزواج DPO', value: `${validDpoCount} زوج` });
     if (needExtrasRag(form)) lines.push({ label: 'RAG', value: `${form.ragDocs.length} ملف معرفة` });
     if (needsDocsInStep3 && docCount > 0) lines.push({ label: 'ملفات المعرفة', value: `${docCount} ملف` });
-    lines.push({ label: 'ملفات التدريب', value: `${form.data.length} ملف` });
+    lines.push({ label: 'بيانات التدريب', value: `${form.datasetIds.length} مجموعة` });
     return lines;
   }, [form, generated, payload, scratchEstimate, validDpoCount, docCount, needsDocsInStep3]);
 
@@ -815,56 +765,11 @@ export function NewProject() {
                   <div className="data-section">
                     <div className="data-head">
                       <div>
-                        <b><FileJson size={15} /> ملفات بيانات التدريب</b>
-                        <span>
-                          {form.method === 'distill' && form.distill.mode === 'api'
-                            ? 'أمثلة المعلّم المولّدة ستُستخدم تلقائياً. يمكنك أيضاً إضافة ملفات JSONL إضافية (اختياري).'
-                            : 'ملفات JSONL أو JSON تحتوي أمثلة بصيغة prompt/response أو text. بدون ملفات يمكن حفظ المشروع كمسودة.'}
-                        </span>
+                        <b><FileJson size={15} /> بيانات التدريب</b>
+                        <span>اختر مجموعة أو أكثر من المكتبة. بدون بيانات يمكن حفظ المشروع كمسودة.</span>
                       </div>
-                      <Button icon={Upload} loading={analyzing} onClick={() => void pickData()}>اختيار ملفات</Button>
                     </div>
-
-                    <div
-                      className={cx('dropzone', dragging && 'dragging')}
-                      onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-                      onDragLeave={() => setDragging(false)}
-                      onDrop={(event) => { event.preventDefault(); setDragging(false); void handleDrop(event.dataTransfer.files); }}
-                      onClick={() => void pickData()}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') void pickData(); }}
-                    >
-                      <Upload size={18} />
-                      <span>اسحب ملفات JSONL / JSON إلى هنا أو اضغط للاختيار</span>
-                      <small>تُحلَّل الملفات فوراً (الصفوف، التكرارات، القيم الفارغة، الجودة) وتُضاف إلى مكتبتك.</small>
-                    </div>
-
-                    {datasets.length > 0 && (
-                      <div className="dataset-select-list">
-                        {datasets.map((dataset) => {
-                          const selected = form.data.includes(dataset.path);
-                          return (
-                            <button
-                              type="button"
-                              key={dataset.path}
-                              className={cx('dataset-select-row', selected && 'on')}
-                              onClick={() => patch('data', selected ? form.data.filter((item) => item !== dataset.path) : [...form.data, dataset.path])}
-                            >
-                              <span className="check-box">{selected && <Check size={13} />}</span>
-                              <span className="dataset-select-main">
-                                <b>{dataset.name}</b>
-                                <i className="ltr">{dataset.path}</i>
-                              </span>
-                              <span className="dataset-select-meta">
-                                <Tag>{dataset.rows} صف</Tag>
-                                <Tag tone={dataset.quality >= 80 ? 'success' : dataset.quality >= 50 ? 'warning' : 'danger'}>جودة {dataset.quality}%</Tag>
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                    <DatasetPicker value={form.datasetIds} onChange={(ids) => patch('datasetIds', ids)} />
                   </div>
                 )}
 
@@ -892,7 +797,7 @@ export function NewProject() {
                       {form.method === 'distill' && form.distill.mode === 'api' && (
                         <div><span>أمثلة المعلّم</span><b>{generated.length} مثال (سؤال/جواب)</b></div>
                       )}
-                      <div><span>ملفات التدريب</span><b>{form.data.length} ملف</b></div>
+                      <div><span>بيانات التدريب</span><b>{form.datasetIds.length} مجموعة</b></div>
                     </div>
                   </div>
                 </div>

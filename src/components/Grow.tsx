@@ -32,7 +32,7 @@ export function Grow({project:p}:{project:Project}) {
   };
   return <Card className="studio-stack">
     <strong>آخر بيانات التدريب</strong>
-    <p className="hint">{p.cfg.data.length} ملفات · {p.cfg.pairs.length} أمثلة محفوظة</p>
+    <p className="hint">{p.cfg.data.length} ملفات · {p.cfg.pairs.length} أمثلة محفوظة{p.cfg.datasetIds?.length ? ` · ${p.cfg.datasetIds.length} مجموعة` : ''}</p>
     <div className="profile-actions">
       <Switch checked={repeat} onChange={setRepeat} label="تدريب مستمر" /> حتى أوقفه
       <Button onClick={()=>void run(false)}>متابعة على آخر البيانات</Button>

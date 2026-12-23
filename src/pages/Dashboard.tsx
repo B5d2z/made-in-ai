@@ -1,3 +1,4 @@
+import { useLibrary } from '../services/datasets';
 import { useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -30,7 +31,9 @@ export function Dashboard() {
   const navigate = useNavigate();
   const projects = useAppStore((state) => state.projects);
   const providers = useAppStore((state) => state.providers);
-  const datasets = useAppStore((state) => state.datasets);
+  const datasets = useLibrary((state) => state.items);
+  const refreshLibrary = useLibrary((state) => state.refresh);
+  useEffect(() => { void refreshLibrary(); }, [refreshLibrary]);
   const hwInfo = useAppStore((state) => state.hwInfo);
   const hwLoading = useAppStore((state) => state.hwLoading);
   const loadHwInfo = useAppStore((state) => state.loadHwInfo);

@@ -6,6 +6,4 @@ psutil
 pillow
 soundfile
 torchvision
-ijson
-pyarrow
-requests
+pyarrow>=15

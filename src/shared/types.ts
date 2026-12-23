@@ -34,6 +34,8 @@ export type ProjectCfg = {
   engine?: 'torch' | 'accelerate';
   method: TrainingMethod | string;
   data: string[];
+  datasetIds?: string[];
+  skipPrevious?: boolean;
   pairs: Array<Record<string, unknown>>;
   epochs?: number;
   batch?: number;
@@ -57,7 +59,6 @@ export type ProjectCfg = {
 };
 
 export type Project = {
-  epoch?:number;tokens?:number;elapsed?:number;rate?:number;started?:number;
   avatar?: string;
   birthday?: string;
   paused?: boolean;
@@ -75,6 +76,7 @@ export type Project = {
   loss: number[];
   log: string[];
   ev: { loss: number; ppl: number } | null;
+  metrics?: TrainMetrics;
   out: string | null;
   dir?: string;
   rag: RagConfig;
@@ -86,7 +88,6 @@ export type Project = {
 };
 
 export type DatasetReport = {
-  id?: string; kind?: string; source?: string; added?: number; size?: number;
   name: string;
   path: string;
   engine?: string;
@@ -186,9 +187,31 @@ export type HwInfo = {
 
 export type EnvReport = { ok: boolean; torch?: string; device?: string; gpu?: string; vram?: number; hf?: boolean; msg?: string };
 
-export type TrainEvent = { epoch?:number; tokens?:number;
+export type TrainMetrics = {
+  val_loss?: number; ppl?: number; epoch?: number; epochs?: number; tokens?: number; tps?: number; elapsed?: number; eta?: number;
+  ram?: number; ram_total?: number; vram?: number; vram_total?: number; history?: number[];
+};
+
+export type DatasetMeta = {
+  id: string; name: string; kind: 'train' | 'bank' | 'test'; source: string; origin?: string; path: string;
+  rows: number; size: number; invalid: number; duplicates: number; status: 'verified' | 'warnings'; created: number;
+};
+export type DatasetProgress = { job: string; phase?: string; percent?: number; rows?: number; bytes?: number; total?: number; speed?: number; eta?: number };
+export type DatasetRow = { row: number; record: Record<string, string>; truncated?: boolean };
+export type Template = { name?: string; prompt: string; response: string; defaults?: Record<string, string> };
+export type ImportResult = {
+  ok?: boolean; cancelled?: boolean; dataset?: DatasetMeta; valid: number; invalid: number;
+  errors: Array<{ file: string; line: number; message: string }>;
+};
+export type HfDatasetInfo = {
+  repo: string; license: string; description: string; gated: boolean;
+  configs: Array<{ name: string; splits: Array<{ name: string; rows: number | null; files: number; size: number }> }>;
+};
+export type UpdateProgress = { stage: string; percent: number };
+
+export type TrainEvent = TrainMetrics & {
   id: string;
-  type: 'progress' | 'log' | 'eval' | 'done' | 'error' | 'cancelled' | 'exit';
+  type: 'progress' | 'log' | 'eval' | 'done' | 'error' | 'exit';
   step?: number;
   total?: number;
   phase?: string;
@@ -216,8 +239,9 @@ export type LlmChatPayload = {
   temperature?: number;
 };
 
-export type UpdateResult = { detail?: string;
+export type UpdateResult = {
   status: 'available' | 'current' | 'offline' | 'unsupported' | 'installing' | 'busy' | 'changed' | 'modified' | 'failed';
+  error?: string;
   version?: string;
   sha?: string;
 };
@@ -225,7 +249,7 @@ export type UpdateNews = { show: boolean; failed: boolean; features: Array<{ ar:
 
 export type Metrics = { used: number; ram: number; gpus: Array<{ index: string; name: string; load: number; total: number; used: number }> };
 export type MadeInAiApi = {
-  studio<T>(action: 'cancelTraining' | 'job' | 'library' | 'exportData' | 'stage' | 'benchmark' | 'release' | 'pause' | 'hardware' | 'clean' | 'predict' | 'ollama' | 'models' | 'importModel', payload?: unknown): Promise<T>;
+  studio<T>(action: 'pause' | 'hardware' | 'release' | 'benchmark' | 'predict' | 'ollama' | 'models' | 'importModel', payload?: unknown): Promise<T>;
   updateStartup(): Promise<UpdateNews | null>;
   checkUpdate(): Promise<UpdateResult>;
   installUpdate(sha: string): Promise<UpdateResult>;
@@ -236,9 +260,10 @@ export type MadeInAiApi = {
   loadConfig(): Promise<unknown>;
   saveConfig(config: AppConfig): Promise<boolean>;
 
-  pickDatasets(): Promise<string[]>;
+  datasets<T = unknown>(action: 'list' | 'run' | 'cancel' | 'remove' | 'rename' | 'templates' | 'saveAs', payload?: unknown): Promise<T>;
+  onDatasets(callback: (event: DatasetProgress) => void): () => void;
+  onUpdateProgress(callback: (event: UpdateProgress) => void): () => void;
   pickFiles(extensions: string[]): Promise<string[]>;
-  analyze(path: string): Promise<DatasetReport>;
   pathFor(file: File): string;
 
   startTrain(payload: { id: string; modelId: string; name: string; cfg: ProjectCfg }): Promise<{ out: string; dir: string }>;

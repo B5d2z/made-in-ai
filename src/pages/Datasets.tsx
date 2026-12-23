@@ -1,288 +1,147 @@
-import { DataHub } from '../components/DataHub';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  CircleAlert, Database, FileJson, PlusCircle, Search, Trash2, TriangleAlert, Upload, X,
-} from 'lucide-react';
-import { Button, Card, EmptyState, Progress, Tag } from '../components/ui';
-import { localize } from '../i18n';
-import type { DatasetReport } from '../shared/types';
-import { cx, errorMessage, formatNumber, relativeTime } from '../shared/utils';
+import { Bot, Database, Download, Eye, Merge, Pencil, PlusCircle, Search, Shuffle, Trash2, Wand2 } from 'lucide-react';
+import { DataWizard, type WizardProps } from '../components/DataWizard';
+import { DatasetViewer } from '../components/DatasetViewer';
+import { GenerateFromBank } from '../components/GenerateFromBank';
+import { Button, Card, EmptyState, Field, Input, Modal, Progress, Segmented, Tag } from '../components/ui';
 import { api } from '../services/bridge';
+import { KIND_LABEL, SOURCE_LABEL, formatBytes, runJob, useLibrary, problem } from '../services/datasets';
+import type { DatasetMeta, ImportResult } from '../shared/types';
+import { formatDate, formatNumber } from '../shared/utils';
 import { useAppStore } from '../store/useAppStore';
 import { askConfirm, toast } from '../store/useUiStore';
 
-function qualityTone(quality: number): 'success' | 'warning' | 'danger' {
-  if (quality >= 80) return 'success';
-  if (quality >= 50) return 'warning';
-  return 'danger';
-}
-
-function qualityLabel(quality: number): string {
-  if (quality >= 80) return 'جودة ممتازة';
-  if (quality >= 50) return 'تحتاج مراجعة';
-  return 'جودة منخفضة';
+let adopting = false;
+async function adoptLegacy() {
+  if (adopting) return;
+  adopting = true;
+  try {
+    for (const report of [...useAppStore.getState().datasets]) {
+      try {
+        const result = await runJob<ImportResult>('import', { paths: [report.path], kind: 'train', name: report.name, skipInvalid: true, origin: report.path });
+        const index = useAppStore.getState().datasets.findIndex((d) => d.path === report.path);
+        if (result.ok && index >= 0) useAppStore.getState().removeDataset(index);
+        await useLibrary.getState().refresh();
+      } catch {}
+    }
+  } finally { adopting = false; }
 }
 
 export function Datasets() {
   const navigate = useNavigate();
-  const datasets = useAppStore((state) => state.datasets).filter(d=>!d.kind||d.kind==='train');
-  const addDataset = useAppStore((state) => state.addDataset);
-  const removeDataset = useAppStore((state) => state.removeDataset);
-
-  const [importing, setImporting] = useState(false);
-  const [dragging, setDragging] = useState(false);
+  const { items, loaded, refresh } = useLibrary();
+  const [filter, setFilter] = useState<'all' | DatasetMeta['kind']>('all');
   const [query, setQuery] = useState('');
-  const [recentAt, setRecentAt] = useState<number | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [wizard, setWizard] = useState<Omit<WizardProps, 'onClose'> | null>(null);
+  const [viewing, setViewing] = useState<DatasetMeta | null>(null);
+  const [generating, setGenerating] = useState<DatasetMeta | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [naming, setNaming] = useState<{ title: string; value: string; apply: (value: string) => Promise<unknown> } | null>(null);
+  const [task, setTask] = useState<{ label: string; percent: number } | null>(null);
 
-  const totals = useMemo(() => {
-    const rows = datasets.reduce((sum, item) => sum + item.rows, 0);
-    const invalid = datasets.reduce((sum, item) => sum + item.invalid, 0);
-    const duplicates = datasets.reduce((sum, item) => sum + item.duplicates, 0);
-    const avg = datasets.length ? Math.round(datasets.reduce((sum, item) => sum + item.quality, 0) / datasets.length) : 0;
-    return { rows, invalid, duplicates, avg };
-  }, [datasets]);
+  useEffect(() => { void refresh().then(adoptLegacy); }, [refresh]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return datasets;
-    return datasets.filter((item) => item.name.toLowerCase().includes(q) || item.path.toLowerCase().includes(q));
-  }, [datasets, query]);
+  const shown = useMemo(() => items.filter((item) => (filter === 'all' || item.kind === filter)
+    && item.name.toLowerCase().includes(query.trim().toLowerCase())), [items, filter, query]);
 
-  const importAndAnalyze = async (pickedPaths: string[]) => {
-    if (!pickedPaths.length) return;
-    setImporting(true);
-    let added = 0;
-    let failed = 0;
-    let lastError = '';
-    try {
-      let targets: string[] = [];
-      try {
-        targets = await api.importFiles(pickedPaths);
-      } catch (error) {
-        lastError = errorMessage(error);
-        targets = pickedPaths;
-      }
-      for (const target of targets) {
-        try {
-          const report = await api.analyze(target);
-          addDataset(report);
-          added += 1;
-        } catch (error) {
-          failed += 1;
-          lastError = errorMessage(error);
-        }
-      }
-      if (added > 0) {
-        setRecentAt(Date.now());
-        toast(`تم تحليل وإضافة ${added} ملف${failed ? ` (وتعذّر تحليل ${failed})` : ''}.`, failed ? 'info' : 'success');
-      }
-      if (failed > 0 && added === 0) {
-        toast('تعذّر تحليل الملفات: ' + (lastError || 'صيغة غير مدعومة'), 'error');
-      }
-    } finally {
-      setImporting(false);
-    }
+  const act = async (label: string, work: (progress: (p: { percent?: number }) => void) => Promise<unknown>) => {
+    setTask({ label, percent: 0 });
+    try { await work((p) => setTask({ label, percent: p.percent || 0 })); await refresh(); }
+    catch (error) { toast(problem(error), 'error'); }
+    finally { setTask(null); }
   };
-
-  const pickFiles = async () => {
-    if (importing) return;
-    try {
-      const picked = await api.pickDatasets();
-      await importAndAnalyze(picked);
-    } catch (error) {
-      toast('تعذّر فتح نافذة اختيار الملفات: ' + errorMessage(error), 'error');
-    }
+  const exportOne = async (item: DatasetMeta) => {
+    const dest = await api.datasets<string | null>('saveAs', { name: `${item.name.replace(/[\\/:*?"<>|]/g, '_')}.jsonl` });
+    if (dest) await act('تصدير', async (p) => { await runJob('export', { id: item.id, dest }, p); toast('تم التصدير.', 'success'); });
   };
-
-  const handleDrop = async (files: FileList | null) => {
-    if (!files || !files.length || importing) return;
-    const paths: string[] = [];
-    Array.from(files).forEach((file) => {
-      const path = api.pathFor(file);
-      if (path && /\.(jsonl|json)$/i.test(path)) paths.push(path);
-    });
-    if (!paths.length) {
-      toast('الصيغ المدعومة لبيانات التدريب: JSONL أو JSON فقط.', 'info');
-      return;
-    }
-    await importAndAnalyze(paths);
-  };
-
-  const confirmRemove = (report: DatasetReport, index: number) => {
-    askConfirm({
-      title: `إزالة «${report.name}» من القائمة؟`,
-      body: 'ستُزال بياناته التحليلية من قائمة مجموعات البيانات في التطبيق. الملف الأصلي في مجلد Datasets لن يُحذف (يمكنك حذفه من صفحة المكتبة).',
-      confirmLabel: 'إزالة من القائمة',
-      danger: true,
-      onConfirm: () => {
-        removeDataset(index);
-        toast('أُزيلت مجموعة البيانات من القائمة.', 'info');
-      },
-    });
-  };
-
-  const useInProject = (path: string) => {
-    navigate('/new', { state: { datasetPath: path } });
-  };
+  const remove = (item: DatasetMeta) => askConfirm({
+    title: `حذف «${item.name}» من المكتبة؟`,
+    body: 'ستُحذف نسخة المكتبة نهائياً ولن تتمكن المشاريع المرتبطة بها من التدريب عليها. ملفاتك الأصلية لا تتأثر.',
+    confirmLabel: 'حذف', danger: true,
+    onConfirm: () => act('حذف', () => api.datasets('remove', { id: item.id })),
+  });
+  const merge = () => setNaming({
+    title: 'دمج المجموعات المحددة', value: '',
+    apply: (name) => act('دمج', async (p) => { await runJob('merge', { ids: selected, name: name || 'مجموعة مدمجة' }, p); setSelected([]); }),
+  });
+  const pickSample = (item: DatasetMeta) => setNaming({
+    title: 'اختيار عدد محدد من الأسئلة عشوائياً (أدخل العدد)', value: '20',
+    apply: (count) => act('اختيار', () => runJob('sample', { id: item.id, count: Math.max(1, Number(count) || 1), name: `${item.name} (${count})` })),
+  });
 
   return (
     <div className="page-inner datasets-page">
       <div className="page-head">
         <div>
           <h1>مجموعات البيانات</h1>
-          <p className="sub">ملفات التدريب الخاصة بك (JSONL / JSON). يحلّلها المحرّك المحلي فوراً ويكشف الصفوف التالفة والمكررة ومستوى الجودة.</p>
+          <p className="sub">مكتبة مركزية لكل بياناتك وبنوك الأسئلة. ما تضيفه هنا متاح لجميع المشاريع دون نسخ أو إعادة استيراد.</p>
         </div>
         <div className="head-actions">
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".jsonl,.json"
-            multiple
-            hidden
-            onChange={(event) => {
-              const files = event.target.files;
-              void handleDrop(files);
-              event.target.value = '';
-            }}
-          />
-          <DataHub/>
+          <Button icon={Wand2} onClick={() => setWizard({ converter: true })}>محوّل البيانات</Button>
+          <Button variant="primary" icon={PlusCircle} onClick={() => setWizard({})}>إضافة بيانات</Button>
         </div>
       </div>
 
-      <div className="ds-top">
-        <div
-          className={cx('dropzone ds-drop', dragging && 'dragging', importing && 'busy')}
-          onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(event) => { event.preventDefault(); setDragging(false); void handleDrop(event.dataTransfer.files); }}
-          onClick={() => void pickFiles()}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') void pickFiles(); }}
-        >
-          <span className="ds-drop-ico"><Upload size={18} /></span>
-          <div className="ds-drop-text">
-            <b>{importing ? 'جارٍ تحليل الملفات…' : 'اسحب ملفات JSONL أو JSON إلى هنا، أو اضغط للاختيار'}</b>
-            <span>تُنسخ الملفات إلى مجلد <code className="ltr">Datasets</code> داخل مساحة العمل ثم تُحلَّل تلقائياً وتُضاف إلى القائمة.</span>
-          </div>
+      <div className="row-actions wz-wrap">
+        <Segmented value={filter} onChange={setFilter} options={[
+          { value: 'all', label: 'الكل' }, { value: 'train', label: 'بيانات التدريب' },
+          { value: 'bank', label: 'بنوك الأسئلة' }, { value: 'test', label: 'بنوك الاختبار' },
+        ]} />
+        <div className="search-box ds-search">
+          <Search size={14} />
+          <input placeholder="ابحث بالاسم…" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-
-        <div className="ds-stats">
-          <div className="ds-stat"><small>ملفات محفوظة</small><b>{datasets.length}</b></div>
-          <div className="ds-stat"><small>إجمالي الصفوف</small><b dir="ltr">{formatNumber(totals.rows)}</b></div>
-          <div className="ds-stat"><small>متوسط الجودة</small><b dir="ltr">{datasets.length ? `${totals.avg}%` : '—'}</b></div>
-          <div className="ds-stat"><small>صفوف تالفة / مكررة</small><b dir="ltr">{formatNumber(totals.invalid)} / {formatNumber(totals.duplicates)}</b></div>
-        </div>
+        {filter === 'bank' && <Button size="sm" onClick={() => setWizard({ kind: 'bank' })}>بنك جديد</Button>}
+        {selected.length > 1 && <Button size="sm" icon={Merge} onClick={merge}>{`دمج ${selected.length}`}</Button>}
       </div>
+      {task && <div className="wz-progress"><Progress value={task.percent} /><span className="hint">{`${task.label} · ${Math.round(task.percent)}%`}</span></div>}
 
-      {datasets.length === 0 ? (
+      {loaded && !shown.length ? (
         <Card className="fill-card">
-          <EmptyState
-            icon={Database}
-            title="لا توجد مجموعات بيانات بعد"
-            text="ارفع ملف JSONL يحتوي أمثلة بصيغة prompt/response أو text — أو علّم النموذج مباشرة بالمحادثة دون ملفات."
-            action={(
-              <div className="row-actions center">
-                <Button variant="primary" icon={Upload} loading={importing} onClick={() => void pickFiles()}>رفع ملفات JSONL</Button>
-                <Button icon={PlusCircle} onClick={() => navigate('/new')}>إنشاء مشروع</Button>
-              </div>
-            )}
-          />
+          <EmptyState icon={Database} title="لا توجد بيانات هنا بعد" text="أضف مجموعة بيانات من ملف أو Hugging Face، أو أنشئ بنك أسئلة."
+            action={<Button variant="primary" icon={PlusCircle} onClick={() => setWizard({})}>إضافة بيانات</Button>} />
         </Card>
       ) : (
         <Card className="ds-card" pad={false}>
-          <div className="ds-card-head">
-            <div className="ds-card-title">
-              <span className="card-head-icon"><Database size={15} /></span>
-              <h3>الملفات المحلَّلة</h3>
-              <span className="card-head-hint">{filtered.length} من {datasets.length}{recentAt ? ` · آخر إضافة ${relativeTime(recentAt)}` : ''}</span>
-            </div>
-            <div className="search-box ds-search">
-              <Search size={14} />
-              <input placeholder="ابحث باسم الملف أو مساره…" value={query} onChange={(event) => setQuery(event.target.value)} />
-              {query && <button type="button" onClick={() => setQuery('')} aria-label="مسح البحث"><X size={13} /></button>}
-            </div>
-          </div>
-
           <div className="ds-scroll">
-            {filtered.length === 0 ? (
-              <div className="ds-empty-row">لا توجد ملفات مطابقة لـ «{query}».</div>
-            ) : (
-              filtered.map((report) => {
-                const originalIndex = datasets.findIndex((item) => item.path === report.path && item.name === report.name);
-                const tone = qualityTone(report.quality);
-                return (
-                  <article className="ds-row" key={report.path}>
-                    <div className="ds-file">
-                      <span className="ds-file-ico"><FileJson size={18} /></span>
-                      <div className="ds-file-text">
-                        <div className="ds-file-name">
-                          <b>{report.name}</b>
-                          {report.engine === 'rust' && <Tag tone="silver">Rust</Tag>}
-                          {report.engine && report.engine !== 'rust' && <Tag>JS</Tag>}
-                          <Tag tone={tone}>{qualityLabel(report.quality)}</Tag>
-                        </div>
-                        <span className="ds-path ltr" title={report.path}>{report.path}</span>
-                      </div>
-                    </div>
-
-                    <div className="ds-quality">
-                      <div className="ds-quality-top">
-                        <span>الجودة</span>
-                        <b dir="ltr">{report.quality}%</b>
-                      </div>
-                      <Progress value={report.quality} tone={tone} />
-                    </div>
-
-                    <div className="ds-metrics">
-                      <div><small>الصفوف</small><b dir="ltr">{formatNumber(report.rows)}</b></div>
-                      <div className={report.invalid > 0 ? 'has-error' : undefined}><small>غير صالح</small><b dir="ltr">{formatNumber(report.invalid)}</b></div>
-                      <div><small>فارغ</small><b dir="ltr">{formatNumber(report.empty)}</b></div>
-                      <div><small>مكرر</small><b dir="ltr">{formatNumber(report.duplicates)}</b></div>
-                    </div>
-
-                    {report.firstError && (
-                      <div className="ds-first-error">
-                        <TriangleAlert size={13} />
-                        <span>أول خطأ: {localize(report.firstError)}</span>
-                      </div>
-                    )}
-
-                    <div className="ds-actions">
-                      <Button size="sm" disabled={importing} onClick={async () => {
-                        setImporting(true);
-                        try {
-                          const path = await api.studio<string>('clean', { source: report.path });
-                          addDataset(await api.analyze(path));
-                          toast('تم حفظ نسخة نظيفة بدون تكرار', 'success');
-                        } catch (e) { toast(errorMessage(e), 'error'); }
-                        finally { setImporting(false); }
-                      }}>تنظيف وإزالة التكرار</Button>
-                      <Button size="sm" variant="primary" icon={PlusCircle} onClick={() => useInProject(report.path)}>استخدام في مشروع</Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon={Trash2}
-                        className="btn-danger-ghost"
-                        onClick={() => confirmRemove(report, originalIndex >= 0 ? originalIndex : datasets.indexOf(report))}
-                        aria-label={`إزالة ${report.name}`}
-                      />
-                    </div>
-                  </article>
-                );
-              })
-            )}
-          </div>
-
-          <div className="ds-foot">
-            <CircleAlert size={13} />
-            <span>
-              «استخدام في مشروع» يفتح معالج مشروع جديد مع تحديد هذا الملف تلقائياً في خطوة البيانات. الصيغ المدعومة: <b>JSONL / JSON</b> — أمثلة بصيغة <code className="ltr">{'{"prompt":"...","response":"..."}'}</code> أو <code className="ltr">{'{"text":"..."}'}</code>.
-            </span>
+            {shown.map((item) => (
+              <article className="ds-row wz-item" key={item.id}>
+                <div className="wz-item-head">
+                  <input type="checkbox" aria-label={item.name} checked={selected.includes(item.id)}
+                    onChange={() => setSelected(selected.includes(item.id) ? selected.filter((x) => x !== item.id) : [...selected, item.id])} />
+                  <b dir="auto">{item.name}</b>
+                  <Tag tone="silver">{KIND_LABEL[item.kind]}</Tag>
+                  <Tag>{SOURCE_LABEL[item.source] || item.source}</Tag>
+                  <Tag tone={item.status === 'verified' ? 'success' : 'warning'}>{item.status === 'verified' ? 'تم التحقق' : `تجاوز ${item.invalid} سجل`}</Tag>
+                </div>
+                <span className="hint">{`${formatNumber(item.rows)} ${item.kind === 'train' ? 'سجل' : 'سؤال'} · ${formatBytes(item.size)} · ${formatDate(item.created)}`}</span>
+                <div className="ds-actions">
+                  <Button size="sm" icon={Eye} onClick={() => setViewing(item)}>عرض وتعديل</Button>
+                  {item.kind === 'train' && <Button size="sm" variant="primary" icon={PlusCircle} onClick={() => navigate('/new', { state: { datasetId: item.id } })}>استخدام في مشروع</Button>}
+                  {item.kind === 'bank' && <Button size="sm" variant="primary" icon={Bot} onClick={() => setGenerating(item)}>توليد بيانات تدريب</Button>}
+                  {item.kind !== 'train' && <Button size="sm" icon={Shuffle} onClick={() => pickSample(item)}>اختيار عدد</Button>}
+                  <Button size="sm" onClick={() => void act('إزالة التكرارات', (p) => runJob('dedupe', { id: item.id }, p))}>إزالة التكرارات</Button>
+                  <Button size="sm" icon={Download} onClick={() => void exportOne(item)}>تصدير JSONL</Button>
+                  <Button size="sm" variant="ghost" icon={Pencil} aria-label="إعادة تسمية" title="إعادة تسمية"
+                    onClick={() => setNaming({ title: 'إعادة تسمية', value: item.name, apply: (name) => act('حفظ', () => api.datasets('rename', { id: item.id, name })) })} />
+                  <Button size="sm" variant="ghost" icon={Trash2} className="btn-danger-ghost" aria-label="حذف" title="حذف" onClick={() => remove(item)} />
+                </div>
+              </article>
+            ))}
           </div>
         </Card>
+      )}
+
+      {wizard && <DataWizard {...wizard} onClose={() => setWizard(null)} />}
+      {viewing && <DatasetViewer dataset={items.find((d) => d.id === viewing.id) || viewing} onClose={() => setViewing(null)} />}
+      {generating && <GenerateFromBank bank={generating} onClose={() => setGenerating(null)} />}
+      {naming && (
+        <Modal open width={460} title={naming.title} onClose={() => setNaming(null)} footer={
+          <Button variant="primary" onClick={() => { const current = naming; setNaming(null); void current.apply(current.value.trim()); }}>تأكيد</Button>
+        }>
+          <Field><Input autoFocus value={naming.value} onChange={(e) => setNaming({ ...naming, value: e.target.value })} /></Field>
+        </Modal>
       )}
     </div>
   );

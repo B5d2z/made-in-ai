@@ -41,6 +41,7 @@ export type NewProjectForm = {
   rag: { base: string; topk: number; size: number };
   persona: { enabled: boolean; dialect: string; traits: string[]; formality: number; humor: number };
   data: string[];
+  datasetIds: string[];
   dpoEnabled: boolean;
   dpoPairs: DpoPair[];
   ragEnabled: boolean;
@@ -60,6 +61,7 @@ export function initialNewProjectForm(): NewProjectForm {
     rag: { base: '', topk: 5, size: 512 },
     persona: { enabled: false, dialect: 'خليجي', traits: ['ودود', 'مختصر'], formality: 35, humor: 60 },
     data: [],
+    datasetIds: [],
     dpoEnabled: false,
     dpoPairs: [],
     ragEnabled: false,
@@ -119,11 +121,11 @@ export function buildProjectPayload(
     const dpoPairs = ft.type !== 'full' && form.dpoEnabled
       ? form.dpoPairs.filter((pair) => pair.prompt.trim() && pair.chosen.trim() && pair.rejected.trim())
       : [];
-    const draft = form.data.length === 0;
+    const draft = form.data.length + form.datasetIds.length === 0;
     const cfg: ProjectCfg = {
       method: ft.type, ctx: form.context, engine: form.engine,
       base,
-      data: [...form.data],
+      data: [...form.data], datasetIds: [...form.datasetIds],
       pairs: dpoPairs.map((pair) => ({ prompt: pair.prompt.trim(), chosen: pair.chosen.trim(), rejected: pair.rejected.trim() })),
       epochs: ft.epochs,
       batch: ft.batch,
@@ -138,14 +140,14 @@ export function buildProjectPayload(
 
   if (form.method === 'scratch') {
     const s = form.scratch;
-    const draft = form.data.length === 0;
+    const draft = form.data.length + form.datasetIds.length === 0;
     let heads = Math.max(1, Math.min(s.heads, s.hidden));
     while (s.hidden % heads !== 0 && heads > 1) heads -= 1;
     const cfg: ProjectCfg = {
       method: 'scratch', engine: form.engine,
       layers: s.layers, hidden: s.hidden, heads, ctx: s.ctx,
       epochs: s.epochs, lr: 3e-4, batch: s.batch,
-      data: [...form.data], pairs: [],
+      data: [...form.data], datasetIds: [...form.datasetIds], pairs: [],
       ...(system ? { system } : {}),
     };
     return { ok: true, cfg, rag, shouldRun: !draft, draft };
@@ -168,11 +170,11 @@ export function buildProjectPayload(
     if (!teacher) return { ok: false, error: 'حدّد نموذج المعلّم المحلي.' };
     if (!student) return { ok: false, error: 'حدّد نموذج الطالب المحلي.' };
     if (teacher === student) return { ok: false, error: 'يجب أن يختلف نموذج المعلّم عن نموذج الطالب.' };
-    const draft = form.data.length === 0;
+    const draft = form.data.length + form.datasetIds.length === 0;
     const cfg: ProjectCfg = {
       method: 'distill', teacher, student, engine: form.engine, ctx: form.context,
       temp: dist.temp, kl: dist.kl / 100, epochs: dist.epochs, lr: 5e-5, batch: dist.batch,
-      data: [...form.data], pairs: [],
+      data: [...form.data], datasetIds: [...form.datasetIds], pairs: [],
       ...(system ? { system } : {}),
     };
     return { ok: true, cfg, rag, shouldRun: !draft, draft };
@@ -182,14 +184,14 @@ export function buildProjectPayload(
   if (!dist.teacherProviderId) return { ok: false, error: 'اختر مزود API لنموذج المعلّم.' };
   if (!dist.teacherModel) return { ok: false, error: 'اختر نموذج المعلّم من قائمة نماذج المزود.' };
   if (!student) return { ok: false, error: 'حدّد النموذج الطالب المحلي.' };
-  if (generatedPairs.length === 0 && form.data.length === 0) {
+  if (generatedPairs.length === 0 && form.data.length + form.datasetIds.length === 0) {
     return { ok: false, error: 'اكتب موضوع التقطير لتوليد الأمثلة، أو أضف ملف بيانات.' };
   }
   const cfg: ProjectCfg = {
     method: 'lora', base: student, engine: form.engine, ctx: form.context,
     rank: 16, alpha: 32, epochs: dist.epochs, lr: 2e-4, batch: dist.batch,
     teacherApi: dist.teacherProviderId, teacherModel: dist.teacherModel,
-    data: [...form.data],
+    data: [...form.data], datasetIds: [...form.datasetIds],
     pairs: generatedPairs.map((pair) => ({ prompt: pair.prompt, response: pair.response })),
     ...(system ? { system } : {}),
   };
@@ -227,6 +229,8 @@ export function buildTeachTrainingConfig(
   cfg.epochs = teach.epochs;
   cfg.pairs = (teach.mode === 1 ? baseCfg.pairs : []).concat(pairsToUse.map((pair) => ({ prompt: pair.q, response: pair.a })));
   cfg.data = teach.mode === 1 ? baseCfg.data : [];
+  cfg.datasetIds = teach.mode === 1 ? baseCfg.datasetIds : [];
+  cfg.skipPrevious = false;
   if (cfg.method === 'none' || cfg.method === 'dpo') {
     Object.assign(cfg, { method: 'lora', rank: cfg.rank || 16, alpha: cfg.alpha || 32, lr: cfg.lr || 2e-4 });
   }

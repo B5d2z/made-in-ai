@@ -26,7 +26,7 @@ async function hardware() {
   } catch {}
   return { ram, used, gpus };
 }
-module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, app, unload, finishRun, libraryJobs, libraryTask, stage }) => {
+module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, app, unload, finishRun }) => {
   const models = new Set();
   const tasks = new Set();
   const python = args => new Promise((resolve, reject) => {
@@ -43,18 +43,7 @@ module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, 
     });
   });
   const handlers = {
-    hardware, stage,
-    library: libraryTask,
-    async exportData({bank,dest}) {
-      if(path.dirname(bank)!==path.join(workspace(),'Datasets') || !bank.endsWith('.jsonl')) throw Error('Invalid dataset');
-      await fs.promises.copyFile(bank,path.join(dest,'questions-'+Date.now()+'.jsonl'),fs.constants.COPYFILE_EXCL);
-      return true;
-    },
-    job({job,cancel}) {
-      const item=libraryJobs.get(job);
-      if(cancel && item)item.child.kill();
-      return item?.progress || '';
-    },
+    hardware,
     benchmark({dir,text}) {
       if (typeof text !== 'string' || text.length < 2 || text.length > 2000) throw Error('Invalid sample');
       return python(['benchmark',dir,text]);
@@ -66,26 +55,12 @@ module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, 
       for (const model of models) await handlers.ollama({model,unload:true});
       return true;
     },
-    cancelTraining({id}) {
-      const child=runs.get(id);
-      if(!child || !child.cancelPath) throw Error('Training is not running');
-      fs.writeFileSync(child.cancelPath,'1');
-      fs.rmSync(child.pausePath,{force:true});
-      return true;
-    },
     pause({ id, paused }) {
       const child = runs.get(id);
       if (!child) throw Error('Training is not running');
       if (paused) fs.writeFileSync(child.pausePath, '1');
       else fs.rmSync(child.pausePath, { force: true });
       return !!paused;
-    },
-    async clean({ source }) {
-      if (!/\.jsonl$/i.test(source)) throw Error('Select a JSONL dataset');
-      const dest = path.join(workspace(), 'Datasets', 'clean-' + Date.now() + '.jsonl');
-      const count = await python(['clean', source, dest]);
-      if (!count) throw Error('No usable examples');
-      return dest;
     },
     predict({ dir, input }) { return python(['classify', dir, input]); },
     async models() { return (await ollama('tags')).models.map(m => m.name); },

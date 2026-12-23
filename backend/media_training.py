@@ -33,7 +33,7 @@ def network(kind, classes):
                          nn.AdaptiveAvgPool2d((4, 4)), nn.Flatten(), nn.Linear(512, classes))
 
 
-def train(c, device, update_fn, emit, check_cancel=lambda c: None):
+def train(c, device, update_fn, emit):
     kind = c["method"]
     suffixes = (".png", ".jpeg", ".jpg", ".webp", ".bmp") if kind == "image" else (".wav", ".flac", ".ogg")
     groups = []
@@ -70,7 +70,6 @@ def train(c, device, update_fn, emit, check_cancel=lambda c: None):
             step += 1
             emit("progress", step=step, total=c["epochs"] * len(loader), loss=loss.item(), epoch=epoch+1, phase=kind)
             if flag.exists(): break
-        check_cancel(c)
         tmp = Path(c["out"]) / "classifier.tmp"
         torch.save(dict(labels=labels, kind=kind, size=size, seconds=seconds, weights=model.state_dict()), tmp)
         os.replace(tmp, Path(c["out"]) / "classifier.pt")

@@ -66,3 +66,17 @@ test('version comparison is numeric and application updates exclude user files',
     assert.equal(updates.managed(name), false);
   }
 });
+
+test('the updated app is relaunched with a visible window and a clean environment', () => {
+  let call;
+  process.env.ELECTRON_RUN_AS_NODE = '1';
+  updates.relaunch('/app', '/app/.backup/job', (exe, args, options) => {
+    call = { exe, args, options };
+    return { on() {}, unref() {} };
+  });
+  delete process.env.ELECTRON_RUN_AS_NODE;
+  assert.equal(call.options.windowsHide, false);
+  assert.equal(call.options.detached, true);
+  assert.equal(call.options.env.ELECTRON_RUN_AS_NODE, undefined);
+  assert.deepEqual(call.args, ['/app']);
+});

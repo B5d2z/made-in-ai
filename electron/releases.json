@@ -1,44 +1,88 @@
 [
-  {"version":"0.7.0","features":[{"ar":"مكتبة البيانات وبنوك الأسئلة وتحويل القوالب ومتابعة التدريب.","en":"Dataset library, question banks, template conversion and training metrics."}]},
   {
     "version": "0.6.0",
     "features": [
-  {"version":"0.7.0","features":[{"ar":"مكتبة البيانات وبنوك الأسئلة وتحويل القوالب ومتابعة التدريب.","en":"Dataset library, question banks, template conversion and training metrics."}]},
-      {"ar":"وسّع نموذجك من الصفر واحتفظ بالأصل، وقارن النتائج عبر Benchmarks.","en":"Grow a scratch model as a separate project and compare benchmarks."},
-      {"ar":"كرّر التدريب على آخر البيانات وتحكم بالنبض الصوتي وتفريغ الذاكرة.","en":"Reuse training data, control training sounds and release memory."}
+      {
+        "ar": "وسّع نموذجك من الصفر واحتفظ بالأصل، وقارن النتائج عبر Benchmarks.",
+        "en": "Grow a scratch model as a separate project and compare benchmarks."
+      },
+      {
+        "ar": "كرّر التدريب على آخر البيانات وتحكم بالنبض الصوتي وتفريغ الذاكرة.",
+        "en": "Reuse training data, control training sounds and release memory."
+      }
     ]
   },
   {
     "version": "0.5.1",
     "features": [
-  {"version":"0.7.0","features":[{"ar":"مكتبة البيانات وبنوك الأسئلة وتحويل القوالب ومتابعة التدريب.","en":"Dataset library, question banks, template conversion and training metrics."}]},
-      { "ar": "اختر مجلد التثبيت على ويندوز وافتح التطبيق من اختصار سطح المكتب.", "en": "Choose the Windows installation folder and open the app from your desktop." }
+      {
+        "ar": "اختر مجلد التثبيت على ويندوز وافتح التطبيق من اختصار سطح المكتب.",
+        "en": "Choose the Windows installation folder and open the app from your desktop."
+      }
     ]
   },
   {
     "version": "0.5.0",
     "features": [
-  {"version":"0.7.0","features":[{"ar":"مكتبة البيانات وبنوك الأسئلة وتحويل القوالب ومتابعة التدريب.","en":"Dataset library, question banks, template conversion and training metrics."}]},
-      { "ar": "اختر المعالج أو بطاقة NVIDIA وراقب استهلاك الذاكرة لحظياً.", "en": "Select your processor or NVIDIA card and monitor memory usage." },
-      { "ar": "درّب مصنّفات الصور والصوت واختبرها من صفحة المشروع.", "en": "Train image and audio classifiers and test them from the project page." },
-      { "ar": "جرّب نماذج الرؤية وملفات GGUF عبر Ollama.", "en": "Try vision models and run GGUF files through Ollama." },
-      { "ar": "ولّد أسئلة متنوعة بالسرعة والعدد اللذين تختارهما، ونظّف البيانات قبل التدريب.", "en": "Generate random examples at your own pace and clean datasets before training." }
+      {
+        "ar": "اختر المعالج أو بطاقة NVIDIA وراقب استهلاك الذاكرة لحظياً.",
+        "en": "Select your processor or NVIDIA card and monitor memory usage."
+      },
+      {
+        "ar": "درّب مصنّفات الصور والصوت واختبرها من صفحة المشروع.",
+        "en": "Train image and audio classifiers and test them from the project page."
+      },
+      {
+        "ar": "جرّب نماذج الرؤية وملفات GGUF عبر Ollama.",
+        "en": "Try vision models and run GGUF files through Ollama."
+      },
+      {
+        "ar": "ولّد أسئلة متنوعة بالسرعة والعدد اللذين تختارهما، ونظّف البيانات قبل التدريب.",
+        "en": "Generate random examples at your own pace and clean datasets before training."
+      }
     ]
   },
   {
     "version": "0.4.1",
     "features": [
-  {"version":"0.7.0","features":[{"ar":"مكتبة البيانات وبنوك الأسئلة وتحويل القوالب ومتابعة التدريب.","en":"Dataset library, question banks, template conversion and training metrics."}]},
-      { "ar": "تحقّق من تحديثات GitHub وثبّتها من القائمة الجانبية أو الإعدادات.", "en": "Check for and install GitHub updates from the sidebar or Settings." },
-      { "ar": "تعرّف على مزايا كل تحديث مرة واحدة بعد تثبيته.", "en": "See what changed once after each update." }
+      {
+        "ar": "تحقّق من تحديثات GitHub وثبّتها من القائمة الجانبية أو الإعدادات.",
+        "en": "Check for and install GitHub updates from the sidebar or Settings."
+      },
+      {
+        "ar": "تعرّف على مزايا كل تحديث مرة واحدة بعد تثبيته.",
+        "en": "See what changed once after each update."
+      }
     ]
   },
   {
     "version": "0.4.0",
     "features": [
-  {"version":"0.7.0","features":[{"ar":"مكتبة البيانات وبنوك الأسئلة وتحويل القوالب ومتابعة التدريب.","en":"Dataset library, question banks, template conversion and training metrics."}]},
-      { "ar": "نزّل نماذج Hugging Face وجرّبها في الدردشة المحلية دون تدريب.", "en": "Download Hugging Face models and try them in Local chat without training." },
-      { "ar": "اختر مكتبة التدريب وإعدادات تناسب جهازك مع سياق يصل إلى 32,768 رمزاً.", "en": "Choose a training library and device presets with up to 32,768 tokens of context." }
+      {
+        "ar": "نزّل نماذج Hugging Face وجرّبها في الدردشة المحلية دون تدريب.",
+        "en": "Download Hugging Face models and try them in Local chat without training."
+      },
+      {
+        "ar": "اختر مكتبة التدريب وإعدادات تناسب جهازك مع سياق يصل إلى 32,768 رمزاً.",
+        "en": "Choose a training library and device presets with up to 32,768 tokens of context."
+      }
+    ]
+  },
+  {
+    "version": "0.7.0",
+    "features": [
+      {
+        "ar": "مكتبة مركزية للبيانات وبنوك الأسئلة مع الاستيراد من Hugging Face ومحوّل بيانات بالقوالب.",
+        "en": "A central data and question bank library with Hugging Face import and a template converter."
+      },
+      {
+        "ar": "قراءة متدفقة للملفات الكبيرة دون تجميد الواجهة.",
+        "en": "Large files are streamed without freezing the interface."
+      },
+      {
+        "ar": "زر «تدريب النموذج» ومراقبة مباشرة للتدريب.",
+        "en": "A Train model button and live training monitoring."
+      }
     ]
   }
 ]

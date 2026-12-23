@@ -21,9 +21,10 @@ contextBridge.exposeInMainWorld('madeinai', {
   loadConfig: () => invoke('config:load'),
   saveConfig: (config) => invoke('config:save', config),
 
-  pickDatasets: () => invoke('dataset:pick'),
+  datasets: (action, payload) => invoke('datasets', action, payload),
+  onDatasets: (callback) => subscribe('datasets:event', callback),
+  onUpdateProgress: (callback) => subscribe('updates:progress', callback),
   pickFiles: (extensions) => invoke('file:pick', extensions),
-  analyze: (filePath) => invoke('dataset:analyze', filePath),
   pathFor: (file) => webUtils.getPathForFile(file),
 
   startTrain: (payload) => invoke('train:start', payload),

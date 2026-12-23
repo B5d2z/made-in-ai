@@ -1,0 +1,704 @@
+import csv, hashlib, json, os, random, re, shutil, sqlite3, struct, sys, time, uuid
+import urllib.error, urllib.parse, urllib.request
+
+HUB = os.environ.get("MIA_HF_ENDPOINT", "https://huggingface.co").rstrip("/")
+VIEWER = os.environ.get("MIA_HF_VIEWER", "https://datasets-server.huggingface.co").rstrip("/")
+FORMATS = (".jsonl", ".json", ".csv", ".txt", ".parquet")
+MAX_ERRORS = 50
+MAX_RECORD = 16 * 1024 * 1024
+
+def emit(kind, **data):
+    print(json.dumps({"type": kind, **data}, ensure_ascii=False, default=str), flush=True)
+
+class Throttle:
+    def __init__(self):
+        self.last = 0
+
+    def __call__(self, **data):
+        now = time.time()
+        if now - self.last >= 0.3:
+            self.last = now
+            emit("progress", **data)
+
+
+def read_jsonl(path):
+    done = number = 0
+    with open(path, "rb") as f:
+        while True:
+            raw = f.readline(MAX_RECORD + 1)
+            if not raw:
+                return
+            number += 1
+            done += len(raw)
+            if len(raw) > MAX_RECORD:
+                while raw and not raw.endswith(b"\n"):
+                    raw = f.readline(MAX_RECORD)
+                    done += len(raw)
+                yield number, None, "السطر أكبر من الحد المسموح", done
+                continue
+            try:
+                text = raw.decode("utf-8-sig").strip()
+                if not text:
+                    continue
+                yield number, json.loads(text), None, done
+            except UnicodeDecodeError:
+                yield number, None, "ترميز غير صالح (المطلوب UTF-8)", done
+            except ValueError as e:
+                yield number, None, "JSON غير صالح: " + str(e), done
+
+def read_json(path):
+    decoder = json.JSONDecoder()
+    with open(path, "r", encoding="utf-8-sig") as f:
+        buf, pos, consumed, line, eof = f.read(1 << 20), 0, 0, 1, False
+        start = buf.find("[")
+        head = buf.lstrip()[:1]
+        if head == "{" and not re.match(r'\s*\{\s*"(data|rows|examples|items)"\s*:\s*\[', buf):
+            yield from read_jsonl(path)
+            return
+        if start < 0:
+            yield 1, None, "الملف ليس مصفوفة JSON", 0
+            return
+        pos = start + 1
+        while True:
+            while True:
+                while pos < len(buf) and buf[pos] in " \t\r\n,":
+                    line += buf[pos] == "\n"
+                    pos += 1
+                if pos < len(buf) or eof:
+                    break
+                more = f.read(1 << 20)
+                eof = not more
+                consumed += pos
+                buf, pos = buf[pos:] + more, 0
+            if pos >= len(buf):
+                yield line, None, "نهاية غير متوقعة: القوس ] مفقود", consumed
+                return
+            if buf[pos] == "]":
+                return
+            try:
+                value, end = decoder.raw_decode(buf, pos)
+                if end == len(buf) and not eof:
+                    raise ValueError("partial")
+            except ValueError as e:
+                if not eof and len(buf) - pos < MAX_RECORD:
+                    more = f.read(1 << 20)
+                    eof = not more
+                    consumed += pos
+                    buf, pos = buf[pos:] + more, 0
+                    continue
+                yield line, None, "JSON غير صالح: " + str(e), consumed + pos
+                return
+            yield line, value, None, consumed + end
+            line += buf.count("\n", pos, end)
+            pos = end
+
+def read_csv(path):
+    csv.field_size_limit(MAX_RECORD)
+    done = [0]
+
+    def lines(f):
+        for raw in f:
+            done[0] += len(raw)
+            yield raw.decode("utf-8-sig", "replace")
+
+    with open(path, "rb") as f:
+        reader = csv.DictReader(lines(f))
+        try:
+            for row in reader:
+                extra = row.pop(None, None)
+                error = "عدد الأعمدة أكبر من رأس الملف" if extra else None
+                yield reader.line_num, row, error, done[0]
+        except csv.Error as e:
+            yield reader.line_num, None, "CSV غير صالح: " + str(e), done[0]
+
+def read_parquet(path):
+    import pyarrow.parquet as pq
+    size = os.path.getsize(path)
+    pf = pq.ParquetFile(path)
+    total = max(1, pf.metadata.num_rows)
+    number = 0
+    for batch in pf.iter_batches(batch_size=512):
+        for row in batch.to_pylist():
+            number += 1
+            yield number, row, None, size * number // total
+
+def read_txt(path, kind):
+    done = number = first = 0
+    block, question = [], None
+    with open(path, "rb") as f:
+        for raw in f:
+            number += 1
+            done += len(raw)
+            text = raw.decode("utf-8-sig", "replace").strip()
+            if kind == "train":
+                if text:
+                    first = first or number
+                    block.append(text)
+                if block and (not text or sum(map(len, block)) > 200_000):
+                    yield first, {"text": "\n".join(block)}, None, done
+                    block, first = [], 0
+                continue
+            if not text or text.startswith("#"):
+                continue
+            answer = re.match(r"^(?:ج|A)\s*[:：]\s*(.*)$", text)
+            if answer and question:
+                question[1]["answer"] = answer.group(1)
+                continue
+            if question:
+                yield question[0], question[1], None, done
+            question = (number, {"question": re.sub(r"^(?:س|Q)\s*[:：]\s*", "", text)})
+    if block:
+        yield first, {"text": "\n".join(block)}, None, done
+    if question:
+        yield question[0], question[1], None, done
+
+def records(path, kind="train"):
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".jsonl":
+        return read_jsonl(path)
+    if ext == ".json":
+        return read_json(path)
+    if ext == ".csv":
+        return read_csv(path)
+    if ext == ".parquet":
+        return read_parquet(path)
+    if ext == ".txt":
+        return read_txt(path, kind)
+    raise ValueError("صيغة غير مدعومة: " + ext)
+
+
+def text_of(value):
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, default=str) if value else ""
+    return str(value).strip()
+
+def pick(o, *keys):
+    for key in keys:
+        value = text_of(o.get(key))
+        if value:
+            return value
+    return ""
+
+def normalize(o, kind):
+    if isinstance(o, str) and kind != "train":
+        o = {"question": o}
+    if not isinstance(o, dict):
+        return None, "السجل ليس كائناً"
+    if isinstance(o.get("messages"), list):
+        turns = [m for m in o["messages"] if isinstance(m, dict)]
+        o = {"prompt": next((m.get("content") for m in reversed(turns) if m.get("role") == "user"), ""),
+             "response": next((m.get("content") for m in reversed(turns) if m.get("role") == "assistant"), "")}
+    if kind != "train":
+        q = pick(o, "question", "prompt", "instruction", "input", "text")
+        if not q:
+            return None, "لا يوجد سؤال (question)"
+        out = {"question": q}
+        answer = pick(o, "answer", "response", "output", "completion")
+        category = pick(o, "category", "topic")
+        if answer:
+            out["answer"] = answer
+        if category:
+            out["category"] = category
+        return out, None
+    p = pick(o, "prompt", "instruction", "question", "input")
+    r = pick(o, "response", "output", "answer", "completion")
+    chosen, rejected = pick(o, "chosen"), pick(o, "rejected")
+    if p and chosen and rejected:
+        out = {"prompt": p, "chosen": chosen, "rejected": rejected}
+        if r:
+            out["response"] = r
+        return out, None
+    if p and r:
+        return {"prompt": p, "response": r}, None
+    if pick(o, "text"):
+        return {"text": pick(o, "text")}, None
+    return None, "الحقول المطلوبة مفقودة (prompt/response أو text)"
+
+FIELD = re.compile(r"\{([^{}\n]+)\}")
+
+def render(template, row, defaults):
+    found = []
+
+    def fill(match):
+        name = match.group(1).strip()
+        value = text_of(row.get(name))
+        if value:
+            found.append(name)
+        return value or text_of(defaults.get(name))
+
+    result = FIELD.sub(fill, template).strip()
+    return result, bool(found) or not FIELD.search(template)
+
+def apply_template(row, template, kind):
+    if not isinstance(row, dict):
+        return None, "السجل ليس كائناً"
+    defaults = template.get("defaults") or {}
+    prompt, has_p = render(template.get("prompt", ""), row, defaults)
+    response, has_r = render(template.get("response", ""), row, defaults)
+    needs_response = kind == "train"
+    if not has_p or not prompt or (needs_response and (not has_r or not response)):
+        return None, "سجل فارغ بعد تطبيق القالب"
+    if kind == "train":
+        return {"prompt": prompt, "response": response}, None
+    return {"question": prompt, **({"answer": response} if has_r and response else {})}, None
+
+def key_of(record):
+    joined = "\x1f".join(" ".join(str(record.get(k, "")).split()).casefold()
+                         for k in ("prompt", "question", "response", "answer", "text", "chosen", "rejected"))
+    return hashlib.blake2b(joined.encode("utf-8"), digest_size=16).digest()
+
+
+def folder(root, dataset_id):
+    if not re.fullmatch(r"ds-[a-f0-9]{12}", dataset_id or ""):
+        raise ValueError("معرّف مجموعة البيانات غير صالح")
+    return os.path.join(root, dataset_id)
+
+def load_meta(root, dataset_id):
+    with open(os.path.join(folder(root, dataset_id), "meta.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+def save_json(path, value):
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(value, f, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+
+class Writer:
+
+    def __init__(self, root, job, dedupe=False):
+        os.makedirs(root, exist_ok=True)
+        self.root, self.tmp = root, os.path.join(root, ".tmp-" + job)
+        os.makedirs(self.tmp)
+        self.data = open(os.path.join(self.tmp, "data.jsonl"), "wb")
+        self.index = open(os.path.join(self.tmp, "index.bin"), "wb")
+        self.rows = self.size = self.duplicates = 0
+        self.db = None
+        if dedupe:
+            self.db = sqlite3.connect(os.path.join(self.tmp, "seen.db"))
+            self.db.execute("PRAGMA journal_mode=OFF")
+            self.db.execute("PRAGMA synchronous=OFF")
+            self.db.execute("CREATE TABLE seen(k BLOB PRIMARY KEY) WITHOUT ROWID")
+
+    def add(self, record):
+        if self.db and not self.db.execute("INSERT OR IGNORE INTO seen VALUES(?)", (key_of(record),)).rowcount:
+            self.duplicates += 1
+            return
+        line = (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8", "replace")
+        self.index.write(struct.pack("<q", self.size))
+        self.data.write(line)
+        self.size += len(line)
+        self.rows += 1
+
+    def close(self):
+        self.data.close()
+        self.index.close()
+        if self.db:
+            self.db.close()
+            os.remove(os.path.join(self.tmp, "seen.db"))
+
+    def publish(self, meta, dataset_id=None):
+        self.close()
+        dataset_id = dataset_id or "ds-" + uuid.uuid4().hex[:12]
+        meta = {**meta, "id": dataset_id, "rows": self.rows, "size": self.size, "updated": int(time.time() * 1000)}
+        save_json(os.path.join(self.tmp, "meta.json"), meta)
+        target = folder(self.root, dataset_id)
+        if os.path.exists(target):
+            old = target + ".old"
+            os.replace(target, old)
+            os.replace(self.tmp, target)
+            shutil.rmtree(old, ignore_errors=True)
+        else:
+            os.replace(self.tmp, target)
+        return meta
+
+    def discard(self):
+        self.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+def process(paths, kind, template, drop_empty, sink, keep_going=True):
+    total = sum(os.path.getsize(p) for p in paths) or 1
+    before = valid = invalid = empty = 0
+    errors, progress = [], Throttle()
+    for path in paths:
+        for line, value, error, consumed in records(path, kind):
+            record = None
+            if not error:
+                if template:
+                    record, error = apply_template(value, template, kind)
+                    if error and drop_empty:
+                        empty += 1
+                        continue
+                else:
+                    record, error = normalize(value, kind)
+            if error:
+                invalid += 1
+                if len(errors) < MAX_ERRORS:
+                    errors.append({"file": os.path.basename(path), "line": line, "message": error})
+            else:
+                valid += 1
+                sink(record)
+            progress(percent=round(min(99.0, 100 * (before + consumed) / total), 1), rows=valid, invalid=invalid)
+            if not keep_going and len(errors) >= MAX_ERRORS:
+                return {"valid": valid, "invalid": invalid, "empty": empty, "errors": errors, "truncated": True}
+        before += os.path.getsize(path)
+    return {"valid": valid, "invalid": invalid, "empty": empty, "errors": errors, "truncated": False}
+
+def cmd_inspect(a):
+    columns, sample = [], []
+    for path in a["paths"][:1]:
+        for _, value, error, _ in records(path, a.get("kind", "train")):
+            if error:
+                continue
+            row = value if isinstance(value, dict) else {"question": value}
+            columns += [k for k in row if k not in columns]
+            sample.append({k: text_of(v)[:600] for k, v in row.items()})
+            if len(sample) >= 100:
+                break
+    return {"columns": columns, "sample": sample[:8]}
+
+def cmd_preview(a):
+    out = []
+    for path in a["paths"][:1]:
+        for _, value, error, _ in records(path, a.get("kind", "train")):
+            if error:
+                continue
+            record, _ = apply_template(value, a["template"], a.get("kind", "train"))
+            if record:
+                out.append({k: v[:600] for k, v in record.items()})
+            if len(out) >= 8:
+                break
+    return {"sample": out}
+
+def cmd_import(a):
+    if "text" in a:
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "input." + (a.get("format") if a.get("format") in ("jsonl", "json", "csv", "txt") else "txt"))
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(a.pop("text"))
+            return cmd_import({**a, "paths": [path], "source": a.get("source", "text")})
+    kind = a.get("kind", "train")
+    skip = bool(a.get("skipInvalid"))
+    writer = Writer(a["root"], a["job"], a.get("dedupe", False))
+    try:
+        report = process(a["paths"], kind, a.get("template"), a.get("dropEmpty", False), writer.add)
+        if report["invalid"] and not skip:
+            writer.discard()
+            return {"ok": False, **report}
+        if not writer.rows:
+            writer.discard()
+            return {"ok": False, **report}
+        meta = writer.publish({
+            "name": a["name"], "kind": kind, "source": a.get("source", "file"), "origin": a.get("origin", ""),
+            "created": int(time.time() * 1000), "invalid": report["invalid"], "duplicates": writer.duplicates,
+            "status": "warnings" if report["invalid"] else "verified",
+        })
+        return {"ok": True, "dataset": meta, **report}
+    except BaseException:
+        writer.discard()
+        raise
+
+def offsets(root, dataset_id, start, count):
+    with open(os.path.join(folder(root, dataset_id), "index.bin"), "rb") as f:
+        f.seek(start * 8)
+        raw = f.read(count * 8)
+    return [v[0] for v in struct.iter_unpack("<q", raw)]
+
+def data_path(root, dataset_id):
+    return os.path.join(folder(root, dataset_id), "data.jsonl")
+
+def cmd_page(a):
+    meta = load_meta(a["root"], a["id"])
+    start, limit = max(0, int(a.get("cursor", 0))), min(100, int(a.get("limit", 25)))
+    query = (a.get("query") or "").casefold()
+    out, row, began = [], start, time.time()
+    if start < meta["rows"]:
+        with open(data_path(a["root"], a["id"]), "rb") as f:
+            f.seek(offsets(a["root"], a["id"], start, 1)[0])
+            while len(out) < limit and row < meta["rows"] and time.time() - began < 4:
+                record = json.loads(f.readline())
+                if not query or any(query in str(v).casefold() for v in record.values()):
+                    out.append({"row": row, "record": {k: (v[:2000] if isinstance(v, str) else v) for k, v in record.items()},
+                                "truncated": any(isinstance(v, str) and len(v) > 2000 for v in record.values())})
+                row += 1
+    return {"items": out, "next": row if row < meta["rows"] else None, "total": meta["rows"]}
+
+def cmd_sample(a):
+    meta = load_meta(a["root"], a["id"])
+    picks = random.sample(range(meta["rows"]), min(int(a.get("count", 1)), meta["rows"], 5000))
+    out = []
+    with open(data_path(a["root"], a["id"]), "rb") as f:
+        for row in picks:
+            f.seek(offsets(a["root"], a["id"], row, 1)[0])
+            out.append({"row": row, "record": json.loads(f.readline())})
+    if a.get("name"):
+        writer = Writer(a["root"], a["job"])
+        for item in out:
+            writer.add(item["record"])
+        return {"dataset": writer.publish({**meta, "name": a["name"], "source": "sample", "created": int(time.time() * 1000)})}
+    return {"items": out}
+
+def rewrite(a, sources, meta, dataset_id=None, dedupe=False, change=None, extra=()):
+    writer = Writer(a["root"], a["job"], dedupe)
+    try:
+        total = sum(load_meta(a["root"], s)["rows"] for s in sources) or 1
+        progress, seen = Throttle(), 0
+        for source in sources:
+            with open(data_path(a["root"], source), "rb") as f:
+                for row, line in enumerate(f):
+                    record = json.loads(line)
+                    if change and row in change:
+                        record = change[row]
+                    if record is not None:
+                        writer.add(record)
+                    seen += 1
+                    progress(percent=round(100 * seen / total, 1), rows=writer.rows)
+        for record in extra:
+            writer.add(record)
+        return writer.publish({**meta, "duplicates": writer.duplicates}, dataset_id)
+    except BaseException:
+        writer.discard()
+        raise
+
+def cmd_edit(a):
+    meta = load_meta(a["root"], a["id"])
+    def checked(record):
+        value, error = normalize(record, meta["kind"])
+        if error:
+            raise ValueError(error)
+        return value
+    change = {int(k): (None if v is None else checked(v)) for k, v in (a.get("set") or {}).items()}
+    added = [checked(r) for r in a.get("add") or []]
+    return {"dataset": rewrite(a, [a["id"]], meta, a["id"], change=change, extra=added)}
+
+def cmd_dedupe(a):
+    return {"dataset": rewrite(a, [a["id"]], load_meta(a["root"], a["id"]), a["id"], dedupe=True)}
+
+def cmd_merge(a):
+    metas = [load_meta(a["root"], i) for i in a["ids"]]
+    kinds = {m["kind"] for m in metas}
+    if len(kinds) != 1:
+        raise ValueError("لا يمكن دمج أنواع مختلفة (تدريب / أسئلة / اختبار)")
+    meta = {"name": a["name"], "kind": kinds.pop(), "source": "merge", "origin": "", "invalid": 0,
+            "status": "verified", "created": int(time.time() * 1000)}
+    return {"dataset": rewrite(a, a["ids"], meta, dedupe=a.get("dedupe", True))}
+
+def cmd_create(a):
+    writer = Writer(a["root"], a["job"])
+    try:
+        for item in a.get("records") or []:
+            record, error = normalize(item, a.get("kind", "train"))
+            if error:
+                raise ValueError(error)
+            writer.add(record)
+        return {"dataset": writer.publish({
+            "name": a["name"], "kind": a.get("kind", "train"), "source": a.get("source", "manual"), "origin": a.get("origin", ""),
+            "created": int(time.time() * 1000), "invalid": 0, "duplicates": 0, "status": "verified"})}
+    except BaseException:
+        writer.discard()
+        raise
+
+def cmd_export(a):
+    source, target = data_path(a["root"], a["id"]), a["dest"]
+    total, done, progress = os.path.getsize(source) or 1, 0, Throttle()
+    with open(source, "rb") as src, open(target + ".part", "wb") as dst:
+        while chunk := src.read(4 << 20):
+            dst.write(chunk)
+            done += len(chunk)
+            progress(percent=round(100 * done / total, 1))
+    os.replace(target + ".part", target)
+    return {"path": target}
+
+
+class SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new and urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+            new.remove_header("Authorization")
+        return new
+
+def open_url(url, headers=None):
+    headers = {"User-Agent": "Made-In-AI", **(headers or {})}
+    token = os.environ.get("HF_TOKEN")
+    if token and urllib.parse.urlsplit(url).netloc in {urllib.parse.urlsplit(x).netloc for x in (HUB, VIEWER)}:
+        headers["Authorization"] = "Bearer " + token
+    try:
+        return urllib.request.build_opener(SafeRedirect).open(urllib.request.Request(url, headers=headers), timeout=60)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise ValueError("تتطلب هذه البيانات صلاحية وصول: وافق على شروطها في صفحتها وأضف HF Token صالحاً")
+        if e.code == 404:
+            raise ValueError("لم يتم العثور على مجموعة البيانات أو الملف")
+        raise
+
+def get_json(url, optional=False):
+    try:
+        with open_url(url) as r:
+            return json.load(r)
+    except (urllib.error.URLError, ValueError, OSError):
+        if optional:
+            return None
+        raise
+
+def repo_id(value):
+    value = value.strip().split("?")[0].rstrip("/")
+    match = re.search(r"/datasets/([\w.-]+(?:/[\w.-]+)?)", value)
+    value = match.group(1) if match else value
+    if not re.fullmatch(r"[\w-][\w.-]*(/[\w-][\w.-]*)?", value):
+        raise ValueError("رابط أو معرّف مجموعة البيانات غير صالح")
+    return value
+
+def tree(repo):
+    url = f"{HUB}/api/datasets/{repo}/tree/main?recursive=true"
+    out = []
+    while url and len(out) < 20000:
+        with open_url(url) as r:
+            out += json.load(r)
+            link = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link") or "")
+            url = link.group(1) if link else None
+    return out
+
+def hf_files(repo):
+    groups = {}
+    converted = get_json(f"{VIEWER}/parquet?dataset={urllib.parse.quote(repo)}", True)
+    for item in (converted or {}).get("parquet_files") or []:
+        groups.setdefault(item["config"], {}).setdefault(item["split"], []).append(
+            {"name": f"{item['config']}/{item['split']}/{item['filename']}", "url": item["url"], "size": item.get("size") or 0})
+    if groups and not (converted or {}).get("partial"):
+        return groups
+    groups = {}
+    for item in tree(repo):
+        path = item.get("path", "")
+        if item.get("type") != "file" or not path.lower().endswith(FORMATS):
+            continue
+        base = path.rsplit("/", 1)[-1].lower()
+        if base in ("readme.txt", "dataset_info.json", "dataset_infos.json", "requirements.txt"):
+            continue
+        split = next((s for s in ("train", "validation", "test") if re.search(rf"(^|[/_.-]){s}([/_.-]|$)", path.lower())),
+                     "validation" if re.search(r"(^|[/_.-])(dev|valid)([/_.-]|$)", path.lower()) else "train")
+        groups.setdefault("default", {}).setdefault(split, []).append({
+            "name": path, "size": (item.get("lfs") or item).get("size") or 0,
+            "url": f"{HUB}/datasets/{repo}/resolve/main/{urllib.parse.quote(path)}"})
+    return groups
+
+def cmd_hf_info(a):
+    repo = repo_id(a["repo"])
+    info = get_json(f"{HUB}/api/datasets/{repo}")
+    card = info.get("cardData") or {}
+    size = get_json(f"{VIEWER}/size?dataset={urllib.parse.quote(repo)}", True)
+    rows = {}
+    for split in ((size or {}).get("size") or {}).get("splits") or []:
+        rows[f"{split['config']}/{split['split']}"] = split.get("num_rows")
+    groups = hf_files(repo)
+    license_name = card.get("license") or next((t[8:] for t in info.get("tags", []) if t.startswith("license:")), "")
+    return {
+        "repo": repo, "license": ", ".join(license_name) if isinstance(license_name, list) else license_name,
+        "description": re.sub(r"\s+", " ", info.get("description") or card.get("pretty_name") or "").strip()[:700],
+        "gated": bool(info.get("gated")),
+        "configs": [{"name": c, "splits": [{"name": s, "rows": rows.get(f"{c}/{s}"), "files": len(f),
+                                            "size": sum(x["size"] for x in f)} for s, f in splits.items()]}
+                    for c, splits in groups.items()],
+    }
+
+def download_file(item, target, progress):
+    if os.path.isfile(target) and (not item["size"] or os.path.getsize(target) == item["size"]):
+        progress(os.path.getsize(target), cached=True)
+        return
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    part = target + ".part"
+    have = os.path.getsize(part) if os.path.exists(part) else 0
+    if item["size"] and have >= item["size"]:
+        if have == item["size"]:
+            os.replace(part, target)
+            progress(have, cached=True)
+            return
+        have = 0
+    with open_url(item["url"], {"Range": f"bytes={have}-"} if have else None) as response:
+        if have and response.status != 206:
+            have = 0
+        progress(have, cached=True)
+        expected = response.headers.get("Content-Length")
+        received = 0
+        with open(part, "ab" if have else "wb") as f:
+            while chunk := response.read(1 << 18):
+                f.write(chunk)
+                received += len(chunk)
+                progress(len(chunk))
+    if (expected and received != int(expected)) or (item["size"] and have + received != item["size"]):
+        raise ValueError("انقطع التنزيل قبل اكتماله. أعد المحاولة للاستئناف.")
+    os.replace(part, target)
+
+def hf_download(a):
+    repo = repo_id(a["repo"])
+    files = hf_files(repo).get(a["config"], {}).get(a["split"])
+    if not files:
+        raise ValueError("لا توجد ملفات مدعومة لهذا Config / Split")
+    cache = os.path.join(a["cache"], repo.replace("/", "--"))
+    total = sum(f["size"] for f in files)
+    if total and shutil.disk_usage(os.path.dirname(a["cache"])).free < total * 2:
+        raise ValueError("لا توجد مساحة كافية على القرص")
+    state = {"done": 0, "fresh": 0, "start": time.time()}
+    throttle = Throttle()
+
+    def progress(count, cached=False):
+        state["done"] += count
+        if not cached:
+            state["fresh"] += count
+        speed = state["fresh"] / max(0.001, time.time() - state["start"])
+        throttle(phase="download", bytes=state["done"], total=total, speed=round(speed),
+                 percent=round(min(99.0, 100 * state["done"] / total), 1) if total else None,
+                 eta=round((total - state["done"]) / speed) if total and speed else None)
+
+    paths = []
+    for item in files:
+        parts = [p for p in item["name"].split("/") if p not in ("", ".", "..")]
+        target = os.path.join(cache, *[re.sub(r'[<>:"\\|?*]', "_", p) for p in parts])
+        download_file(item, target, progress)
+        paths.append(target)
+    return paths
+
+def cmd_hf_preview(a):
+    repo = repo_id(a["repo"])
+    q = urllib.parse.urlencode({"dataset": repo, "config": a["config"], "split": a["split"]})
+    data = get_json(f"{VIEWER}/first-rows?{q}", True)
+    if data and data.get("rows"):
+        rows = [r["row"] for r in data["rows"][:8]]
+    else:
+        files = hf_files(repo).get(a["config"], {}).get(a["split"]) or []
+        small = next((f for f in files if f["name"].lower().endswith((".jsonl", ".csv"))), None)
+        if not small:
+            raise ValueError("المعاينة غير متوفرة قبل التنزيل لهذه الصيغة")
+        with open_url(small["url"]) as r:
+            lines = r.read(1 << 18).decode("utf-8", "ignore").splitlines()[:-1]
+        rows = ([json.loads(x) for x in lines[:8] if x.strip()] if small["name"].lower().endswith(".jsonl")
+                else list(csv.DictReader(lines))[:8])
+    columns = []
+    for row in rows:
+        columns += [k for k in row if k not in columns]
+    return {"columns": columns, "sample": [{k: text_of(v)[:600] for k, v in row.items()} for row in rows]}
+
+def cmd_hf_import(a):
+    paths = hf_download(a)
+    emit("progress", phase="import", percent=0)
+    return cmd_import({**a, "paths": paths, "source": "huggingface",
+                       "origin": f"{repo_id(a['repo'])} · {a['config']} · {a['split']}"})
+
+COMMANDS = {name[4:].replace("_", "-"): fn for name, fn in list(globals().items()) if name.startswith("cmd_")}
+
+def main():
+    try:
+        with open(sys.argv[2], encoding="utf-8") as f:
+            args = json.load(f)
+        emit("result", result=COMMANDS[sys.argv[1]](args))
+    except Exception as e:
+        message = str(e) or e.__class__.__name__
+        if isinstance(e, ImportError):
+            message = "مكتبة pyarrow غير مثبتة. ثبّت المتطلبات من الإعدادات > التدريب"
+        elif isinstance(e, urllib.error.URLError):
+            message = "تعذّر الاتصال بـ Hugging Face. تحقق من الإنترنت ثم استأنف."
+        emit("error", msg=message)
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()

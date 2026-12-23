@@ -1,4 +1,3 @@
-import { CancelTraining } from '../components/ProjectTools';
 import { Select } from '../components/Controls';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -457,6 +456,10 @@ export function ChatTraining() {
     const allowed = fileList.filter((file) => /\.(jsonl|ndjson|json|csv|tsv|txt)$/i.test(file.name));
     const rejected = fileList.length - allowed.length;
     if (!allowed.length) { toast('الصيغ المدعومة: JSONL أو JSON أو CSV أو TXT.', 'error'); return; }
+    if (allowed.reduce((sum, file) => sum + file.size, 0) > 20 * 1024 * 1024) {
+      toast('الملف كبير على التدريب بالمحادثة. أضفه من صفحة مجموعات البيانات ثم اختره في المشروع.', 'error');
+      return;
+    }
     setImporting(true);
     try {
       const loaded = await Promise.all(allowed.map(async (file) => ({ name: file.name, text: await file.text() })));
@@ -653,7 +656,7 @@ export function ChatTraining() {
               <div className="train-bar-progress">
                 <Progress value={pct} />
                 <span dir="ltr">{pct}%</span>
-                <Button size="sm" variant="ghost" icon={Square} disabled={!!project.stop} onClick={() => void stopProject(project.id)}>إيقاف وحفظ</Button><CancelTraining project={project}/>
+                <Button size="sm" variant="danger" icon={Square} onClick={() => void stopProject(project.id)}>إيقاف</Button>
               </div>
             ) : (
               <div className="train-bar-actions">

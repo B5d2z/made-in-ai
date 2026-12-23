@@ -202,7 +202,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const project = get().projects.find((item) => item.id === id);
     if (!project) return;
     const reset = {
-      status: 'training' as const, started:Date.now(),epoch:1,tokens:0,elapsed:0,rate:0,paused: false, step: 0, total: 0, phase: '', loss: [], log: [], ev: null, stop: false, updated: Date.now(),
+      status: 'training' as const, paused: false, step: 0, total: 0, phase: '', loss: [], log: [], ev: null, metrics: undefined, stop: false, updated: Date.now(),
     };
     set((state) => ({ projects: state.projects.map((item) => item.id === id ? { ...item, ...reset } : item) }));
     try {
@@ -535,14 +535,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const loss = [...project.loss, Number(event.loss) || 0];
       next = {
         ...project,
-        epoch:event.epoch||1,tokens:(project.tokens||0)+(event.tokens||0),
-        elapsed:Math.floor((Date.now()-(project.started||Date.now()))/1000),
-        rate:Number(((event.step||1)*1000/Math.max(1,Date.now()-(project.started||Date.now()))).toFixed(2)),
         step: Number(event.step) || project.step,
         total: Number(event.total) || project.total,
         phase: event.phase || project.phase,
         loss: loss.length > 400 ? loss.filter((_, index) => index % 2 === 0) : loss,
         updated: Date.now(),
+      };
+      const { id: _id, type: _type, step: _step, total: _total, loss: _loss, phase: _phase, msg: _msg, code: _code, ...live } = event;
+      const history = project.metrics?.history || [];
+      next.metrics = {
+        ...project.metrics, ...live,
+        history: live.val_loss == null ? history : [...history, live.val_loss].slice(-200),
       };
     } else if (event.type === 'log') {
       next = { ...project, log: [...project.log, String(event.msg || '')].slice(-200), updated: Date.now() };
@@ -550,21 +553,22 @@ export const useAppStore = create<AppState>()((set, get) => ({
       next = { ...project, ev: { loss: Number(event.loss) || 0, ppl: Number(event.ppl) || 0 }, updated: Date.now() };
     } else if (event.type === 'done') {
       const teach = project.teach ? { ...project.teach } : undefined;
-      if (teach) {
+      const halted = !!project.stop && !project.cfg.continuous;
+      if (teach && !halted) {
         const ids = new Set(teach.runIds || []);
         teach.pairs = teach.pairs.map((pair) => ids.has(pair.id) ? { ...pair, trained: true } : pair);
         teach.runIds = [];
       }
       next = {
         ...project,
-        status: 'ready', paused:false, cfg:{...project.cfg,continuous:false},
+        status: halted ? 'stopped' : 'ready', paused:false, cfg:{...project.cfg,continuous:false},
         hasModel: project.method !== 'none',
         ev: project.ev || (project.loss.length ? { loss: project.loss[project.loss.length - 1], ppl: Math.exp(Math.min(project.loss[project.loss.length - 1], 20)) } : null),
         teach,
         stop: false,
         updated: Date.now(),
       };
-      notifyDone = project.name;
+      if (!halted) notifyDone = project.name;
     } else if (event.type === 'error') {
       const teach = project.teach ? { ...project.teach, runIds: [] } : undefined;
       next = {
@@ -572,10 +576,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
         log: [...project.log, 'خطأ: ' + String(event.msg || 'فشل التدريب')].slice(-200), updated: Date.now(),
       };
       notifyError = String(event.msg || 'فشل التدريب');
-    } else if (event.type === 'cancelled') {
-      next = {...project, status:'stopped', paused:false, stop:false, cfg:{...project.cfg,continuous:false},
-        hasModel:event.msg==='saved', log:[...project.log,'تم إلغاء التدريب'].slice(-200)};
-      toast('تم إلغاء التدريب','info');
     } else if (event.type === 'exit') {
       if (project.status === 'training') {
         next = { ...project, status: project.stop ? 'stopped' : 'failed', stop: false, updated: Date.now() };

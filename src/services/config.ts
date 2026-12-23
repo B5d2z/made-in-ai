@@ -206,6 +206,7 @@ function fixProject(raw: any, index: number, providers: Record<string, ProviderS
     log: Array.isArray(raw.log) ? raw.log.map(String) : [],
     ev: raw.ev && Number.isFinite(Number(raw.ev.loss)) ? { loss: Number(raw.ev.loss), ppl: Number(raw.ev.ppl) || 0 } : null,
     out: typeof raw.out === 'string' ? raw.out : null,
+    ...(raw.metrics && typeof raw.metrics === 'object' ? { metrics: raw.metrics } : {}),
     ...(typeof raw.dir === 'string' ? { dir: raw.dir } : {}),
     rag: fixRag(raw.rag),
     teach: fixTeach(raw.teach, legacyPv, providers),
@@ -220,7 +221,6 @@ function fixDataset(raw: any): DatasetReport | null {
   if (!raw || typeof raw !== 'object' || !raw.path) return null;
   return {
     name: String(raw.name || String(raw.path).split(/[\\/]/).pop() || 'ملف'),
-    id:raw.id,kind:raw.kind,source:raw.source,added:raw.added,size:raw.size,
     path: String(raw.path),
     engine: raw.engine ? String(raw.engine) : undefined,
     rows: Number(raw.rows) || 0,

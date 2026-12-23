@@ -6,11 +6,7 @@ const { spawn } = require('child_process');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
-const analyzeJs = require('./analyze');
 const { CATALOG: PROVIDER_CATALOG, listModels: providerListModels, chat: providerChat } = require('./electron/providers');
-
-let native = null;
-try { native = require('./native'); } catch { console.warn('Rust module not built, using JS fallback'); }
 
 const BK = path.join(__dirname, 'backend').replace('app.asar', 'app.asar.unpacked');
 const TRAINER = path.join(BK, 'trainer.py');
@@ -174,41 +170,20 @@ const pickFiles = async (event, extensions) => {
   });
   return result.canceled ? [] : result.filePaths;
 };
-ipcMain.handle('dataset:pick', (event) => pickFiles(event, ['jsonl', 'json']));
 ipcMain.handle('file:pick', (event, extensions) => pickFiles(event, extensions));
-const libraryJobs = new Map();
-function libraryTask(a) {
-  const id = a.job || String(Date.now()+Math.random());
-  return new Promise((resolve,reject)=>{
-    const child=spawnPython([path.join(BK,'library.py'),path.join(workspace(),'Datasets')],hfToken()?{HF_TOKEN:hfToken()}:{});
-    const job={child,progress:'…'};
-    libraryJobs.set(id,job);
-    readLines(child.stdout,line=>{
-      try {
-        const msg=JSON.parse(line);
-        if(msg.progress)job.progress=msg.progress;
-        else if(msg.error)reject(Error(msg.error));
-        else resolve(msg.result);
-      } catch {}
-    });
-    let error='';
-    child.stderr.on('data',b=>{error=(error+b).slice(-300)});
-    child.on('error',reject);
-    child.once('close',()=>{libraryJobs.delete(id);reject(Error(error||'Cancelled'))});
-    child.stdin.on('error',reject);
-    child.stdin.end(JSON.stringify(a));
-  });
-}
-ipcMain.handle('dataset:analyze',(_,file)=>libraryTask({op:'analyze',paths:[file],dedup:false}));
-let updateStage=0;
+
 const runs = new Map();
-ipcMain.handle('train:start', (event, { id, modelId, name, cfg }) => {
+ipcMain.handle('train:start', async (event, { id, modelId, name, cfg }) => {
   if (installing) throw Error('Update in progress');
   const slug = String(name || 'project').replace(/[^\w\u0600-\u06FF-]+/g, '_').slice(0, 40) || 'project';
   const dir = path.join(workspace(), 'Projects', `${slug}-${id}`);
   const out = path.join(dir, 'model');
   if (runs.has(id)) throw Error('التدريب يعمل بالفعل');
-  for (const file of cfg.data || []) {
+  const linked = await library.resolveTraining(cfg.datasetIds || []);
+  if (runs.has(id)) throw Error('التدريب يعمل بالفعل');
+  const data = [...(cfg.skipPrevious ? [] : cfg.data || []), ...linked.paths];
+  const pairs = cfg.skipPrevious ? [] : cfg.pairs || [];
+  for (const file of data) {
     if (!fs.existsSync(file)) throw Error('ملف التدريب محذوف أو تغيّر مساره: ' + file);
   }
   if (cfg.resume && !fs.existsSync(path.join(out, 'meta.json'))) throw Error('آخر نموذج محفوظ غير موجود: ' + out);
@@ -216,15 +191,13 @@ ipcMain.handle('train:start', (event, { id, modelId, name, cfg }) => {
   if (!cfg.resume) fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'data', `pairs-${Date.now()}.jsonl`), (cfg.pairs || []).map((item) => JSON.stringify(item)).join('\n'));
+  fs.writeFileSync(path.join(dir, 'data', `pairs-${Date.now()}.jsonl`), pairs.map((item) => JSON.stringify(item)).join('\n'));
   fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({ name, id, modelId, created: Date.now(), cfg }, null, 2));
   const configFile = path.join(dir, 'train.json');
-  fs.writeFileSync(configFile, JSON.stringify({ ...cfg, out }));
+  fs.writeFileSync(configFile, JSON.stringify({ ...cfg, data, pairs, exclude: linked.exclude, out }));
   const stopPath = path.join(out,'.stop');
   fs.rmSync(stopPath,{force:true});
-  fs.rmSync(path.join(out,'.cancel'),{force:true});
   const child = spawnPython([TRAINER, 'train', configFile], hfToken() ? { HF_TOKEN: hfToken() } : {});
-  child.cancelPath = path.join(out,'.cancel');
   child.stopPath = stopPath;
   child.pausePath = path.join(out, '.paused');
   fs.rmSync(child.pausePath, { force: true });
@@ -462,14 +435,14 @@ ipcMain.handle('llm:chat', async (_event, payload) => {
 });
 
 const insideWorkspace = (candidate) => candidate && path.resolve(candidate).startsWith(workspace() + path.sep);
-ipcMain.handle('file:import', (_event, paths) => paths.map((source) => {
+ipcMain.handle('file:import', (_event, paths) => Promise.all(paths.map(async (source) => {
   const directory = path.join(workspace(), 'Datasets');
   let target = path.join(directory, path.basename(source));
   if (path.resolve(source) === path.resolve(target)) return target;
   if (fs.existsSync(target)) target = path.join(directory, `${Date.now()}-${path.basename(source)}`);
-  fs.copyFileSync(source, target);
+  await fs.promises.copyFile(source, target);
   return target;
-}));
+})));
 ipcMain.handle('lib:list', () => {
   const root = workspace();
   const section = (name) => {
@@ -481,7 +454,11 @@ ipcMain.handle('lib:list', () => {
         const target = path.join(dir, entry.name);
         try {
           const stat = fs.statSync(target);
-          return { name: entry.name, path: target, size: entry.isDirectory() ? dirSize(target) : stat.size, mtime: stat.mtimeMs };
+          let label = entry.name;
+          if (name === 'Datasets' && /^ds-[a-f0-9]{12}$/.test(entry.name)) {
+            try { label = JSON.parse(fs.readFileSync(path.join(target, 'meta.json'), 'utf8')).name; } catch {}
+          }
+          return { name: label, path: target, size: entry.isDirectory() ? dirSize(target) : stat.size, mtime: stat.mtimeMs };
         } catch { return null; }
       }).filter(Boolean).sort((a, b) => b.mtime - a.mtime),
     };
@@ -527,12 +504,15 @@ ipcMain.handle('hw:info', () => new Promise((resolve) => {
   });
 }));
 
-require('./electron/studio')({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun, libraryJobs, libraryTask, stage:()=>updateStage });
+const library = require('./electron/datasets')({
+  ipcMain, dialog, BrowserWindow, spawnPython, script: path.join(BK, 'datalib.py'), workspace, hfToken,
+});
+require('./electron/studio')({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun });
 const updates = require('./electron/updates');
 const canUpdate = !app.isPackaged && process.platform === 'win32';
 let offer = null;
 let installing = false;
-const busy = () => libraryJobs.size || runs.size > 0 || !!downloadProcess || pending.size > 0 || envBusy;
+const busy = () => runs.size > 0 || library.busy() || !!downloadProcess || pending.size > 0 || envBusy;
 ipcMain.handle('updates:startup', () => canUpdate ? updates.startup(__dirname) : null);
 ipcMain.handle('updates:check', async () => {
   if (!canUpdate) return { status: 'unsupported' };
@@ -545,14 +525,16 @@ ipcMain.handle('updates:check', async () => {
     return { status: 'offline' };
   }
 });
-ipcMain.handle('updates:install', async (_event, sha) => {
+ipcMain.handle('updates:install', async (event, sha) => {
   if (!canUpdate || !offer?.available || sha !== offer.sha) return { status: 'changed' };
   if (installing || busy()) return { status: 'busy' };
   installing = true;
+  const progress = (stage, percent) => { if (!event.sender.isDestroyed()) event.sender.send('updates:progress', { stage, percent }); };
   try {
-    updateStage=1;
-    const job = await updates.prepare(__dirname, offer, n=>{updateStage=n});
+    const job = await updates.prepare(__dirname, offer, progress);
     if (busy()) throw Error('busy');
+    progress('restart', 95);
+    await unload();
     const worker = spawn('node.exe', [path.join(job, 'apply.cjs'), String(process.pid)], {
       cwd: job, detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true,
     });
@@ -564,13 +546,17 @@ ipcMain.handle('updates:install', async (_event, sha) => {
         else reject(Error('worker'));
       });
     });
-    updateStage=98;
     worker.unref();
-    setTimeout(() => { app.releaseSingleInstanceLock(); app.quit(); setTimeout(()=>app.exit(0),2500).unref(); },350);
+    progress('restart', 100);
+    setTimeout(() => {
+      app.quit();
+      setTimeout(() => app.exit(0), 5000).unref();
+    }, 600);
     return { status: 'installing' };
   } catch (error) {
     installing = false;
-    return { status: ['modified', 'changed', 'busy'].includes(error.message) ? error.message : 'failed', detail: String(error.message).split('\n')[0].slice(0,180) };
+    const known = ['modified', 'changed', 'busy'].includes(error.message);
+    return { status: known ? error.message : 'failed', error: known ? undefined : String(error.stderr || error.message).slice(-600) };
   }
 });
 
@@ -638,9 +624,9 @@ if (!hasLock) {
 }
 
 app.on('window-all-closed', () => {
-  libraryJobs.forEach(({child})=>child.kill());
   runs.forEach((child) => child.kill());
   if (downloadProcess) downloadProcess.kill();
   if (inferenceServer) inferenceServer.kill();
+  library.killAll();
   if (process.platform !== 'darwin') app.quit();
 });

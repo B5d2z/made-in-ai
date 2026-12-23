@@ -1,7 +1,8 @@
-import { TrainingPanel } from '../components/DataHub';
 import { Hardware } from '../components/Hardware';
 import { Grow } from '../components/Grow';
-import { CancelTraining, ModelDate, PauseTraining, ProjectTools } from '../components/ProjectTools';
+import { BankTest } from '../components/BankTest';
+import { TrainModal, TrainMonitor } from '../components/TrainPanel';
+import { ModelDate, PauseTraining, ProjectTools } from '../components/ProjectTools';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -40,7 +41,7 @@ async function copyText(text: string): Promise<boolean> {
 
 function hasTrainingSource(project: Project, freshPairs: number): boolean {
   if (project.method === 'none') return true;
-  if ((project.cfg.data || []).length > 0) return true;
+  if ((project.cfg.data || []).length > 0 || (project.cfg.datasetIds || []).length > 0) return true;
   if ((project.cfg.pairs || []).length > 0) return true;
   return freshPairs > 0 && isLearnable(project.method);
 }
@@ -116,6 +117,7 @@ export function ProjectDetail() {
   const exportProject = useAppStore((state) => state.exportProject);
   const setChatTrainingProject = useAppStore((state) => state.setChatTrainingProject);
   const logRef = useRef<HTMLPreElement>(null);
+  const [trainOpen, setTrainOpen] = useState(false);
 
   useEffect(() => {
     const element = logRef.current;
@@ -203,17 +205,9 @@ export function ProjectDetail() {
 
   let primaryAction: { label: string; icon: LucideIcon; onClick: () => void; disabled?: boolean; title?: string; variant?: 'primary' | 'danger' } | null = null;
   if (training) {
-    primaryAction = { label: 'إيقاف وحفظ', icon: Square, variant: 'ghost', onClick: () => void stopProject(project.id) };
+    primaryAction = { label: 'إيقاف التدريب', icon: Square, variant: 'danger', onClick: () => void stopProject(project.id) };
   } else if (ready && learnable && freshPairs.length > 0) {
     primaryAction = { label: `درّب على ${freshPairs.length} مثالاً جديداً`, icon: GraduationCap, onClick: () => void handleTeachTrain() };
-  } else if (!ready) {
-    primaryAction = {
-      label: project.status === 'failed' || project.status === 'stopped' ? 'إعادة تشغيل التدريب' : 'ابدأ التدريب',
-      icon: CirclePlay,
-      onClick: () => void handleStart(),
-      disabled: !canStart,
-      title: canStart ? undefined : 'أضف بيانات تدريب أو أمثلة محادثة أولاً',
-    };
   }
 
   return (
@@ -232,14 +226,19 @@ export function ProjectDetail() {
             <ModelIdentity key={project.id} project={project} />
           </div>
           <div className="head-actions">
-            {!training && <TrainingPanel key={project.id} project={project}/>}
-            {training && <><PauseTraining project={project} /><CancelTraining project={project} /></>}
+            {training && <PauseTraining project={project} />}
             {primaryAction && (
               <Button variant={primaryAction.variant || 'primary'} icon={primaryAction.icon} onClick={primaryAction.onClick} disabled={primaryAction.disabled} title={primaryAction.title}>
                 {primaryAction.label}
               </Button>
             )}
-            {ready && project.hasModel && (
+            {!training && !['image','audio','none'].includes(project.method) && (
+              <Button variant="primary" icon={GraduationCap} onClick={() => setTrainOpen(true)}>تدريب النموذج</Button>
+            )}
+            {!training && !ready && ['image','audio','none'].includes(project.method) && (
+              <Button variant="primary" icon={CirclePlay} disabled={!canStart} onClick={() => void handleStart()}>ابدأ التدريب</Button>
+            )}
+            {project.hasModel && !training && (
               <>
                 {!['image','audio'].includes(project.method) && <Button icon={FlaskConical} onClick={() => navigate(`/test?model=${project.id}`)}>اختبار النموذج</Button>}
                 <Button icon={Rocket} onClick={() => void exportProject(project.id)}>تصدير</Button>
@@ -253,10 +252,10 @@ export function ProjectDetail() {
       <div className="detail-layout">
         <div className="detail-main">
           {training && <Hardware />}
-          {training && <p className="hint" dir="ltr">Epoch {project.epoch||1} · {project.tokens||0} tokens · {project.rate||0} steps/s · {project.elapsed||0}s · ETA {cfg.continuous || !project.rate ? '∞' : Math.ceil(Math.max(0,project.total-project.step)/project.rate)+'s'} · Training Loss {lastLoss??'—'} · Validation Loss {project.ev?.loss??'—'} · PPL {project.ev?.ppl??'—'}</p>}
           {training && !!cfg.continuous && <p className="hint">تدريب مستمر · اضغط إيقاف لحفظ النموذج</p>}
           {!training && project.hasModel && project.out && project.method!=='none' && <Grow project={project} key={project.id}/>}
           {ready && project.out && <ProjectTools key={project.id} project={project} />}
+          {project.hasModel && !training && project.out && !['image','audio'].includes(project.method) && <BankTest key={`test-${project.id}`} project={project} />}
           <Card className={cx('train-card', training && 'is-training')}>
             <CardHead
               title={training && project.paused ? 'متوقف مؤقتاً' : training ? 'التدريب قيد التنفيذ' : ready ? (project.hasModel ? 'نتيجة التدريب' : 'حالة المشروع') : 'لوحة التدريب'}
@@ -265,18 +264,14 @@ export function ProjectDetail() {
               actions={training ? <Tag tone="info" className="pulse-tag">{project.phase || 'training'}</Tag> : ready ? <Tag tone="success"><CircleCheck size={12} /> جاهز</Tag> : undefined}
             />
 
+            {!training && project.metrics && <TrainMonitor project={project} />}
             {training && (
               <>
                 <div className="train-progress-row">
                   <Progress value={pct} />
                   <b dir="ltr">{pct}%</b>
                 </div>
-                <div className="metric-strip">
-                  <div><small>الخطوة</small><b dir="ltr">{project.step} / {project.total || '؟'}</b></div>
-                  <div><small>الخسارة الحالية (Loss)</small><b dir="ltr">{lastLoss != null ? lastLoss.toFixed(4) : '—'}</b></div>
-                  <div><small>المرحلة</small><b>{project.phase || '—'}</b></div>
-                  <div><small>أفضل خسارة</small><b dir="ltr">{project.loss.length ? Math.min(...project.loss).toFixed(4) : '—'}</b></div>
-                </div>
+                <TrainMonitor project={project} />
               </>
             )}
 
@@ -305,7 +300,7 @@ export function ProjectDetail() {
               </div>
             )}
 
-            {project.loss.length > 1 && <LossChart values={project.loss.slice(-240)} height={training ? 120 : 132} />}
+            {!training && !project.metrics && project.loss.length > 1 && <LossChart values={project.loss.slice(-240)} height={132} />}
 
             {(training || !ready) && project.log.length > 0 && (
               <>
@@ -384,6 +379,7 @@ export function ProjectDetail() {
                 <KeyValue label="المعمارية" mono>{`${cfg.layers ?? '—'} طبقات · ${cfg.hidden ?? '—'} · ${cfg.heads ?? '—'} رؤوس`}</KeyValue>
               )}
               {(cfg.data || []).length > 0 && <KeyValue label="ملفات البيانات">{`${(cfg.data || []).length} ملف`}</KeyValue>}
+              {(cfg.datasetIds || []).length > 0 && <KeyValue label="مجموعات من المكتبة">{(cfg.datasetIds || []).length}</KeyValue>}
               {(cfg.pairs || []).length > 0 && <KeyValue label="أزواج (DPO/مولّدة)">{(cfg.pairs || []).length}</KeyValue>}
               {project.method === 'none' && !project.hasModel && <KeyValue label="النموذج">غير مطلوب — RAG فقط</KeyValue>}
             </div>
@@ -434,7 +430,7 @@ export function ProjectDetail() {
               <KeyValue label="أُنشئ">{formatDate(project.created, true)}</KeyValue>
               <KeyValue label="آخر تحديث">{relativeTime(project.updated)}</KeyValue>
             </div>
-            {project.status === 'failed' && project.out && (
+            {(project.status === 'failed' || project.status === 'stopped') && project.out && (
               <Button size="sm" icon={CirclePlay} onClick={handleResume} className="resume-btn">متابعة من آخر نقطة (Resume)</Button>
             )}
           </Card>
@@ -444,6 +440,7 @@ export function ProjectDetail() {
           </div>
         </aside>
       </div>
+      {trainOpen && <TrainModal project={project} onClose={() => setTrainOpen(false)} />}
     </div>
   );
 }

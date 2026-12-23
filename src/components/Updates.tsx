@@ -1,4 +1,3 @@
-import { useState as usePercent, useEffect as useStage } from 'react';
 import { useEffect } from 'react';
 import { ArrowUpCircle, CheckCircle2, Download, RefreshCw, Sparkles } from 'lucide-react';
 import { create } from 'zustand';
@@ -8,7 +7,7 @@ import { BRAND } from '../shared/catalog';
 import type { UpdateNews, UpdateResult } from '../shared/types';
 import { flushConfig, useAppStore } from '../store/useAppStore';
 import { toast, useUiStore } from '../store/useUiStore';
-import { Button, Card, Modal, Spinner } from './ui';
+import { Button, Card, Modal, Progress, Spinner } from './ui';
 
 type UpdateState = {
   status: UpdateResult['status'] | 'checking' | 'idle';
@@ -16,6 +15,13 @@ type UpdateState = {
   sha?: string;
   dialog: boolean;
   news: UpdateNews | null;
+  error?: string;
+  progress?: { stage: string; percent: number };
+};
+
+const stages: Record<string, string> = {
+  download: 'تنزيل التحديث', verify: 'التحقق من الملفات', packages: 'تثبيت الحزم', build: 'بناء الواجهة',
+  python: 'تحديث مكتبات Python', restart: 'إعادة تشغيل البرنامج',
 };
 
 const useUpdate = create<UpdateState>(() => ({ status: 'idle', dialog: false, news: null }));
@@ -46,11 +52,13 @@ async function check() {
 async function install() {
   const { status, sha } = useUpdate.getState();
   if (status !== 'available' || !sha) return;
-  set({ status: 'installing' });
+  set({ status: 'installing', error: undefined, progress: undefined });
+  const off = api.onUpdateProgress?.((progress) => set({ progress }));
   try {
     if (!await flushConfig()) { set({ status: 'available' }); return; }
     set(await api.installUpdate(sha));
-  } catch { set({ status: 'failed' }); }
+  } catch (error) { set({ status: 'failed', error: String(error) }); }
+  finally { off?.(); }
 }
 
 function open() {
@@ -60,17 +68,12 @@ function open() {
 }
 
 function Status() {
-  const { status, version, sha } = useUpdate();
-  const detail = useUpdate(s=>(s as {detail?:string}).detail);
-  const [pct,setPct]=usePercent(0);
-  useStage(()=>{
-    if(status!=='installing')return;
-    const timer=setInterval(()=>void api.studio<number>('stage',{}).then(setPct).catch(()=>{}),500);
-    return ()=>clearInterval(timer);
-  },[status]);
+  const { status, version, sha, progress, error } = useUpdate();
   return (
     <div className="update-status" role="status">
-      <span>{labels[status]} {status==="failed" && detail} {status==="installing" && pct+"%"}</span>
+      <span>{labels[status]}</span>
+      {status === 'installing' && progress && <><Progress value={progress.percent} /><span className="hint">{`${stages[progress.stage] || progress.stage} · ${progress.percent}%`}</span></>}
+      {status === 'failed' && error && <pre className="train-log ltr">{error}</pre>}
       {status === 'available' && <b dir="ltr">v{version} · {sha?.slice(0, 7)}</b>}
     </div>
   );

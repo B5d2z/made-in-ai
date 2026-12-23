@@ -39,6 +39,12 @@ export function createMockBridge(): MadeInAiApi {
 
   return {
     async studio() { throw Error('Open the desktop app'); },
+    async datasets<T>(action: string): Promise<T> {
+      if (action === 'list' || action === 'templates') return [] as T;
+      throw Error('Open the desktop app');
+    },
+    onDatasets() { return () => {}; },
+    onUpdateProgress() { return () => {}; },
     async updateStartup() { return null; },
     async checkUpdate() { return { status: 'unsupported' }; },
     async installUpdate() { return { status: 'unsupported' }; },
@@ -73,13 +79,7 @@ export function createMockBridge(): MadeInAiApi {
       return true;
     },
 
-    async pickDatasets() { return []; },
     async pickFiles() { return []; },
-    async analyze(path) {
-      const name = path.split(/[\\/]/).pop() || path;
-      const rows = 120 + (name.length * 17) % 380;
-      return { name, path, engine: 'mock', rows, invalid: 1, empty: 0, duplicates: 3, quality: 96, firstError: null };
-    },
     pathFor(file) { return `preview://${file.name}`; },
 
     async startTrain({ id, name, cfg }) {
