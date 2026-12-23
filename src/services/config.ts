@@ -120,6 +120,7 @@ function fixCfg(raw: any): ProjectCfg {
   cfg.method = String(cfg.method || 'lora');
   cfg.data = Array.isArray(cfg.data) ? cfg.data.map(String) : [];
   cfg.pairs = Array.isArray(cfg.pairs) ? cfg.pairs.filter((item: unknown) => item && typeof item === 'object') as Array<Record<string, unknown>> : [];
+  if (cfg.datasetIds !== undefined) cfg.datasetIds = Array.isArray(cfg.datasetIds) ? cfg.datasetIds.filter((id) => /^ds-[a-f0-9]{12}$/.test(String(id))) : [];
   return cfg;
 }
 

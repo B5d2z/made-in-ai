@@ -5,6 +5,8 @@ import type { DatasetMeta, DatasetRow } from '../shared/types';
 import { toast } from '../store/useUiStore';
 import { Button, Field, Modal, Spinner, Textarea } from './ui';
 
+const FIELD_LABEL: Record<string, string> = { prompt: 'السؤال', response: 'الإجابة', question: 'السؤال', answer: 'الإجابة', category: 'التصنيف', text: 'النص', chosen: 'الإجابة المفضلة', rejected: 'الإجابة المرفوضة' };
+
 type Page = { items: DatasetRow[]; next: number | null; total: number };
 
 export function DatasetViewer({ dataset, onClose }: { dataset: DatasetMeta; onClose: () => void }) {
@@ -52,7 +54,7 @@ export function DatasetViewer({ dataset, onClose }: { dataset: DatasetMeta; onCl
         <Button variant="primary" loading={busy} onClick={() => void change(edit.row === null ? { add: [edit.record] } : { set: { [edit.row]: edit.record } })}>حفظ</Button>
       </>}>
         {Object.keys(edit.record).map((key) => (
-          <Field key={key} label={key}>
+          <Field key={key} label={FIELD_LABEL[key] || key}>
             <Textarea rows={3} dir="auto" value={String(edit.record[key])} onChange={(e) => setEdit({ ...edit, record: { ...edit.record, [key]: e.target.value } })} />
           </Field>
         ))}

@@ -36,13 +36,13 @@ export function TrainModal({ project, onClose }: { project: Project; onClose: ()
       <Button variant="ghost" onClick={onClose}>إلغاء</Button>
       <Button variant="primary" icon={GraduationCap} onClick={() => void start()}>بدء التدريب</Button>
     </>}>
-      <DatasetPicker value={ids} onChange={setIds} previous={cfg.datasetIds} />
+      <DatasetPicker value={ids} onChange={setIds} />
       {old > 0 && <div className="wz-toggle"><Switch checked={previous} onChange={setPrevious} label="بيانات المشروع السابقة" /><span>{`استخدام بيانات المشروع السابقة (${cfg.data?.length || 0} ملف · ${cfg.pairs?.length || 0} زوج)`}</span></div>}
       <div className="two-col">
-        <Field label="Epochs"><Input type="number" min={1} value={epochs} onChange={(e) => setEpochs(Number(e.target.value))} /></Field>
-        <Field label="Batch"><Input type="number" min={1} value={batch} onChange={(e) => setBatch(Number(e.target.value))} /></Field>
+        <Field label="عدد الدورات" hint="كم مرة يمر النموذج على البيانات كاملة."><Input type="number" min={1} value={epochs} onChange={(e) => setEpochs(Number(e.target.value))} /></Field>
+        <Field label="حجم الدفعة" hint="عدد الأمثلة في كل خطوة. قلّله إذا امتلأت الذاكرة."><Input type="number" min={1} value={batch} onChange={(e) => setBatch(Number(e.target.value))} /></Field>
       </div>
-      {canResume && <div className="wz-toggle"><Switch checked={resume} onChange={setResume} label="الاستئناف من آخر Checkpoint" /><span>الاستئناف من آخر Checkpoint (إيقافه يبدأ من جديد ويستبدل النموذج الحالي)</span></div>}
+      {canResume && <div className="wz-toggle"><Switch checked={resume} onChange={setResume} label="الاستئناف من آخر نقطة حفظ" /><span>الاستئناف من آخر نقطة حفظ (إيقافه يبدأ من جديد ويستبدل النموذج الحالي)</span></div>}
     </Modal>
   );
 }
@@ -52,10 +52,10 @@ export function TrainMonitor({ project }: { project: Project }) {
   const memory = (used?: number, total?: number) => used ? `${formatBytes(used)}${total ? ` / ${formatBytes(total)}` : ''}` : '—';
   const last = project.loss[project.loss.length - 1];
   const cells: Array<[string, string]> = [
-    ['Training Loss', last != null ? last.toFixed(4) : '—'],
-    ['Validation Loss', m?.val_loss != null ? m.val_loss.toFixed(4) : '—'],
-    ['Perplexity', m?.ppl != null ? m.ppl.toFixed(2) : '—'],
-    ['Epoch', m?.epoch ? `${m.epoch} / ${m.epochs}` : '—'],
+    ['خسارة التدريب', last != null ? last.toFixed(4) : '—'],
+    ['خسارة التحقق', m?.val_loss != null ? m.val_loss.toFixed(4) : '—'],
+    ['الحيرة (Perplexity)', m?.ppl != null ? m.ppl.toFixed(2) : '—'],
+    ['الدورة', m?.epoch ? `${m.epoch} / ${m.epochs}` : '—'],
     ['الخطوة', `${project.step} / ${project.total || '—'}`],
     ['التوكنات المعالجة', m?.tokens ? formatNumber(m.tokens) : '—'],
     ['السرعة (توكن/ث)', m?.tps ? formatNumber(Math.round(m.tps)) : '—'],
@@ -69,8 +69,8 @@ export function TrainMonitor({ project }: { project: Project }) {
       <div className="metric-strip wz-metrics">
         {cells.map(([label, value]) => <div key={label}><small>{label}</small><b dir="ltr">{value}</b></div>)}
       </div>
-      {project.loss.length > 1 && <><span className="hint">Training Loss</span><LossChart values={project.loss.slice(-240)} height={120} /></>}
-      {(m?.history?.length || 0) > 1 && <><span className="hint">Validation Loss</span><LossChart values={m!.history!} height={100} /></>}
+      {project.loss.length > 1 && <><span className="hint">خسارة التدريب</span><LossChart values={project.loss.slice(-240)} height={120} /></>}
+      {(m?.history?.length || 0) > 1 && <><span className="hint">خسارة التحقق</span><LossChart values={m!.history!} height={100} /></>}
     </>
   );
 }

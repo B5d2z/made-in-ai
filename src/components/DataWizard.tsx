@@ -36,7 +36,7 @@ function SampleTable({ data }: { data: Sample }) {
     <div className="wz-table">
       <table>
         <thead><tr>{columns.map((c) => <th key={c} dir="auto">{c}</th>)}</tr></thead>
-        <tbody>{data.sample.map((row, i) => <tr key={i}>{columns.map((c) => <td key={c} dir="auto">{row[c]}</td>)}</tr>)}</tbody>
+        <tbody>{data.sample.map((row, i) => <tr key={i}>{columns.map((c) => <td key={c}><div dir="auto">{row[c]}</div></td>)}</tr>)}</tbody>
       </table>
     </div>
   );
@@ -96,8 +96,8 @@ function TemplateEditor({ kind, columns, value, onChange, paths }: { kind: Kind;
           </div>
         </Field>
       )}
-      <Field label="قالب السؤال (prompt)"><Textarea rows={2} dir="auto" value={value.prompt} onChange={(e) => onChange({ ...value, prompt: e.target.value })} placeholder="ما معنى كلمة {word}؟" /></Field>
-      <Field label="قالب الإجابة (response)"><Textarea rows={2} dir="auto" value={value.response} onChange={(e) => onChange({ ...value, response: e.target.value })} placeholder="{definition}" /></Field>
+      <Field label="قالب السؤال"><Textarea rows={2} dir="auto" value={value.prompt} onChange={(e) => onChange({ ...value, prompt: e.target.value })} placeholder="ما معنى كلمة {word}؟" /></Field>
+      <Field label="قالب الإجابة"><Textarea rows={2} dir="auto" value={value.response} onChange={(e) => onChange({ ...value, response: e.target.value })} placeholder="{definition}" /></Field>
       <Field label="قيم بديلة عند غياب عمود" hint="سطر لكل عمود بالشكل: column=value">
         <Textarea rows={2} dir="auto" value={Object.entries(value.defaults || {}).map(([k, v]) => `${k}=${v}`).join('\n')}
           onChange={(e) => onChange({ ...value, defaults: Object.fromEntries(e.target.value.split('\n').map((line) => { const at = line.indexOf('='); return at < 0 ? [line, ''] : [line.slice(0, at), line.slice(at + 1)]; })) })} />
@@ -150,7 +150,7 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
     onClose();
   };
   const work = async (task: () => Promise<void>) => {
-    setBusy(true); setReport(null); setPaused(false);
+    setBusy(true); setReport(null); setPaused(false); setProgress(null);
     try { await task(); }
     catch (error) { toast(problem(error), 'error'); }
     finally { setBusy(false); }
@@ -239,6 +239,7 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
     setReport(null); setProgress(null); setPaused(false); setSample(null);
     if (source) setSource(null); else setKind(null);
   };
+  const running = paused || (busy && !!progress);
   const ready = source === 'file' ? paths.length > 0 : source === 'text' ? !!text.trim() : source === 'hf' ? !!(info && config && split) : false;
   const splitInfo = info?.configs.find((c) => c.name === config)?.splits.find((s) => s.name === split);
 
@@ -272,6 +273,7 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
       )}
       {step === 2 && (
         <div className="wz-body">
+          <div className="wz-body" hidden={running}>
           {source === 'manual' && <Segmented value={kind!} onChange={(v) => { setKind(v); setManual([]); }} options={[{ value: 'train', label: 'تدريب' }, { value: 'bank', label: 'بنك أسئلة' }, { value: 'test', label: 'بنك اختبار' }]} />}
           <Field label="الاسم"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="بنك أسئلة النحو والصرف" /></Field>
           {source === 'file' && <>
@@ -302,18 +304,20 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
               </div>
               {info.description && <p className="hint" dir="auto">{info.description}</p>}
               <div className="two-col">
-                <Field label="Config"><Select value={config} onChange={(e) => { setConfig(e.target.value); setSplit(info.configs.find((c) => c.name === e.target.value)?.splits[0]?.name || ''); setSample(null); }}>{info.configs.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}</Select></Field>
-                <Field label="Split"><Select value={split} onChange={(e) => { setSplit(e.target.value); setSample(null); }}>{(info.configs.find((c) => c.name === config)?.splits || []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}</Select></Field>
+                <Field label="الإعداد (Config)"><Select value={config} onChange={(e) => { setConfig(e.target.value); setSplit(info.configs.find((c) => c.name === e.target.value)?.splits[0]?.name || ''); setSample(null); }}>{info.configs.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}</Select></Field>
+                <Field label="القسم (Split)"><Select value={split} onChange={(e) => { setSplit(e.target.value); setSample(null); }}>{(info.configs.find((c) => c.name === config)?.splits || []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}</Select></Field>
               </div>
               <Button size="sm" disabled={busy || !split} onClick={() => void preview()}>معاينة البيانات والأعمدة</Button>
             </>}
           </>}
           {(source === 'file' || source === 'hf') && sample && <SampleTable data={sample} />}
           {(source === 'file' || source === 'hf' || source === 'text') && <>
+            <div className="wz-options">
             <div className="wz-toggle"><Switch checked={useTemplate} onChange={setUseTemplate} label="تحويل بالقوالب" /><span>تحويل الأعمدة بقالب (Dataset Converter)</span></div>
-            {useTemplate && <TemplateEditor kind={kind!} columns={columns} value={template} onChange={setTemplate} paths={source === 'file' ? paths : []} />}
             <div className="wz-toggle"><Switch checked={dedupe} onChange={setDedupe} label="إزالة التكرارات" /><span>إزالة التكرارات</span></div>
             {useTemplate && <div className="wz-toggle"><Switch checked={dropEmpty} onChange={setDropEmpty} label="إزالة السجلات الفارغة" /><span>إزالة السجلات الفارغة</span></div>}
+            </div>
+            {useTemplate && <TemplateEditor kind={kind!} columns={columns} value={template} onChange={setTemplate} paths={source === 'file' ? paths : []} />}
           </>}
           {source === 'ai' && <>
             <ProviderModelFields providers={providers} providerId={ai.providerId} model={ai.model} onChange={(providerId, model) => setAi({ ...ai, providerId, model })} />
@@ -321,17 +325,19 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
             <Field label="عدد السجلات"><Input type="number" min={1} max={2000} value={ai.count} onChange={(e) => setAi({ ...ai, count: Number(e.target.value) })} /></Field>
           </>}
           {source === 'manual' && <>
-            <Field label={kind === 'train' ? 'prompt' : 'السؤال'}><Textarea rows={2} dir="auto" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} /></Field>
-            <Field label={kind === 'train' ? 'response' : 'الإجابة (اختيارية)'}><Textarea rows={2} dir="auto" value={draft.a} onChange={(e) => setDraft({ ...draft, a: e.target.value })} /></Field>
+            <Field label="السؤال"><Textarea rows={2} dir="auto" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} /></Field>
+            <Field label={kind === 'train' ? 'الإجابة' : 'الإجابة (اختيارية)'}><Textarea rows={2} dir="auto" value={draft.a} onChange={(e) => setDraft({ ...draft, a: e.target.value })} /></Field>
             {kind !== 'train' && <Field label="التصنيف"><Input value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} /></Field>}
             <div className="row-actions"><Button size="sm" onClick={addManual}>إضافة السجل</Button><span className="hint">{`${manual.length} سجل`}</span></div>
           </>}
-          {progress && (busy || paused) && (
+          </div>
+          {running && (
             <div className="wz-progress">
-              <Progress value={progress.percent || 0} />
+              <b dir="auto">{name || info?.repo || ai.topic}</b>
+              <Progress value={progress?.percent || 0} />
               <span className="hint">
-                {progress.phase === 'download'
-                  ? `${formatBytes(progress.bytes || 0)} / ${formatBytes(progress.total || 0)} · ${formatBytes(progress.speed || 0)}/s · المتبقي ${formatDuration(progress.eta)}`
+                {!progress ? 'جارٍ التجهيز…' : progress.phase === 'download'
+                  ? <bdi>{`${formatBytes(progress.bytes || 0)} / ${formatBytes(progress.total || 0)} · ${formatBytes(progress.speed || 0)}/s · المتبقي ${formatDuration(progress.eta)}`}</bdi>
                   : `${Math.round(progress.percent || 0)}% · ${formatNumber(progress.rows || 0)} سجل`}
               </span>
             </div>

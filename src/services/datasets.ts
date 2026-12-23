@@ -5,18 +5,19 @@ import { errorMessage } from '../shared/utils';
 import { toast } from '../store/useUiStore';
 import { api } from './bridge';
 
-type Library = { items: DatasetMeta[]; loaded: boolean; refresh: () => Promise<DatasetMeta[]> };
+type Library = { items: DatasetMeta[]; loaded: boolean; ok: boolean; refresh: () => Promise<DatasetMeta[]> };
 
 export const useLibrary = create<Library>((set, get) => ({
   items: [],
   loaded: false,
+  ok: false,
   refresh: async () => {
     try {
       const items = await api.datasets<DatasetMeta[]>('list');
-      set({ items, loaded: true });
+      set({ items, loaded: true, ok: true });
       return items;
     } catch (error) {
-      set({ loaded: true });
+      set({ loaded: true, ok: false });
       toast(problem(error), 'error');
       return get().items;
     }

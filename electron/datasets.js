@@ -12,7 +12,7 @@ module.exports = ({ ipcMain, dialog, BrowserWindow, spawnPython, script, workspa
   const dataPath = id => path.join(root(), checkId(id), 'data.jsonl');
   const readMeta = async id => {
     const meta = JSON.parse(await fs.promises.readFile(path.join(root(), id, 'meta.json'), 'utf8'));
-    return { ...meta, path: dataPath(id) };
+    return { ...meta, id, path: dataPath(id) };
   };
   async function list() {
     const names = await fs.promises.readdir(root()).catch(() => []);
@@ -119,8 +119,8 @@ module.exports = ({ ipcMain, dialog, BrowserWindow, spawnPython, script, workspa
     newJob: () => crypto.randomUUID(),
     async resolveTraining(ids) {
       const chosen = [];
-      for (const id of ids) {
-        const meta = await readMeta(checkId(id)).catch(() => { throw Error('مجموعة بيانات مرتبطة بالمشروع غير موجودة في المكتبة: ' + id); });
+      for (const id of ids.filter(value => /^ds-[a-f0-9]{12}$/.test(value))) {
+        const meta = await readMeta(id).catch(() => { throw Error('مجموعة بيانات مرتبطة بالمشروع غير موجودة في المكتبة: ' + id); });
         if (meta.kind !== 'train') throw Error('لا يمكن التدريب على بنوك الأسئلة مباشرة: ' + meta.name);
         chosen.push(meta.path);
       }

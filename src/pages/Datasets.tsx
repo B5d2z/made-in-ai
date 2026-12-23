@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bot, Database, Download, Eye, Merge, Pencil, PlusCircle, Search, Shuffle, Trash2, Wand2 } from 'lucide-react';
+import { Bot, CopyMinus, Database, Download, Eye, Merge, Pencil, PlusCircle, Search, Shuffle, Trash2, Wand2 } from 'lucide-react';
 import { DataWizard, type WizardProps } from '../components/DataWizard';
 import { DatasetViewer } from '../components/DatasetViewer';
 import { GenerateFromBank } from '../components/GenerateFromBank';
@@ -106,23 +106,29 @@ export function Datasets() {
         <Card className="ds-card" pad={false}>
           <div className="ds-scroll">
             {shown.map((item) => (
-              <article className="ds-row wz-item" key={item.id}>
-                <div className="wz-item-head">
-                  <input type="checkbox" aria-label={item.name} checked={selected.includes(item.id)}
-                    onChange={() => setSelected(selected.includes(item.id) ? selected.filter((x) => x !== item.id) : [...selected, item.id])} />
-                  <b dir="auto">{item.name}</b>
-                  <Tag tone="silver">{KIND_LABEL[item.kind]}</Tag>
-                  <Tag>{SOURCE_LABEL[item.source] || item.source}</Tag>
-                  <Tag tone={item.status === 'verified' ? 'success' : 'warning'}>{item.status === 'verified' ? 'تم التحقق' : `تجاوز ${item.invalid} سجل`}</Tag>
+              <article className="lib-row" key={item.id}>
+                <input type="checkbox" aria-label={item.name} checked={selected.includes(item.id)}
+                  onChange={() => setSelected(selected.includes(item.id) ? selected.filter((x) => x !== item.id) : [...selected, item.id])} />
+                <div className="lib-main">
+                  <div className="lib-title">
+                    <b title={item.name}><bdi>{item.name}</bdi></b>
+                    <Tag tone="silver">{KIND_LABEL[item.kind]}</Tag>
+                    <Tag tone={item.status === 'verified' ? 'success' : 'warning'}>{item.status === 'verified' ? 'تم التحقق' : `تجاوز ${item.invalid} سجل`}</Tag>
+                  </div>
+                  <span className="wz-meta">
+                    <bdi>{`${formatNumber(item.rows)} ${item.kind === 'train' ? 'سجل' : 'سؤال'}`}</bdi>
+                    <bdi>{formatBytes(item.size)}</bdi>
+                    <bdi>{SOURCE_LABEL[item.source] || item.source}</bdi>
+                    <bdi>{formatDate(item.created)}</bdi>
+                  </span>
                 </div>
-                <span className="hint">{`${formatNumber(item.rows)} ${item.kind === 'train' ? 'سجل' : 'سؤال'} · ${formatBytes(item.size)} · ${formatDate(item.created)}`}</span>
-                <div className="ds-actions">
-                  <Button size="sm" icon={Eye} onClick={() => setViewing(item)}>عرض وتعديل</Button>
+                <div className="lib-actions">
                   {item.kind === 'train' && <Button size="sm" variant="primary" icon={PlusCircle} onClick={() => navigate('/new', { state: { datasetId: item.id } })}>استخدام في مشروع</Button>}
                   {item.kind === 'bank' && <Button size="sm" variant="primary" icon={Bot} onClick={() => setGenerating(item)}>توليد بيانات تدريب</Button>}
-                  {item.kind !== 'train' && <Button size="sm" icon={Shuffle} onClick={() => pickSample(item)}>اختيار عدد</Button>}
-                  <Button size="sm" onClick={() => void act('إزالة التكرارات', (p) => runJob('dedupe', { id: item.id }, p))}>إزالة التكرارات</Button>
-                  <Button size="sm" icon={Download} onClick={() => void exportOne(item)}>تصدير JSONL</Button>
+                  <Button size="sm" variant="ghost" icon={Eye} aria-label="عرض وتعديل" title="عرض وتعديل" onClick={() => setViewing(item)} />
+                  {item.kind !== 'train' && <Button size="sm" variant="ghost" icon={Shuffle} aria-label="اختيار عدد" title="اختيار عدد" onClick={() => pickSample(item)} />}
+                  <Button size="sm" variant="ghost" icon={CopyMinus} aria-label="إزالة التكرارات" title="إزالة التكرارات" onClick={() => void act('إزالة التكرارات', (p) => runJob('dedupe', { id: item.id }, p))} />
+                  <Button size="sm" variant="ghost" icon={Download} aria-label="تصدير JSONL" title="تصدير JSONL" onClick={() => void exportOne(item)} />
                   <Button size="sm" variant="ghost" icon={Pencil} aria-label="إعادة تسمية" title="إعادة تسمية"
                     onClick={() => setNaming({ title: 'إعادة تسمية', value: item.name, apply: (name) => act('حفظ', () => api.datasets('rename', { id: item.id, name })) })} />
                   <Button size="sm" variant="ghost" icon={Trash2} className="btn-danger-ghost" aria-label="حذف" title="حذف" onClick={() => remove(item)} />
