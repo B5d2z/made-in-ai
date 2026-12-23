@@ -378,9 +378,9 @@ export function ProjectDetail() {
               {project.method === 'scratch' && (
                 <KeyValue label="المعمارية" mono>{`${cfg.layers ?? '—'} طبقات · ${cfg.hidden ?? '—'} · ${cfg.heads ?? '—'} رؤوس`}</KeyValue>
               )}
-              {(cfg.data || []).length > 0 && <KeyValue label="ملفات البيانات">{`${(cfg.data || []).length} ملف`}</KeyValue>}
+              {!cfg.skipPrevious && (cfg.data || []).length > 0 && <KeyValue label="ملفات البيانات">{`${(cfg.data || []).length} ملف`}</KeyValue>}
               {(cfg.datasetIds || []).length > 0 && <KeyValue label="مجموعات من المكتبة">{(cfg.datasetIds || []).length}</KeyValue>}
-              {(cfg.pairs || []).length > 0 && <KeyValue label="أزواج (DPO/مولّدة)">{(cfg.pairs || []).length}</KeyValue>}
+              {!cfg.skipPrevious && (cfg.pairs || []).length > 0 && <KeyValue label="أزواج (DPO/مولّدة)">{(cfg.pairs || []).length}</KeyValue>}
               {project.method === 'none' && !project.hasModel && <KeyValue label="النموذج">غير مطلوب — RAG فقط</KeyValue>}
             </div>
             {typeof cfg.system === 'string' && cfg.system && (

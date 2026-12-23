@@ -4817,4 +4817,5 @@
 .wz-table table { border-collapse: collapse; width: 100%; font-size: .85em; }
 .wz-table th, .wz-table td { border: 1px solid rgba(255, 255, 255, .1); padding: 4px 8px; text-align: start; vertical-align: top; max-width: 280px; overflow-wrap: anywhere; }
 .wz-table td > div { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.metric-strip.wz-metrics { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.metric-strip.wz-metrics { display: flex; flex-wrap: wrap; }
+.metric-strip.wz-metrics > div { flex: 1 1 140px; }

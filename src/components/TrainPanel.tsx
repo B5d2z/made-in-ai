@@ -13,18 +13,16 @@ export function TrainModal({ project, onClose }: { project: Project; onClose: ()
   const startProject = useAppStore((state) => state.startProject);
   const cfg = project.cfg;
   const [ids, setIds] = useState<string[]>(cfg.datasetIds || []);
-  const [previous, setPrevious] = useState(!cfg.skipPrevious);
   const [epochs, setEpochs] = useState(Number(cfg.epochs) || 3);
   const [batch, setBatch] = useState(Number(cfg.batch) || 4);
-  const canResume = !!(project.out && project.hasModel);
+  const canResume = !!project.out && (!!project.hasModel || project.status === 'stopped' || project.status === 'failed');
   const [resume, setResume] = useState(canResume);
-  const old = (cfg.data?.length || 0) + (cfg.pairs?.length || 0);
 
   const start = async () => {
-    if (!ids.length && !(previous && old)) { toast('اختر مجموعة بيانات واحدة على الأقل.', 'info'); return; }
+    if (!ids.length) { toast('اختر مجموعة بيانات واحدة على الأقل.', 'info'); return; }
     patchProject(project.id, {
       cfg: {
-        ...cfg, datasetIds: ids, skipPrevious: !previous,
+        ...cfg, datasetIds: ids, skipPrevious: true,
         epochs: Math.max(1, epochs), batch: Math.max(1, batch), resume,
       },
     });
@@ -37,7 +35,6 @@ export function TrainModal({ project, onClose }: { project: Project; onClose: ()
       <Button variant="primary" icon={GraduationCap} onClick={() => void start()}>بدء التدريب</Button>
     </>}>
       <DatasetPicker value={ids} onChange={setIds} />
-      {old > 0 && <div className="wz-toggle"><Switch checked={previous} onChange={setPrevious} label="بيانات المشروع السابقة" /><span>{`استخدام بيانات المشروع السابقة (${cfg.data?.length || 0} ملف · ${cfg.pairs?.length || 0} زوج)`}</span></div>}
       <div className="two-col">
         <Field label="عدد الدورات" hint="كم مرة يمر النموذج على البيانات كاملة."><Input type="number" min={1} value={epochs} onChange={(e) => setEpochs(Number(e.target.value))} /></Field>
         <Field label="حجم الدفعة" hint="عدد الأمثلة في كل خطوة. قلّله إذا امتلأت الذاكرة."><Input type="number" min={1} value={batch} onChange={(e) => setBatch(Number(e.target.value))} /></Field>

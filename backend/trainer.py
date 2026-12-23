@@ -150,9 +150,9 @@ class Meter:
         self.c, self.start, self.last, self.tokens, self.paused = c, time.time(), 0, 0, 0
         self.saved = time.time()
 
-    def report(self, step, total, loss, epoch, phase, tokens, validate=None, force=False):
+    def report(self, step, total, loss, epoch, phase, tokens, validate=None, force=False, done=None):
         self.tokens += tokens
-        every = max(1, total // 20)
+        every = max(1, min(total // 20, 500))
         val = validate() if validate and (step % every == 0 or step == total) else None
         now = time.time()
         if not (force or val is not None or step == total or now - self.last >= 0.5):
@@ -160,7 +160,7 @@ class Meter:
         self.last = now
         elapsed = max(0.001, now - self.start - self.paused)
         extra = {"tokens": self.tokens, "tps": round(self.tokens / elapsed, 1), "elapsed": round(elapsed),
-                 "eta": round(elapsed / step * max(0, total - step)), "epochs": int(self.c.get("epochs", 1))}
+                 "eta": round(elapsed / (done or step) * max(0, total - step)), "epochs": int(self.c.get("epochs", 1))}
         if val is not None:
             extra.update(val_loss=round(val, 4), ppl=round(math.exp(min(val, 20)), 2))
         try:
@@ -334,20 +334,25 @@ def train_scratch(c):
         expand(m, parent, [L, H, nh, ctx])
         del parent
     update = optimizer_step(c, m.parameters(), float(c.get("lr", 3e-4)))
-    per = max(30, min(300, len(tr) // (bs * ctx) * 2 + 1)); total = per * int(c["epochs"])
+    windows = max(1, (len(tr) - 1) // ctx)
+    per = max(30, math.ceil(windows / bs)); total = per * int(c["epochs"])
+    stride = max(1, int(windows * 0.6180339887))
+    while math.gcd(stride, windows) != 1:
+        stride += 1
 
-    def batch(src):
-        s = torch.randint(0, len(src) - ctx - 1, (bs,))
+    def batch(src, s=None):
+        if s is None:
+            s = torch.randint(0, len(src) - ctx - 1, (bs,))
         take = lambda i: torch.from_numpy(np.array(src[i:i + ctx + 1], dtype=np.int64))
         windows = torch.stack([take(int(i)) for i in s]).to(d)
         return windows[:, :-1], windows[:, 1:]
 
     def checkpoint():
         f = os.path.join(c["out"], "model.pt")
-        torch.save({"cfg": [L,H,nh,ctx], "sd": m.state_dict()}, f+".tmp")
+        torch.save({"cfg": [L,H,nh,ctx], "sd": m.state_dict(), "step": step, "total": total}, f+".tmp")
         os.replace(f+".tmp", f)
         save_meta(c, {"kind":"scratch"})
-    step = 0
+    step = first = ck.get("step", 0) if ck and ck.get("total") == total and ck.get("step", 0) < total else 0
     meter = Meter(c)
     def validate():
         m.eval()
@@ -357,10 +362,11 @@ def train_scratch(c):
         return value
     while step < total or c.get("continuous"):
         step += 1
-        x, y = batch(tr)
+        offset = (step - 1) % per * bs
+        x, y = batch(tr, [(offset + i) % windows * stride % windows * ctx for i in range(bs)])
         _, loss = m(x, y)
         update(loss)
-        meter.report(step, total, loss.item(), (step - 1) // per + 1, "scratch", x.numel(), validate)
+        meter.report(step, total, loss.item(), (step - 1) // per + 1, "scratch", x.numel(), validate, done=step - first)
         if stopping(c):
             break
         if meter.checkpoint_due() or (c.get("continuous") and step % per == 0):
