@@ -25,6 +25,7 @@ from media_tools import (
     pil_to_tensor,
     preprocess_audio,
 )
+from train_state import build_scheduler, load_train_state, pack_state, restore_rng, save_train_state
 
 
 class ResidualBlock2d(nn.Module):
@@ -562,12 +563,23 @@ def train(c, device, update_fn, emit):
 
     lr = float(c.get("lr", 0.001))
     opt = _build_optimizer(opt_name, model.parameters(), lr)
+    prior_state = load_train_state(str(out_dir)) if c.get("resume") else None
     if prior and prior.get("opt_sd"):
         try:
             opt.load_state_dict(prior["opt_sd"])
         except Exception:
             pass
+    elif prior_state and prior_state.get("opt_sd"):
+        try:
+            opt.load_state_dict(prior_state["opt_sd"])
+        except Exception:
+            pass
     scaler = torch.amp.GradScaler("cuda") if use_amp else None
+    if prior_state and prior_state.get("scaler") and scaler is not None:
+        try:
+            scaler.load_state_dict(prior_state["scaler"])
+        except Exception:
+            pass
 
     params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
@@ -588,20 +600,49 @@ def train(c, device, update_fn, emit):
 
     bs = max(1, int(c.get("batch", 8)))
     epochs = max(1, int(c.get("epochs", 8)))
-    loader = torch.utils.data.DataLoader(train_samples, batch_size=bs, shuffle=True, collate_fn=collate_train)
+    data_seed = int((prior_state or {}).get("data_seed") or c.get("data_seed") or 41)
     val_loader = torch.utils.data.DataLoader(val_samples, batch_size=bs, shuffle=False, collate_fn=collate_eval)
     test_loader = torch.utils.data.DataLoader(test_samples, batch_size=bs, shuffle=False, collate_fn=collate_eval)
 
-    total = epochs * len(loader)
+    def make_loader(epoch_idx):
+        generator = torch.Generator()
+        generator.manual_seed(data_seed + int(epoch_idx))
+        return torch.utils.data.DataLoader(
+            train_samples, batch_size=bs, shuffle=True, collate_fn=collate_train, generator=generator
+        )
+
+    loader = make_loader(0)
+    total = epochs * max(1, len(loader))
+    sched = build_scheduler(opt, c, total)
     step = int(prior.get("step", 0)) if prior and c.get("resume") else 0
-    start_epoch = int(prior.get("epoch", 0)) if prior and c.get("resume") else 0
+    start_epoch = 0
+    start_batch = 0
+    if prior and c.get("resume"):
+        saved_epoch = int(prior.get("epoch", 0) or 0)
+        start_epoch = max(0, saved_epoch - 1)
+    if prior_state and c.get("resume"):
+        step = int(prior_state.get("step", step) or step)
+        start_epoch = int(prior_state.get("epoch", start_epoch) or 0)
+        start_batch = int(prior_state.get("batch_index", 0) or 0)
+        if prior_state.get("sched_sd"):
+            try:
+                sched.load_state_dict(prior_state["sched_sd"])
+            except Exception:
+                pass
+        if prior_state.get("rng"):
+            restore_rng(prior_state["rng"])
     if step >= total and not c.get("continuous"):
         step = 0
         start_epoch = 0
+        start_batch = 0
     first_step = step
     best_loss = prior.get("best_loss") if prior and c.get("resume") else None
     best_val_loss = prior.get("best_val_loss") if prior and c.get("resume") else None
     best_step = int(prior.get("best_step", 0)) if prior and c.get("resume") else 0
+    if prior_state and c.get("resume"):
+        best_loss = prior_state.get("best_loss", best_loss)
+        best_val_loss = prior_state.get("best_val_loss", best_val_loss)
+        best_step = int(prior_state.get("best_step", best_step) or 0)
     series = _load_history(out_dir) if c.get("resume") else []
     last_ckpt_step = int(prior.get("step", 0)) if prior and c.get("resume") else 0
     last_ckpt_name = "classifier.pt" if prior and c.get("resume") else None
@@ -610,7 +651,7 @@ def train(c, device, update_fn, emit):
     min_delta = float(c.get("early_stopping_min_delta", 0.001) or 0.001)
     max_ckpts = max(1, int(c.get("max_checkpoints", 3) or 3))
     ckpt_steps = max(0, int(c.get("checkpoint_steps", 0) or 0))
-    bad_evals = 0
+    bad_evals = int((prior_state or {}).get("bad_evals", 0) or 0) if c.get("resume") else 0
     early_stopped = False
     paused_total = 0.0
     grad_norm_val = 0.0
@@ -657,14 +698,33 @@ def train(c, device, update_fn, emit):
             dialect=c.get("dialect"),
             weights=model.state_dict(),
             opt_sd=opt.state_dict(),
+            sched_sd=sched.state_dict(),
             step=step,
             epoch=epoch + 1,
+            batch_index=batch_index,
             best_loss=best_loss,
             best_val_loss=best_val_loss,
             best_step=best_step,
+            bad_evals=bad_evals,
             lr=float(opt.param_groups[0]["lr"]),
             eval_report=eval_report or last_eval_report,
         )
+        save_train_state(str(out_dir), pack_state(
+            kind=kind,
+            step=step,
+            epoch=epoch,
+            batch_index=batch_index,
+            total=total,
+            data_seed=data_seed,
+            opt_sd=opt.state_dict(),
+            sched_sd=sched.state_dict(),
+            scaler=scaler.state_dict() if scaler is not None else None,
+            lr=float(opt.param_groups[0]["lr"]),
+            best_loss=best_loss,
+            best_val_loss=best_val_loss,
+            best_step=best_step,
+            bad_evals=bad_evals,
+        ))
         tmp = out_dir / (tag + ".tmp")
         torch.save(payload, tmp)
         os.replace(tmp, out_dir / tag)
@@ -709,14 +769,17 @@ def train(c, device, update_fn, emit):
             pass
         return stats
 
-    epoch = start_epoch - 1
+    epoch = start_epoch
+    batch_index = start_batch
     opt.zero_grad()
     accum_counter = 0
 
-    while epoch + 1 < epochs or c.get("continuous"):
-        epoch += 1
+    while epoch < epochs or c.get("continuous"):
+        loader = make_loader(epoch)
         model.train()
         for idx, (x, y) in enumerate(loader):
+            if idx < (start_batch if epoch == start_epoch else 0):
+                continue
             if pause_flag.is_file() and not stop_flag.exists():
                 t0 = time.time()
                 while pause_flag.is_file() and not stop_flag.exists():
@@ -745,6 +808,7 @@ def train(c, device, update_fn, emit):
                 else:
                     gn = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                     opt.step()
+                sched.step()
                 opt.zero_grad()
                 accum_counter = 0
                 try:
@@ -753,6 +817,7 @@ def train(c, device, update_fn, emit):
                     grad_norm_val = 0.0
 
             step += 1
+            batch_index = idx + 1
             samples_seen += int(y.numel())
             loss_val = round(loss.item(), 4)
             if best_loss is None or loss_val < best_loss:
@@ -855,6 +920,9 @@ def train(c, device, update_fn, emit):
         save_now("classifier.pt", snapshot=False, is_best=False)
         if stop_flag.exists() or early_stopped:
             break
+        epoch += 1
+        start_batch = 0
+        batch_index = 0
 
     final_vl, final_vm = evaluate_loader(test_loader)
     if final_vl is not None and final_vm is not None:
