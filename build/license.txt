@@ -38,9 +38,11 @@
 
 الاستخدام التجاري للبرنامج، أو أي استخدام يتجاوز الاستخدام الشخصي وغير التجاري، يتطلب إذناً كتابياً مسبقاً من المالك أو ترخيصاً تجارياً يتفق عليه الطرفان. للاستفسار عن الترخيص التجاري أو عن الاستحواذ على البرنامج، تواصل مع المالك عبر حساب X @B5d2z (https://x.com/B5d2z).
 
+استثناء صناعة الفيديوهات والمحتوى: يُسمح لك بإنشاء الفيديوهات والمحتوى ونشرهما، بما في ذلك الشروحات والمراجعات والعروض التوضيحية وعرض النتائج التي صُنعت باستخدام البرنامج، بما في ذلك على القنوات المدرّة للدخل مثل يوتيوب. لا يُعد ذلك استخداماً تجارياً محظوراً، شريطة استخدام البرنامج كما وُزّع رسمياً، دون إعادة توزيع البرنامج أو الكود أو بيعهما. المحتوى والمخرجات التي تنشئها ملك لك.
+
 6. ملكية مخرجاتك
 
-تحتفظ أنت بكامل حقوقك في المخرجات التي تنشئها أو تدرّبها باستخدام البرنامج، بما في ذلك النماذج المدرَّبة وملفاتها وبياناتك وأمثلتك. لا يطالب المالك بأي ملكية أو حق في مخرجاتك، ولا يطّلع عليها؛ فالبرنامج يعمل محلياً على جهازك.
+تحتفظ أنت بكامل حقوقك في المخرجات التي تنشئها أو تدرّبها باستخدام البرنامج، بما في ذلك النماذج المدرَّبة وملفاتها وبياناتك وأمثلتك. وتحتفظ كذلك بحقوقك في المحتوى والفيديوهات التي تنشئها أو تنشرها باستخدام البرنامج. لا يطالب المالك بأي ملكية أو حق في مخرجاتك أو محتواك، ولا يطّلع عليها؛ فالبرنامج يعمل محلياً على جهازك.
 
 تخضع النماذج الأساسية ومجموعات البيانات التي تحصل عليها من جهات خارجية (مثل النماذج المنشورة على Hugging Face) لتراخيص تلك الجهات وشروطها، وقد تقيّد تلك التراخيص استخدامك للمخرجات المبنية عليها.
 
@@ -122,9 +124,11 @@ Unless you obtain the Owner's prior written permission, and except to the extent
 
 Commercial Use of the Software, or any use beyond personal, non-commercial use, requires the Owner's prior written permission or a commercial license agreed between the parties. For commercial licensing or acquisition inquiries, contact the Owner via X @B5d2z (https://x.com/B5d2z).
 
+Video and content exception: Creating and publishing videos and content is permitted, including tutorials, reviews, demos, and showcasing results made with the Software, including on monetized channels such as YouTube. This is not considered prohibited Commercial Use, provided the Software is used as officially distributed, without redistributing or reselling the Software or its code. Content and Outputs you create belong to you.
+
 6. Ownership of Your Outputs
 
-You retain all your rights in the Outputs you create or train with the Software, including trained models, their files, your data, and your examples. The Owner claims no ownership of or rights in your Outputs and does not access them; the Software runs locally on your device.
+You retain all your rights in the Outputs you create or train with the Software, including trained models, their files, your data, and your examples. You likewise retain your rights in the content and videos you create or publish using the Software. The Owner claims no ownership of or rights in your Outputs or content and does not access them; the Software runs locally on your device.
 
 Base models and datasets you obtain from third parties (such as models published on Hugging Face) remain subject to those parties' licenses and terms, which may restrict your use of Outputs built on them.
 
