@@ -1,5 +1,21 @@
 # سجل التغييرات / Changelog
 
+## 0.9.1
+
+### العربية
+
+- عادت أدوات سطح المكتب للعمل: الدردشة المحلية مع Ollama، ومراقبة الجهاز، وإيقاف التدريب مؤقتاً، وحفظ نقاط التحقق.
+- تحسينات في الاستقرار والأمان.
+
+المستخدمون الحاليون يحدّثون من **تحديثات التطبيق** في الشريط الجانبي أو من **الإعدادات ← عام**. التثبيت الجديد على ويندوز يتم عبر مثبّت الإصدار 0.9.1.
+
+### English
+
+- Desktop tools work again: local chat with Ollama, device monitoring, pause training, and checkpoint save.
+- Stability and security improvements.
+
+Existing users update from **App updates** in the sidebar or **Settings → General**. New Windows installs use the 0.9.1 installer.
+
 ## 0.9.0
 
 ### العربية

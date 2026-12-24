@@ -94,8 +94,14 @@ test('the published app version is announced to existing installs', () => {
   }
   const fromPublished = updates.notes('0.5.1', pkg.version, releases);
   const fromMain = updates.notes('0.7.0', pkg.version, releases);
+  const announced = releases
+    .filter(entry => updates.compare(entry.version, '0.7.0') > 0 && updates.compare(entry.version, pkg.version) <= 0)
+    .sort((a, b) => updates.compare(b.version, a.version))
+    .flatMap(entry => entry.features || [])
+    .filter(feature => feature.ar && feature.en)
+    .slice(0, 8);
   assert.ok(fromPublished.length > 0 && fromPublished.length <= 8);
-  assert.deepEqual(fromMain, current.features.slice(0, 8));
+  assert.deepEqual(fromMain, announced);
   assert.equal(fromPublished[0].en, current.features[0].en);
   const body = require('./release-notes.cjs')();
   assert.match(body, new RegExp('MADE-IN-AI-Setup-' + pkg.version.replace(/\./g, '\\.') + '\\.exe'));

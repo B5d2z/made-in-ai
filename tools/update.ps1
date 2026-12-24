@@ -12,7 +12,27 @@ if (-not $Zip) {
 Write-Host "Update file: $Zip"
 
 $tmp = Join-Path $env:TEMP ('mia_' + [guid]::NewGuid().ToString('N'))
-Expand-Archive -Path $Zip -DestinationPath $tmp -Force
+New-Item -ItemType Directory -Path $tmp | Out-Null
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::OpenRead($Zip)
+try {
+  $rootFull = [IO.Path]::GetFullPath($tmp)
+  foreach ($entry in $archive.Entries) {
+    $dest = [IO.Path]::GetFullPath((Join-Path $tmp $entry.FullName))
+    if (-not ($dest.StartsWith($rootFull + [IO.Path]::DirectorySeparatorChar) -or $dest -eq $rootFull)) {
+      throw 'Invalid update package.'
+    }
+    if ([string]::IsNullOrEmpty($entry.Name)) {
+      New-Item -ItemType Directory -Path $dest -Force | Out-Null
+      continue
+    }
+    $parent = Split-Path -Parent $dest
+    if ($parent) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
+  }
+} finally {
+  $archive.Dispose()
+}
 $src = $tmp
 if (-not (Test-Path (Join-Path $src 'package.json'))) {
   $sub = Get-ChildItem $src -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'package.json') } | Select-Object -First 1

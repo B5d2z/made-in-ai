@@ -1,6 +1,32 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFile } = require('child_process');
+const run = require('util').promisify(execFile);
+const local = 'http://127.0.0.1:11434/api/';
+
+async function ollamaRequest(endpoint, body) {
+  const response = await fetch(local + endpoint, {
+    ...(body ? { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } } : {}),
+    signal: AbortSignal.timeout(180000), redirect: 'error',
+  });
+  const data = await response.json();
+  if (!response.ok || data.error) throw Error(data.error || 'Ollama unavailable');
+  return data;
+}
+
+async function hardware() {
+  const ram = os.totalmem(), used = ram - os.freemem();
+  const gpus = [];
+  try {
+    const result = await run('nvidia-smi.exe', ['--query-gpu=index,name,utilization.gpu,memory.used,memory.total', '--format=csv,noheader,nounits'], { windowsHide: true, timeout: 4500 });
+    for (const line of result.stdout.trim().split(/\r?\n/)) {
+      const [index, name, load, taken, total] = line.split(/,\s*/);
+      if (name) gpus.push({ index, name, load: Number(load) || 0, used: Number(taken), total: Number(total) });
+    }
+  } catch {}
+  return { ram, used, gpus };
+}
 
 function runTrainer(spawnPython, trainer, args, settings, token, target) {
   return new Promise((resolve, reject) => {
@@ -49,21 +75,54 @@ function copyTree(from, to) {
 }
 
 module.exports = function registerStudio({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun }) {
-  const modelsRoot = () => path.join(workspace(), 'models');
   const noteFile = (dir) => path.join(dir, 'project.json');
-  const mark = (id, name, on) => {
-    const run = runs.get(id);
-    if (!run?.out) return false;
-    const flag = path.join(run.out, name);
-    if (on) fs.writeFileSync(flag, '1');
-    else fs.rmSync(flag, { force: true });
-    return on;
-  };
+  const loadedOllama = new Set();
+  const tasks = new Set();
   const runMedia = (args) => runTrainer(spawnPython, TRAINER, args, settingsOf(), hfToken());
 
-  ipcMain.handle('studio', async (event, action, payload = {}) => {
-    if (action === 'pause') return mark(payload.id, '.paused', !!payload.paused);
-    if (action === 'saveCheckpoint') return mark(payload.id, '.save', true);
+  ipcMain.handle('studio:run', async (event, action, payload = {}) => {
+    if (action === 'hardware') return hardware();
+    if (action === 'release') {
+      const jobs = [...runs.values()].map((child) => finishRun(child));
+      for (const child of tasks) jobs.push(new Promise((resolve) => { child.once('close', resolve); child.kill(); }));
+      await Promise.all([unload(), ...jobs]);
+      for (const model of loadedOllama) await ollamaRequest('generate', { model, keep_alive: 0 });
+      loadedOllama.clear();
+      return true;
+    }
+    if (action === 'models') return ((await ollamaRequest('tags')).models || []).map((item) => item.name);
+    if (action === 'ollama') {
+      const model = payload.model;
+      if (payload.unload) {
+        await ollamaRequest('generate', { model, keep_alive: 0 });
+        loadedOllama.delete(model);
+        return true;
+      }
+      loadedOllama.add(model);
+      const message = { role: 'user', content: payload.text };
+      if (payload.image) {
+        if (!/\.(png|jpe?g|webp)$/i.test(payload.image) || fs.statSync(payload.image).size > 15000000) throw Error('Image must be under 15 MB');
+        message.images = [(await fs.promises.readFile(payload.image)).toString('base64')];
+      }
+      const device = settingsOf().device || 'auto';
+      const options = { num_ctx: payload.ctx, num_predict: payload.max, temperature: payload.temperature };
+      if (device === 'cpu') options.num_gpu = 0;
+      if (String(device).includes(':')) options.main_gpu = Number(String(device).split(':')[1]);
+      return (await ollamaRequest('chat', { model, stream: false, options, messages: [...(payload.history || []), message] })).message.content;
+    }
+    if (action === 'pause') {
+      const child = runs.get(payload.id);
+      if (!child?.pausePath) throw Error('Training is not running');
+      if (payload.paused) fs.writeFileSync(child.pausePath, '1');
+      else fs.rmSync(child.pausePath, { force: true });
+      return !!payload.paused;
+    }
+    if (action === 'saveCheckpoint') {
+      const child = runs.get(payload.id);
+      if (!child?.savePath) throw Error('Training is not running');
+      fs.writeFileSync(child.savePath, '1');
+      return true;
+    }
     if (action === 'mediaCaps') return runMedia(['media-caps']);
     if (action === 'inspectImageDataset') return runMedia(['inspect-image', payload.folder]);
     if (action === 'inspectAudioDataset') return runMedia(['inspect-audio', payload.folder, JSON.stringify(payload.options || {})]);
@@ -95,10 +154,10 @@ module.exports = function registerStudio({ ipcMain, runs, spawnPython, TRAINER, 
       return Array.isArray(data) ? data : [];
     }
     if (action === 'stopAndKeep') {
-      const run = runs.get(payload.id);
-      if (!run) return false;
-      mark(payload.id, '.stop', true);
-      setTimeout(() => { if (runs.get(payload.id) === run) { run.proc.kill(); finishRun(payload.id, run); } }, 8000);
+      const child = runs.get(payload.id);
+      if (!child) return false;
+      if (child.stopPath) fs.writeFileSync(child.stopPath, '1');
+      setTimeout(() => { if (runs.get(payload.id) === child) { child.kill(); finishRun(child); } }, 8000);
       return true;
     }
     if (action === 'benchmark') {
@@ -151,10 +210,23 @@ module.exports = function registerStudio({ ipcMain, runs, spawnPython, TRAINER, 
       return next;
     }
     if (action === 'importModel') {
-      const name = path.basename(payload.source).replace(/[^a-z0-9._-]+/gi, '-');
-      const target = path.join(modelsRoot(), name);
-      if (path.resolve(payload.source) !== path.resolve(target)) copyTree(payload.source, target);
-      return target;
+      const target = path.resolve(payload.source);
+      if (/[\r\n"]/.test(target) || (!target.toLowerCase().endsWith('.gguf') && !fs.existsSync(path.join(target, 'config.json')))) {
+        throw Error('اختر ملف GGUF أو نموذج Safetensors كاملاً ومتوافقاً مع Ollama.');
+      }
+      const folder = fs.mkdtempSync(path.join(app.getPath('temp'), 'mia-ollama-'));
+      const spec = path.join(folder, 'Modelfile');
+      const id = 'mia-' + path.basename(target, path.extname(target)).toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 36) + '-' + Date.now();
+      fs.writeFileSync(spec, 'FROM "' + target.replaceAll('\\', '/') + '"\n');
+      const exe = path.join(app.getPath('home'), 'AppData/Local/Programs/Ollama/ollama.exe');
+      try {
+        await run(fs.existsSync(exe) ? exe : 'ollama.exe', ['create', id, '-f', spec], { windowsHide: true, timeout: 900000, maxBuffer: 16 * 1024 * 1024 });
+        return id;
+      } catch {
+        throw Error('تأكد من تشغيل Ollama وتوافق النموذج وتوفر مساحة كافية.');
+      } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
     }
     if (action === 'versions') {
       const folder = path.join(payload.dir, 'checkpoints');
