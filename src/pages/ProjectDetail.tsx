@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { BackLink, Button, Card, CardHead, EmptyState, Field, Input, KeyValue, LossChart, MethodBadge, Modal, Segmented, StatusBadge, Tag } from '../components/ui';
 import { ModelSettings } from '../components/ModelSettings';
+import { CheckpointPanel } from '../components/CheckpointPanel';
 import { BRAND, METHOD_LABEL, isLearnable } from '../shared/catalog';
 import type { Project } from '../shared/types';
 import { cx, formatDate, relativeTime } from '../shared/utils';
@@ -276,6 +277,7 @@ export function ProjectDetail() {
           {tab === 'overview' && !training && project.hasModel && project.out && project.method === 'scratch' && <Grow project={project} key={project.id}/>}
           {tab === 'test' && ready && project.out && project.method === 'detect' && <DetectEvalPanel key={`detect-${project.id}`} project={project} />}
           {tab === 'test' && ready && project.out && project.method !== 'detect' && <MediaEvalPanel key={`eval-${project.id}`} project={project} />}
+          {tab === 'checkpoints' && project.out && <CheckpointPanel project={project} />}
           {tab === 'checkpoints' && ready && project.out && <ProjectTools key={project.id} project={project} />}
           {tab === 'test' && project.hasModel && !training && project.out && !['image','audio','detect'].includes(project.method) && <BankTest key={`test-${project.id}`} project={project} />}
           {(tab === 'training' || tab === 'overview' || tab === 'logs') && (<Card className={cx('train-card', training && 'is-training')}>

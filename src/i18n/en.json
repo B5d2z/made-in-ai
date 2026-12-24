@@ -1988,5 +1988,18 @@
   "تم حفظ إعدادات النموذج.": "Model settings saved.",
   "اختر مجلد صور اكتشاف العناصر وراجع التوصيف ثم ملخص المشروع قبل الإنشاء.": "Choose the detection image folder, review annotations, then review the project summary before creating it.",
   "اختر مجلد بيانات الصور أو الصوت ثم راجع ملخص المشروع قبل الإنشاء.": "Choose the image or audio data folder, then review the project summary before creating it.",
-  "حد الثقة / IoU": "Confidence / IoU"
+  "حد الثقة / IoU": "Confidence / IoU",
+  "نقاط الحفظ": "Checkpoints",
+  "لا توجد نقاط حفظ مرقّمة بعد.": "No numbered checkpoints yet.",
+  "تمت استعادة نقطة الحفظ.": "The checkpoint was restored.",
+  "حفظ إصدار": "Save version",
+  "حُفظ إصدار جديد من مجموعة البيانات.": "A new dataset version was saved.",
+  "تمت استعادة إصدار مجموعة البيانات.": "The dataset version was restored.",
+  "فحص تسرب الاختبار": "Check test leakage",
+  "فحص التسرب": "Leakage check",
+  "لا يوجد تسرب بين المجموعتين.": "No leakage was found between the two datasets.",
+  "وُجد ": "Found ",
+  " سجل متداخل.": " overlapping records.",
+  "لا توجد سجلات متطابقة بين المجموعتين المحددتين.": "No matching records were found between the two selected datasets.",
+  "سجلات متداخلة: ": "Overlapping records: "
 }
