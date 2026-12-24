@@ -122,6 +122,8 @@ The self-test trains a tiny model in a temporary directory, reloads it, and gene
 | Reduce GPU memory use | QLoRA | A compatible NVIDIA GPU, CUDA-enabled PyTorch, and `bitsandbytes` |
 | Teach a smaller model | Distillation | Compatible local teacher and student models, or a connected teacher that generates examples |
 | Train from preferences | DPO | Prompt pairs with chosen and rejected answers |
+| Improve answers with rewards | Reinforcement learning | A trained model, prompts, and rule rewards or preference pairs |
+| Detect objects in images | Object detection | Images with bounding boxes, or a YOLO, COCO, or VOC folder |
 | Answer using documents | Retrieval-augmented generation | A base model and readable UTF-8 documents such as TXT or Markdown |
 
 A LoRA export contains adapter weights. Keep the matching base model available. Models trained from scratch use the application's own architecture and can be opened through [the Python trainer](backend/trainer.py).
