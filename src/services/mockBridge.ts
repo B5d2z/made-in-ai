@@ -39,6 +39,10 @@ export function createMockBridge(): MadeInAiApi {
 
   return {
     async studio<T>(action: string, payload?: unknown): Promise<T> {
+      if (action === 'exportLm') {
+        const data = (payload && typeof payload === 'object' ? payload : {}) as { dest?: string; format?: string };
+        return { path: `${data.dest || 'preview'}/model.${data.format === 'onnx' ? 'onnx' : data.format === 'torchscript' ? 'pt2' : 'safetensors'}`, format: data.format || 'safetensors', bytes: 1024 } as T;
+      }
       if (action === 'modelInfo') {
         const cfg = (payload && typeof payload === 'object' && 'cfg' in (payload as Record<string, unknown>)
           ? (payload as { cfg?: Record<string, unknown> }).cfg

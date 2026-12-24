@@ -62,11 +62,4 @@ jobs:
           $version = '${{ steps.version.outputs.version }}'
           $installer = "release/${{ steps.version.outputs.installer }}"
           $archive = "release/${{ steps.version.outputs.archive }}"
-          $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-          $sha = @"
-
-          **SHA-256**
-          ``$hash``
-          "@
-          [System.IO.File]::AppendAllText((Resolve-Path release/notes.md), $sha)
           gh release create "v$version" $installer $archive --title "MADE IN AI $version" --notes-file release/notes.md --verify-tag

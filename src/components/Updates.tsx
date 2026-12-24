@@ -163,10 +163,13 @@ export function UpdateHost() {
         <Status />
         {status === 'available' && <p className="hint">سيتم تحديث ملفات التطبيق من GitHub وإعادة تشغيله. احفظ عملك أولاً، بما فيه المحادثات المؤقتة.</p>}
       </Modal>
-      <Modal open={!!news && !dialog && !tour} title="ما الجديد؟" icon={Sparkles} width={510} onClose={dismiss}
-        footer={<Button variant="primary" onClick={dismiss}>متابعة</Button>}>
+      <Modal open={!!news && !dialog && !tour} title={`ما الجديد؟ · ${BRAND.version}`} icon={Sparkles} width={540} onClose={dismiss}
+        footer={<div className="profile-actions">
+          <Button variant="ghost" onClick={dismiss}>إغلاق</Button>
+          <Button variant="primary" onClick={dismiss}>متابعة</Button>
+        </div>}>
         <div className="update-meta" dir="ltr">MADE IN AI · v{BRAND.version}</div>
-        <div className="update-news">
+        <div className="update-news" dir={getLocale() === 'en' ? 'ltr' : 'rtl'}>
           {news?.features.map((feature, index) => <p key={index}><CheckCircle2 size={17} />{feature[getLocale()]}</p>)}
           <p><CheckCircle2 size={17} />تحسينات في الأداء والاستقرار وحلّ بعض المشكلات.</p>
         </div>

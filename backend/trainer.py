@@ -1436,6 +1436,9 @@ if __name__ == "__main__":
         conf = float(sys.argv[4]) if len(sys.argv) > 4 else 0.25
         iou = float(sys.argv[5]) if len(sys.argv) > 5 else 0.45
         emit("result", result=predict_video(sys.argv[2], sys.argv[3], dev(), conf, iou))
+    elif cmd == "export-lm":
+        from export_lm import export_language_model
+        emit("result", result=export_language_model(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else "safetensors"))
     elif cmd == "export-detect":
         from detect_training import export_detector
         emit("result", result=export_detector(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else "torchscript"))
