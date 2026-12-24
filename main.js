@@ -200,7 +200,9 @@ ipcMain.handle('train:start', async (event, { id, modelId, name, cfg }) => {
   const child = spawnPython([TRAINER, 'train', configFile], hfToken() ? { HF_TOKEN: hfToken() } : {});
   child.stopPath = stopPath;
   child.pausePath = path.join(out, '.paused');
+  child.savePath = path.join(out, '.save');
   fs.rmSync(child.pausePath, { force: true });
+  fs.rmSync(child.savePath, { force: true });
   runs.set(id, child);
   const send = (payload) => { if (!event.sender.isDestroyed()) event.sender.send('train:event', { id, ...payload }); };
   readLines(child.stdout, (line) => {
