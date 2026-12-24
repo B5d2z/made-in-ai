@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.9.4",
+    "features": [
+      {
+        "ar": "تحسينات في الترجمة الإنجليزية.",
+        "en": "English translation improvements."
+      }
+    ]
+  },
+  {
     "version": "0.9.3",
     "features": [
       {

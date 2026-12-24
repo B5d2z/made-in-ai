@@ -12,7 +12,7 @@ export const BRAND = {
   handle: '@B5d2z',
   xUrl: 'https://x.com/B5d2z',
   year: 2026,
-  version: '0.9.3',
+  version: '0.9.4',
 } as const;
 
 export type ProviderCatalogItem = {
