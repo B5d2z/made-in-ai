@@ -15,11 +15,47 @@ export const cleanErrorMessage = (raw: string): string => {
   return text;
 };
 
-export const errorMessage = (error: unknown): string => {
-  if (error instanceof Error && error.message) return t(cleanErrorMessage(error.message));
-  if (typeof error === 'string' && error) return t(cleanErrorMessage(error));
-  return 'حدث خطأ غير متوقع';
-};
+const TRACE_HEAD = /Traceback \(most recent call last\):/i;
+
+const KNOWN_ERRORS: Array<[RegExp, string]> = [
+  [/No module named ['"]onnx['"]|تصدير ONNX يتطلب حزمة onnx/i, 'تصدير ONNX يحتاج حزمة اختيارية غير مثبتة بعد.'],
+  [/No module named ['"]onnxscript['"]/i, 'تصدير ONNX يحتاج حزمة اختيارية غير مثبتة بعد.'],
+  [/No module named ['"]safetensors['"]/i, 'تصدير SafeTensors يتطلب حزمة safetensors.'],
+  [/ECONNREFUSED|fetch failed|Ollama unavailable/i, 'Ollama غير متصل. شغّله ثم أعد المحاولة.'],
+  [/آخر نموذج محفوظ غير موجود/i, 'لا توجد نقطة حفظ للاستئناف. سيبدأ التدريب من جديد.'],
+];
+
+export function extractTraceMessage(raw: string): string {
+  const text = String(raw || '').trim();
+  if (!TRACE_HEAD.test(text) && !/\n\s*File "/.test(text)) return text;
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i];
+    if (/^(?:File "|~|\^+)/.test(line) || TRACE_HEAD.test(line)) continue;
+    const stripped = line.replace(/^[A-Za-z_][\w.]*(?:Error|Exception|Warning):\s*/, '').trim();
+    if (stripped) return stripped;
+  }
+  return lines[lines.length - 1] || text;
+}
+
+export function friendlyErrorText(raw: string): string {
+  const extracted = extractTraceMessage(cleanErrorMessage(raw));
+  for (const [pattern, message] of KNOWN_ERRORS) {
+    if (pattern.test(raw) || pattern.test(extracted)) return message;
+  }
+  return extracted || 'حدث خطأ غير متوقع';
+}
+
+export function splitUserError(error: unknown): { message: string; detail?: string } {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  if (!raw) return { message: 'حدث خطأ غير متوقع' };
+  const cleaned = cleanErrorMessage(raw);
+  const message = t(friendlyErrorText(cleaned));
+  const detail = TRACE_HEAD.test(cleaned) || cleaned.includes('\n') ? cleaned : undefined;
+  return detail && detail !== message ? { message, detail } : { message };
+}
+
+export const errorMessage = (error: unknown): string => splitUserError(error).message;
 
 export const maskKey = (key: string): string => {
   const trimmed = key.trim();

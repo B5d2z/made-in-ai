@@ -8,6 +8,7 @@ import { useAppStore } from '../store/useAppStore';
 import { toast } from '../store/useUiStore';
 import { DatasetPicker } from './DatasetPicker';
 import { MetricsChart } from './MetricsChart';
+import { canResumeTraining, isClassifierTask, isLanguageTask } from '../shared/taskMetrics';
 import { Button, Field, Input, Modal, Progress, Switch } from './ui';
 
 export function TrainModal({ project, onClose }: { project: Project; onClose: () => void }) {
@@ -22,7 +23,7 @@ export function TrainModal({ project, onClose }: { project: Project; onClose: ()
   const [patience, setPatience] = useState(Number(cfg.early_stopping_patience) || 0);
   const [maxCkpts, setMaxCkpts] = useState(Number(cfg.max_checkpoints) || 3);
   const [ckptSteps, setCkptSteps] = useState(Number(cfg.checkpoint_steps) || 0);
-  const canResume = !!project.out && (!!project.hasModel || project.status === 'stopped' || project.status === 'failed');
+  const canResume = canResumeTraining(project);
   const [resume, setResume] = useState(canResume);
   const [staged, setStaged] = useState(cfg.staged !== false);
   const library = useLibrary((state) => state.items);
@@ -128,23 +129,28 @@ function formatParams(n: number): string {
 export function TrainMonitor({ project }: { project: Project }) {
   const m = project.metrics;
   const live = project.status === 'training';
-  const isMedia = project.method === 'image' || project.method === 'audio';
+  const isMedia = isClassifierTask(project.method);
+  const isDetect = project.method === 'detect';
+  const isLm = isLanguageTask(project.method);
   const last = project.loss[project.loss.length - 1];
   const percent = project.total ? Math.min(100, (100 * project.step) / project.total) : 0;
+  const epochsTotal = m?.epochs ?? (Number(project.cfg.epochs) || undefined);
 
   const main: Array<[string, string]> = [
     ['خسارة التدريب', last != null ? last.toFixed(4) : '—'],
     ['خسارة التحقق', m?.val_loss != null ? m.val_loss.toFixed(4) : '—'],
-    isMedia
-      ? ['دقة التحقق', m?.val_acc != null ? `${(m.val_acc * 100).toFixed(1)}%` : '—']
-      : ['الحيرة (Perplexity)', m?.ppl != null ? m.ppl.toFixed(2) : '—'],
-    isMedia
-      ? ['السرعة (عينة/ث)', m?.sps ? m.sps.toFixed(1) : '—']
-      : ['السرعة (توكن/ث)', m?.tps ? formatNumber(Math.round(m.tps)) : '—'],
+    isDetect
+      ? ['mAP50', m?.val_acc != null ? m.val_acc.toFixed(3) : '—']
+      : isMedia
+        ? ['دقة التحقق', m?.val_acc != null ? `${(m.val_acc * 100).toFixed(1)}%` : '—']
+        : ['الحيرة (Perplexity)', m?.ppl != null ? m.ppl.toFixed(2) : '—'],
+    isLm
+      ? ['السرعة (توكن/ث)', m?.tps ? formatNumber(Math.round(m.tps)) : '—']
+      : ['السرعة (عينة/ث)', m?.sps ? m.sps.toFixed(1) : '—'],
   ];
 
   const details: Array<[string, string]> = [
-    ['الدورة', m?.epoch ? `${m.epoch} / ${m.epochs}` : '—'],
+    ['الدورة', m?.epoch ? `${m.epoch} / ${epochsTotal ?? '—'}` : '—'],
     ...(m?.params != null ? [['المعاملات', formatParams(m.params)] as [string, string]] : []),
     ...(m?.trainable_params != null ? [['القابلة للتدريب', formatParams(m.trainable_params)] as [string, string]] : []),
     ...(m?.lr != null ? [['معدل التعلم', m.lr < 0.001 ? m.lr.toExponential(2) : m.lr.toFixed(5)] as [string, string]] : []),

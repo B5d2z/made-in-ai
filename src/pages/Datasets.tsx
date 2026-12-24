@@ -117,7 +117,7 @@ export function Datasets() {
       )}
       {annotate && (
         <Card>
-          <AnnotationStudio folder={annotateFolder} onFolder={setAnnotateFolder} />
+          <AnnotationStudio folder={annotateFolder} onFolder={setAnnotateFolder} onClose={() => setAnnotate(false)} />
         </Card>
       )}
 

@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import type { HfMode } from '../shared/types';
+import { splitUserError } from '../shared/utils';
 
 export type ToastKind = 'success' | 'error' | 'info';
-export type ToastItem = { id: number; message: string; kind: ToastKind };
+export type ToastItem = { id: number; message: string; kind: ToastKind; detail?: string };
 
 export type HfPickerRequest = {
   mode: HfMode;
@@ -21,7 +22,7 @@ export type ConfirmRequest = {
 
 type UiState = {
   toasts: ToastItem[];
-  toast: (message: string, kind?: ToastKind) => void;
+  toast: (message: string, kind?: ToastKind, detail?: string) => void;
   dismissToast: (id: number) => void;
 
   hfRequest: HfPickerRequest | null;
@@ -41,10 +42,13 @@ let toastSeq = 0;
 
 export const useUiStore = create<UiState>((set, get) => ({
   toasts: [],
-  toast: (message, kind = 'info') => {
+  toast: (message, kind = 'info', detail) => {
     const id = ++toastSeq;
-    set((state) => ({ toasts: [...state.toasts.slice(-3), { id, message, kind }] }));
-    setTimeout(() => { get().dismissToast(id); }, kind === 'error' ? 5200 : 3400);
+    const parsed = kind === 'error' ? splitUserError(message) : { message, detail };
+    const text = parsed.message || message;
+    const extra = detail || parsed.detail;
+    set((state) => ({ toasts: [...state.toasts.slice(-3), { id, message: text, kind, detail: extra }] }));
+    setTimeout(() => { get().dismissToast(id); }, kind === 'error' ? (extra ? 12000 : 6400) : 3400);
   },
   dismissToast: (id) => set((state) => ({ toasts: state.toasts.filter((item) => item.id !== id) })),
 
@@ -61,5 +65,5 @@ export const useUiStore = create<UiState>((set, get) => ({
   closeTour: () => set({ tourOpen: false }),
 }));
 
-export const toast = (message: string, kind: ToastKind = 'info') => useUiStore.getState().toast(message, kind);
+export const toast = (message: string, kind: ToastKind = 'info', detail?: string) => useUiStore.getState().toast(message, kind, detail);
 export const askConfirm = (request: ConfirmRequest) => useUiStore.getState().askConfirm(request);

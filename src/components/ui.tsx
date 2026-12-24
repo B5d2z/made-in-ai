@@ -269,7 +269,16 @@ export function Toasts() {
         return (
           <div key={item.id} className={`toast toast-${item.kind}`}>
             <Icon size={16} />
-            <span>{item.message}</span>
+            <div className="toast-body">
+              <span>{item.message}</span>
+              {item.detail && (
+                <details className="toast-detail">
+                  <summary>التفاصيل</summary>
+                  <pre dir="ltr">{item.detail}</pre>
+                  <button type="button" className="toast-copy" onClick={() => { void navigator.clipboard?.writeText(item.detail || ''); }}>نسخ التفاصيل</button>
+                </details>
+              )}
+            </div>
             <button type="button" onClick={() => dismiss(item.id)} aria-label="إغلاق"><X size={13} /></button>
           </div>
         );

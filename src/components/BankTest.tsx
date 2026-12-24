@@ -17,7 +17,14 @@ export function BankTest({ project }: { project: Project }) {
   const stop = useRef(false);
   useEffect(() => { void refresh(); return () => { stop.current = true; }; }, [refresh]);
   const banks = items.filter((item) => item.kind === 'test');
-  if (!banks.length) return null;
+  if (!banks.length) {
+    return (
+      <Card className="studio-stack">
+        <CardHead title="اختبار ببنك أسئلة مستقل" icon={FlaskConical} />
+        <p className="hint">لا يوجد بنك اختبار بعد. أضف بنك أسئلة من صفحة مجموعات البيانات ثم عد لاختبار النموذج هنا.</p>
+      </Card>
+    );
+  }
 
   const run = async () => {
     stop.current = false;

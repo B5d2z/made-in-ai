@@ -12,9 +12,15 @@ const updater = fs.readFileSync(path.join(root, 'tools/update.ps1'), 'utf8');
 test('desktop studio calls reach the matching main-process handler', () => {
   assert.match(preload, /invoke\('studio:run'/);
   assert.match(studio, /ipcMain\.handle\('studio:run'/);
-  for (const action of ['hardware', 'release', 'models', 'ollama', 'importModel', 'pause', 'saveCheckpoint', 'modelInfo', 'exportLm']) {
+  for (const action of ['hardware', 'release', 'models', 'ollama', 'importModel', 'pause', 'saveCheckpoint', 'modelInfo', 'exportLm', 'optionalDeps']) {
     assert.match(studio, new RegExp("action === '" + action + "'"));
   }
+});
+
+test('studio python failures keep the useful error line and hide raw traces', () => {
+  assert.match(studio, /function pythonFailure/);
+  assert.match(studio, /Ollama غير متصل/);
+  assert.match(studio, /ECONNREFUSED/);
 });
 
 test('the local generation API stays on this computer and inside allowed folders', () => {

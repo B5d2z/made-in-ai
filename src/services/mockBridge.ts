@@ -39,6 +39,7 @@ export function createMockBridge(): MadeInAiApi {
 
   return {
     async studio<T>(action: string, payload?: unknown): Promise<T> {
+      if (action === 'optionalDeps') return { onnx: false, onnxscript: false, safetensors: true } as T;
       if (action === 'exportLm') {
         const data = (payload && typeof payload === 'object' ? payload : {}) as { dest?: string; format?: string };
         return { path: `${data.dest || 'preview'}/model.${data.format === 'onnx' ? 'onnx' : data.format === 'torchscript' ? 'pt2' : 'safetensors'}`, format: data.format || 'safetensors', bytes: 1024 } as T;
@@ -231,6 +232,7 @@ export function createMockBridge(): MadeInAiApi {
       await wait(700);
       return { ok: true, torch: '2.5.1 (معاينة)', device: 'cpu', hf: true };
     },
+    async envInstallOptional() { return true; },
     async envInstall() {
       for (const line of ['Collecting requirements...', 'Requirement already satisfied (معاينة)', 'Successfully installed (محاكاة)']) {
         await wait(300);
