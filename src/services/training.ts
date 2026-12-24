@@ -418,6 +418,7 @@ export function buildProjectPayload(
     teacherApi: dist.teacherProviderId, teacherModel: dist.teacherModel,
     data: [...form.data], datasetIds: [...form.datasetIds],
     pairs: generatedPairs.map((pair) => ({ prompt: pair.prompt, response: pair.response })),
+    ...controlFields,
     ...(system ? { system } : {}),
   };
   return { ok: true, cfg, rag, shouldRun: true, draft: false };

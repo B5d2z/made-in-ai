@@ -1,6 +1,14 @@
 import sys, os, json, re, math, random, traceback, time, shutil, tempfile
 from array import array
 import datalib
+from train_state import (
+    assert_tokenizers_compatible,
+    build_scheduler,
+    load_train_state,
+    pack_state,
+    restore_rng,
+    save_train_state,
+)
 
 os.environ["USE_HUB_KERNELS"] = "NO"
 os.environ["DISABLE_KERNEL_MAPPING"] = "1"
@@ -500,12 +508,20 @@ def optimizer_step(c, parameters, lr):
             with torch.no_grad():
                 for cpu, gpu in zip(weights, params):
                     gpu.copy_(cpu)
+        if getattr(update, "scheduler", None) is not None:
+            update.scheduler.step()
     update.opt = opt
     update.grad_norm = 0.0
     update.paused_total = 0.0
+    update.scheduler = None
     update.lr = lambda: float(opt.param_groups[0]["lr"])
     update.state_dict = lambda: opt.state_dict()
     update.load_state_dict = lambda sd: opt.load_state_dict(sd)
+    update.sched_state = lambda: update.scheduler.state_dict() if update.scheduler is not None else None
+    update.load_sched = lambda sd: update.scheduler.load_state_dict(sd) if update.scheduler is not None and sd else None
+    def bind_scheduler(total_steps):
+        update.scheduler = build_scheduler(opt, c, total_steps)
+    update.bind_scheduler = bind_scheduler
     return update
 
 def stopping(c):
@@ -593,9 +609,15 @@ def train_scratch(c):
         expand(m, parent, [L, H, nh, ctx])
         del parent
     update = optimizer_step(c, m.parameters(), float(c.get("lr", 3e-4)))
+    prior_state = load_train_state(c["out"]) if c.get("resume") else None
     if ck and ck.get("opt_sd"):
         try:
             update.load_state_dict(ck["opt_sd"])
+        except Exception:
+            pass
+    elif prior_state and prior_state.get("opt_sd"):
+        try:
+            update.load_state_dict(prior_state["opt_sd"])
         except Exception:
             pass
     limit = max(1, (len(tr) - 1) // ctx)
@@ -628,21 +650,64 @@ def train_scratch(c):
         return windows[:, :-1], windows[:, 1:]
 
     step = first = ck.get("step", 0) if ck and ck.get("total") == total and ck.get("step", 0) < total else 0
-    meter = Meter(c, model=m, updater=update, ctx=ctx, data_bytes=int(len(ids)), batch_size=bs, prior=ck)
+    if prior_state and c.get("resume"):
+        step = first = int(prior_state.get("step", step) or step)
+        if prior_state.get("total") not in (None, total) and not c.get("continuous"):
+            step = first = 0
+    update.bind_scheduler(total if not c.get("continuous") else max(total, step + per))
+    if prior_state and prior_state.get("sched_sd") and c.get("resume") and step:
+        try:
+            update.load_sched(prior_state["sched_sd"])
+        except Exception:
+            pass
+    if prior_state and prior_state.get("rng") and c.get("resume") and step:
+        restore_rng(prior_state["rng"])
+    meter_prior = dict(ck or {})
+    if prior_state:
+        meter_prior.update({k: prior_state[k] for k in ("best_loss", "best_val_loss", "best_step", "step") if k in prior_state})
+    meter = Meter(c, model=m, updater=update, ctx=ctx, data_bytes=int(len(ids)), batch_size=bs, prior=meter_prior or ck)
+    if prior_state and c.get("resume"):
+        meter.bad_evals = int(prior_state.get("bad_evals", 0) or 0)
 
     def checkpoint(snapshot=False, is_best=False):
         f = os.path.join(c["out"], "model.pt")
+        epoch_now = 0
+        data_pos = 0
+        if step:
+            try:
+                _, epoch_now, starts = schedule(step)
+                data_pos = int(starts[0]) if starts else 0
+            except Exception:
+                epoch_now = 0
         payload = {
             "cfg": [L, H, nh, ctx],
             "sd": m.state_dict(),
             "opt_sd": update.state_dict(),
+            "sched_sd": update.sched_state(),
             "lr": update.lr(),
             "step": step,
+            "epoch": epoch_now,
+            "data_pos": data_pos,
             "total": total,
             "best_loss": meter.best_loss,
             "best_val_loss": meter.best_val_loss,
             "best_step": meter.best_step,
+            "bad_evals": meter.bad_evals,
         }
+        save_train_state(c["out"], pack_state(
+            kind="scratch",
+            step=step,
+            epoch=epoch_now,
+            data_pos=data_pos,
+            total=total,
+            opt_sd=update.state_dict(),
+            sched_sd=update.sched_state(),
+            lr=update.lr(),
+            best_loss=meter.best_loss,
+            best_val_loss=meter.best_val_loss,
+            best_step=meter.best_step,
+            bad_evals=meter.bad_evals,
+        ))
         torch.save(payload, f + ".tmp")
         os.replace(f + ".tmp", f)
         name_saved = "model.pt"
@@ -723,11 +788,13 @@ def hf_load(base, q4=False, local=False, inference=False):
         m.to(d)
     return tok, m, d
 
-def batches(tok, texts, bs, maxlen, d, shuffle=True):
+def batches(tok, texts, bs, maxlen, d, shuffle=True, seed=None, start_batch=0):
     idx = array("q", range(len(texts)))
     if shuffle:
-        random.shuffle(idx)
-    for i in range(0, len(idx), bs):
+        rng = random.Random(seed) if seed is not None else random
+        rng.shuffle(idx)
+    start = max(0, int(start_batch or 0)) * max(1, int(bs))
+    for i in range(start, len(idx), bs):
         enc = tok([texts[j] for j in idx[i:i + bs]], return_tensors="pt", padding=True, truncation=True, max_length=maxlen)
         lab = enc["input_ids"].clone(); lab[enc["attention_mask"] == 0] = -100
         yield {k: v.to(d) for k, v in enc.items()}, lab.to(d)
@@ -747,6 +814,33 @@ def mean_loss(model, tok, ev, d, c, limit):
             ls.append(model(**enc, labels=lab).loss.item())
     return sum(ls) / len(ls)
 
+def _resume_blob(c):
+    if not c.get("resume"):
+        return None
+    return load_train_state(c["out"])
+
+
+def _persist_hf_state(c, update, meter, step, epoch, batch_index, total, data_seed, kind):
+    save_train_state(c["out"], pack_state(
+        kind=kind,
+        step=step,
+        epoch=epoch,
+        batch_index=batch_index,
+        total=total,
+        data_seed=data_seed,
+        opt_sd=update.state_dict(),
+        sched_sd=update.sched_state() if hasattr(update, "sched_state") else None,
+        lr=update.lr(),
+        best_loss=meter.best_loss,
+        best_val_loss=meter.best_val_loss,
+        best_step=meter.best_step,
+        bad_evals=meter.bad_evals,
+        tokens=meter.tokens,
+        samples=meter.samples,
+        phase=kind,
+    ))
+
+
 def sft_loop(model, tok, texts, c, d, phase="sft"):
     import torch
     ps = [p for p in model.parameters() if p.requires_grad]
@@ -754,25 +848,67 @@ def sft_loop(model, tok, texts, c, d, phase="sft"):
     length = sequence_length(c, model)
     tr, ev = split(Chunks(c, tok, texts, length))
     bs, epochs = int(c.get("batch", 4)), int(c["epochs"])
-    per = math.ceil(len(tr) / bs); total = per * epochs; step = 0
+    per = math.ceil(max(1, len(tr)) / bs); total = per * epochs; step = 0
+    prior = _resume_blob(c)
+    data_seed = int((prior or {}).get("data_seed") or c.get("data_seed") or 17)
+    start_epoch = 0
+    start_batch = 0
+    if prior and prior.get("kind") in (None, "hf", "sft", "lora", "qlora", "full") and prior.get("phase") != "dpo":
+        step = int(prior.get("step", 0) or 0)
+        start_epoch = int(prior.get("epoch", 0) or 0)
+        start_batch = int(prior.get("batch_index", 0) or 0)
+        if prior.get("opt_sd"):
+            try:
+                update.load_state_dict(prior["opt_sd"])
+            except Exception:
+                pass
+        if prior.get("rng"):
+            restore_rng(prior["rng"])
+    update.bind_scheduler(total)
+    if prior and prior.get("sched_sd"):
+        try:
+            update.load_sched(prior["sched_sd"])
+        except Exception:
+            pass
     model.train()
-    meter = Meter(c, model=model, updater=update, ctx=length, batch_size=bs)
+    meter = Meter(c, model=model, updater=update, ctx=length, batch_size=bs, prior=prior)
+    if prior:
+        meter.bad_evals = int(prior.get("bad_evals", 0) or 0)
+        meter.tokens = int(prior.get("tokens", 0) or 0)
+        meter.samples = int(prior.get("samples", 0) or 0)
     def validate():
         value = mean_loss(model, tok, ev, d, c, 16)
         model.train()
         return value
-    for e in range(epochs):
-        for enc, lab in batches(tok, tr, bs, length, d):
+    if step >= total and not c.get("continuous"):
+        return ev
+    for e in range(start_epoch, epochs):
+        batch_index = start_batch if e == start_epoch else 0
+        for enc, lab in batches(tok, tr, bs, length, d, True, data_seed + e, batch_index):
             loss = model(**enc, labels=lab).loss
             update(loss); step += 1
+            batch_index += 1
             meter.report(step, total, loss.item(), e + 1, phase, int(enc["attention_mask"].sum()), validate, stopping(c), sample=lambda: decoded(tok, enc), samples=bs)
-            if save_requested(c) or meter.checkpoint_due(step):
-                save_checkpoint(c, model, tok, {"kind": "hf", "base": c["base"]})
+            if save_requested(c) or meter.checkpoint_due(step) or meter.new_best:
+                save_checkpoint(c, model, tok, {"kind": "hf", "base": c.get("base") or c.get("student")})
+                _persist_hf_state(c, update, meter, step, e, batch_index, total, data_seed, "hf")
                 meter.mark_checkpoint("checkpoint", step)
+                if meter.new_best:
+                    best_dir = os.path.join(c["out"], "best_model")
+                    os.makedirs(best_dir, exist_ok=True)
+                    model.save_pretrained(best_dir)
+                    tok.save_pretrained(best_dir)
             if meter.early_stopped:
                 emit("log", msg=f"Early stopping triggered at step {step} (patience={meter.patience})")
+                _persist_hf_state(c, update, meter, step, e, batch_index, total, data_seed, "hf")
                 return ev
-            if stopping(c): return ev
+            if stopping(c):
+                save_checkpoint(c, model, tok, {"kind": "hf", "base": c.get("base") or c.get("student")})
+                _persist_hf_state(c, update, meter, step, e, batch_index, total, data_seed, "hf")
+                return ev
+        start_batch = 0
+    save_checkpoint(c, model, tok, {"kind": "hf", "base": c.get("base") or c.get("student")})
+    _persist_hf_state(c, update, meter, step, max(0, epochs - 1), 0, total, data_seed, "hf")
     return ev
 
 def logp(model, tok, prompts, resps, d, length):
@@ -791,13 +927,39 @@ def dpo_loop(model, tok, pref, c, d):
     update = optimizer_step(c, ps, float(c.get("lr", 5e-5)))
     length = sequence_length(c, model)
     beta, bs, s = float(c.get("beta", 0.1)), int(c.get("batch", 2)), c.get("system", "")
-    epochs = max(1, int(c.get("epochs", 1))); total = math.ceil(len(pref) / bs) * epochs; step = 0
+    epochs = max(1, int(c.get("epochs", 1))); total = math.ceil(max(1, len(pref)) / bs) * epochs; step = 0
+    prior = _resume_blob(c)
+    data_seed = int((prior or {}).get("data_seed") or c.get("data_seed") or 23)
+    start_epoch = 0
+    start_batch = 0
+    if prior and (prior.get("kind") == "dpo" or prior.get("phase") == "dpo"):
+        step = int(prior.get("step", 0) or 0)
+        start_epoch = int(prior.get("epoch", 0) or 0)
+        start_batch = int(prior.get("batch_index", 0) or 0)
+        if prior.get("opt_sd"):
+            try:
+                update.load_state_dict(prior["opt_sd"])
+            except Exception:
+                pass
+        if prior.get("rng"):
+            restore_rng(prior["rng"])
+    update.bind_scheduler(total)
+    if prior and prior.get("sched_sd"):
+        try:
+            update.load_sched(prior["sched_sd"])
+        except Exception:
+            pass
     model.train()
-    meter = Meter(c)
+    meter = Meter(c, model=model, updater=update, ctx=length, batch_size=bs, prior=prior)
+    if prior:
+        meter.bad_evals = int(prior.get("bad_evals", 0) or 0)
     order = array("q", range(len(pref)))
-    for _ in range(epochs):
-        random.shuffle(order)
-        for i in range(0, len(order), bs):
+    for e in range(start_epoch, epochs):
+        rng = random.Random(data_seed + e)
+        rng.shuffle(order)
+        batch_index = start_batch if e == start_epoch else 0
+        start_i = batch_index * bs
+        for i in range(start_i, len(order), bs):
             b = [pref[j] for j in order[i:i + bs]]; P = [pfx(s, r["prompt"]) for r in b]
             C, R = [r["chosen"] for r in b], [r["rejected"] for r in b]
             pc, pr = logp(model, tok, P, C, d, length), logp(model, tok, P, R, d, length)
@@ -805,8 +967,22 @@ def dpo_loop(model, tok, pref, c, d):
                 rc, rr = logp(model, tok, P, C, d, length), logp(model, tok, P, R, d, length)
             loss = -F.logsigmoid(beta * ((pc - rc) - (pr - rr))).mean()
             update(loss); step += 1
-            meter.report(step, total, loss.item(), 1, "dpo", sum(len(tok(p)["input_ids"]) for p in P), force=stopping(c), sample=lambda: P[0] + C[0])
-            if stopping(c): return
+            batch_index += 1
+            meter.report(step, total, loss.item(), e + 1, "dpo", sum(len(tok(p)["input_ids"]) for p in P), force=stopping(c), sample=lambda: P[0] + C[0])
+            if save_requested(c) or meter.checkpoint_due(step) or meter.new_best:
+                save_checkpoint(c, model, tok, {"kind": "hf", "base": c.get("base")})
+                _persist_hf_state(c, update, meter, step, e, batch_index, total, data_seed, "dpo")
+                meter.mark_checkpoint("checkpoint", step)
+            if meter.early_stopped:
+                emit("log", msg=f"Early stopping triggered at step {step} (patience={meter.patience})")
+                return
+            if stopping(c):
+                save_checkpoint(c, model, tok, {"kind": "hf", "base": c.get("base")})
+                _persist_hf_state(c, update, meter, step, e, batch_index, total, data_seed, "dpo")
+                return
+        start_batch = 0
+    save_checkpoint(c, model, tok, {"kind": "hf", "base": c.get("base")})
+    _persist_hf_state(c, update, meter, step, max(0, epochs - 1), 0, total, data_seed, "dpo")
 
 def train_hf(c):
     m_ = c["method"]
@@ -827,7 +1003,9 @@ def train_hf(c):
         if hasattr(model, "enable_input_require_grads"):
             model.enable_input_require_grads()
     ev = []
-    if m_ != "dpo":
+    prior = load_train_state(c["out"]) if c.get("resume") else None
+    resume_dpo = bool(prior and (prior.get("kind") == "dpo" or prior.get("phase") == "dpo"))
+    if m_ != "dpo" and not resume_dpo:
         parts = stages(c)
         if not parts and not len(data(c).pref):
             raise ValueError("لا توجد بيانات تدريب صالحة")
@@ -848,7 +1026,8 @@ def train_hf(c):
 def train_distill(c):
     import torch, torch.nn.functional as F
     tok, st, d = hf_load(c["out"] if c.get("resume") else c["student"])
-    _, te, _ = hf_load(c["teacher"]); te.eval()
+    teacher_tok, te, _ = hf_load(c["teacher"]); te.eval()
+    assert_tokenizers_compatible(teacher_tok, tok)
     rows = data(c)
     if not len(rows.raw) + len(rows.sft):
         raise ValueError("لا توجد بيانات تدريب صالحة")
@@ -857,12 +1036,40 @@ def train_distill(c):
     ps = [p for p in st.parameters() if p.requires_grad]
     update = optimizer_step(c, ps, float(c["lr"]))
     bs, epochs, T, a = int(c.get("batch", 2)), int(c["epochs"]), float(c["temp"]), float(c["kl"])
-    total = math.ceil(len(tr) / bs) * epochs; step = 0
+    total = math.ceil(max(1, len(tr)) / bs) * epochs; step = 0
     length = sequence_length(c, st, te)
+    prior = _resume_blob(c)
+    data_seed = int((prior or {}).get("data_seed") or c.get("data_seed") or 29)
+    start_epoch = 0
+    start_batch = 0
+    if prior:
+        step = int(prior.get("step", 0) or 0)
+        start_epoch = int(prior.get("epoch", 0) or 0)
+        start_batch = int(prior.get("batch_index", 0) or 0)
+        if prior.get("opt_sd"):
+            try:
+                update.load_state_dict(prior["opt_sd"])
+            except Exception:
+                pass
+        if prior.get("rng"):
+            restore_rng(prior["rng"])
+    update.bind_scheduler(total)
+    if prior and prior.get("sched_sd"):
+        try:
+            update.load_sched(prior["sched_sd"])
+        except Exception:
+            pass
     st.train()
-    meter = Meter(c)
-    for e in range(epochs):
-        for enc, lab in batches(tok, tr, bs, length, d):
+    meter = Meter(c, model=st, updater=update, ctx=length, batch_size=bs, prior=prior)
+    if prior:
+        meter.bad_evals = int(prior.get("bad_evals", 0) or 0)
+    def validate():
+        value = mean_loss(st, tok, ev, d, c, 16)
+        st.train()
+        return value
+    for e in range(start_epoch, epochs):
+        batch_index = start_batch if e == start_epoch else 0
+        for enc, lab in batches(tok, tr, bs, length, d, True, data_seed + e, batch_index):
             with torch.no_grad():
                 tl = te(**enc).logits
             out = st(**enc, labels=lab); sl = out.logits
@@ -872,12 +1079,27 @@ def train_distill(c):
             kl = (F.kl_div(F.log_softmax(sl.float() / T, -1), F.softmax(tl.float() / T, -1), reduction="none") * mk).sum() / mk.sum() * T * T
             loss = a * kl + (1 - a) * out.loss
             update(loss); step += 1
-            meter.report(step, total, loss.item(), e + 1, "distill", int(enc["attention_mask"].sum()), force=stopping(c), sample=lambda: decoded(tok, enc))
-            if meter.checkpoint_due():
+            batch_index += 1
+            meter.report(step, total, loss.item(), e + 1, "distill", int(enc["attention_mask"].sum()), validate, stopping(c), sample=lambda: decoded(tok, enc))
+            if save_requested(c) or meter.checkpoint_due(step) or meter.new_best:
                 save_checkpoint(c, st, tok, {"kind": "hf", "base": c["student"]})
-            if stopping(c): break
-        if stopping(c): break
+                _persist_hf_state(c, update, meter, step, e, batch_index, total, data_seed, "distill")
+                meter.mark_checkpoint("checkpoint", step)
+                if meter.new_best:
+                    best_dir = os.path.join(c["out"], "best_model")
+                    os.makedirs(best_dir, exist_ok=True)
+                    st.save_pretrained(best_dir)
+                    tok.save_pretrained(best_dir)
+            if meter.early_stopped:
+                emit("log", msg=f"Early stopping triggered at step {step} (patience={meter.patience})")
+                break
+            if stopping(c):
+                break
+        if stopping(c) or meter.early_stopped:
+            break
+        start_batch = 0
     save_checkpoint(c, st, tok, {"kind": "hf", "base": c["student"]})
+    _persist_hf_state(c, update, meter, step, start_epoch, 0, total, data_seed, "distill")
     if not stopping(c):
         evaluate(st, tok, ev, d, c)
 
@@ -923,6 +1145,7 @@ def train(c):
         elif isinstance(e, ImportError):
             msg += " — ثبّت المتطلبات من الإعدادات > التدريب"
         emit("error", msg=msg); emit("log", msg=traceback.format_exc()[-800:])
+        sys.exit(1)
 
 def retrieve(paths, query, k=3, size=600):
     chunks = []
