@@ -6,6 +6,23 @@ import { toast } from '../store/useUiStore';
 import { useAppStore } from '../store/useAppStore';
 import { Button, Card, Field, Input, Textarea } from './ui';
 
+export function SaveCheckpointButton({ project }: { project: Project }) {
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.studio<boolean>('saveCheckpoint', { id: project.id });
+      toast('تم إرسال طلب حفظ نقطة التدريب الآن.', 'success');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <Button variant="soft" loading={busy} onClick={() => void save()}>حفظ نقطة الآن</Button>;
+}
+
 export function PauseTraining({ project }: { project: Project }) {
   const change = useAppStore(s => s.patchProject);
   const pause = async () => {

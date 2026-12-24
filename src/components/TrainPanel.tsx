@@ -1,52 +1,108 @@
 import { useState } from 'react';
-import { GraduationCap } from 'lucide-react';
+import { FolderOpen, GraduationCap } from 'lucide-react';
 import { formatBytes, formatDuration, useLibrary } from '../services/datasets';
+import { api } from '../services/bridge';
 import type { Project } from '../shared/types';
 import { formatNumber } from '../shared/utils';
 import { useAppStore } from '../store/useAppStore';
 import { toast } from '../store/useUiStore';
 import { DatasetPicker } from './DatasetPicker';
-import { Button, Field, Input, LossChart, Modal, Progress, Switch } from './ui';
+import { MetricsChart } from './MetricsChart';
+import { Button, Field, Input, Modal, Progress, Switch } from './ui';
 
 export function TrainModal({ project, onClose }: { project: Project; onClose: () => void }) {
   const patchProject = useAppStore((state) => state.patchProject);
   const startProject = useAppStore((state) => state.startProject);
   const cfg = project.cfg;
+  const isMedia = project.method === 'image' || project.method === 'audio';
   const [ids, setIds] = useState<string[]>(cfg.datasetIds || []);
-  const [epochs, setEpochs] = useState(Number(cfg.epochs) || 3);
-  const [batch, setBatch] = useState(Number(cfg.batch) || 4);
+  const [folder, setFolder] = useState<string>(cfg.data?.[0] || '');
+  const [epochs, setEpochs] = useState(Number(cfg.epochs) || (isMedia ? 8 : 3));
+  const [batch, setBatch] = useState(Number(cfg.batch) || (isMedia ? 8 : 4));
+  const [patience, setPatience] = useState(Number(cfg.early_stopping_patience) || 0);
+  const [maxCkpts, setMaxCkpts] = useState(Number(cfg.max_checkpoints) || 3);
+  const [ckptSteps, setCkptSteps] = useState(Number(cfg.checkpoint_steps) || 0);
   const canResume = !!project.out && (!!project.hasModel || project.status === 'stopped' || project.status === 'failed');
   const [resume, setResume] = useState(canResume);
   const [staged, setStaged] = useState(cfg.staged !== false);
   const library = useLibrary((state) => state.items);
   const chosen = library.filter((item) => ids.includes(item.id)).map((item) => item.category);
-  const canStage = chosen.includes('raw') && (chosen.includes('instruction') || chosen.includes('conversation'));
+  const canStage = !isMedia && chosen.includes('raw') && (chosen.includes('instruction') || chosen.includes('conversation'));
   const [continuous, setContinuous] = useState(false);
 
   const start = async () => {
-    if (!ids.length) { toast('اختر مجموعة بيانات واحدة على الأقل.', 'info'); return; }
+    if (isMedia) {
+      if (!folder.trim()) { toast('اختر مجلد بيانات التدريب أولاً.', 'info'); return; }
+      patchProject(project.id, {
+        cfg: {
+          ...cfg,
+          data: [folder.trim()],
+          continuous,
+          epochs: Math.max(1, epochs),
+          batch: Math.max(1, batch),
+          resume,
+          early_stopping_patience: Math.max(0, patience),
+          max_checkpoints: Math.max(1, maxCkpts),
+          checkpoint_steps: Math.max(0, ckptSteps),
+        },
+      });
+      onClose();
+      await startProject(project.id);
+      return;
+    }
+    if (!ids.length && !(cfg.data || []).length) { toast('اختر مجموعة بيانات واحدة على الأقل.', 'info'); return; }
     patchProject(project.id, {
       cfg: {
-        ...cfg, datasetIds: ids, skipPrevious: true, continuous, staged,
-        epochs: Math.max(1, epochs), batch: Math.max(1, batch), resume,
+        ...cfg,
+        datasetIds: ids,
+        skipPrevious: ids.length > 0,
+        continuous,
+        staged,
+        epochs: Math.max(1, epochs),
+        batch: Math.max(1, batch),
+        resume,
+        early_stopping_patience: Math.max(0, patience),
+        max_checkpoints: Math.max(1, maxCkpts),
+        checkpoint_steps: Math.max(0, ckptSteps),
       },
     });
     onClose();
     await startProject(project.id);
   };
+
   return (
     <Modal open title="تدريب النموذج" icon={GraduationCap} width={720} onClose={onClose} footer={<>
       <Button variant="ghost" onClick={onClose}>إلغاء</Button>
       <Button variant="primary" icon={GraduationCap} onClick={() => void start()}>بدء التدريب</Button>
     </>}>
-      <DatasetPicker value={ids} onChange={setIds} method={project.method} />
+      {isMedia ? (
+        <Field label="مجلد بيانات التدريب" hint={project.method === 'image' ? 'مجلد فرعي لكل فئة · JPG · PNG · WEBP · BMP' : 'مجلد فرعي لكل فئة · WAV · FLAC · OGG'}>
+          <div className="block-row">
+            <Button icon={FolderOpen} onClick={async () => { const dir = await api.pickDir(); if (dir) setFolder(dir); }}>اختيار المجلد</Button>
+            <small className="hint" dir="auto">{folder || 'لم يُختر مجلد بعد'}</small>
+          </div>
+        </Field>
+      ) : (
+        <DatasetPicker value={ids} onChange={setIds} method={project.method} />
+      )}
       {canStage && <div className="wz-toggle"><Switch checked={staged} onChange={setStaged} label="تدريب مرحلي" /><span>تدريب مرحلي: النصوص الخام أولاً، ثم الأسئلة والأجوبة</span></div>}
       <div className="two-col">
         <Field label="عدد الدورات" hint="كم مرة يمر النموذج على البيانات كاملة."><Input type="number" min={1} value={epochs} onChange={(e) => setEpochs(Number(e.target.value))} /></Field>
         <Field label="حجم الدفعة" hint="عدد الأمثلة في كل خطوة. قلّله إذا امتلأت الذاكرة."><Input type="number" min={1} value={batch} onChange={(e) => setBatch(Number(e.target.value))} /></Field>
       </div>
+      <div className="three-col">
+        <Field label="الإيقاف المبكر (Patience)" hint="0 = معطّل. يوقف التدريب عند عدم تحسن التحقق.">
+          <Input type="number" min={0} max={50} value={patience} onChange={(e) => setPatience(Number(e.target.value))} />
+        </Field>
+        <Field label="نقاط الحفظ المحتفظ بها" hint="الحد الأقصى لنسخ checkpoints.">
+          <Input type="number" min={1} max={20} value={maxCkpts} onChange={(e) => setMaxCkpts(Number(e.target.value))} />
+        </Field>
+        <Field label="الحفظ كل N خطوة" hint="0 = حفظ تلقائي حسب الوقت.">
+          <Input type="number" min={0} value={ckptSteps} onChange={(e) => setCkptSteps(Number(e.target.value))} />
+        </Field>
+      </div>
       <div className="wz-toggle"><Switch checked={continuous} onChange={setContinuous} label="تدريب مستمر" /><span>تدريب مستمر حتى أوقفه</span></div>
-      {canResume && <div className="wz-toggle"><Switch checked={resume} onChange={setResume} label="الاستئناف من آخر نقطة حفظ" /><span>الاستئناف من آخر نقطة حفظ (إيقافه يبدأ من جديد ويستبدل النموذج الحالي)</span></div>}
+      {canResume && <div className="wz-toggle"><Switch checked={resume} onChange={setResume} label="الاستئناف من آخر نقطة حفظ" /><span>الاستئناف من آخر نقطة حفظ (مع استعادة المحسن وسجل الرسوم)</span></div>}
     </Modal>
   );
 }
@@ -62,24 +118,53 @@ function TrainingSample({ text }: { text: string }) {
   );
 }
 
+function formatParams(n: number): string {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+  return String(n);
+}
+
 export function TrainMonitor({ project }: { project: Project }) {
   const m = project.metrics;
   const live = project.status === 'training';
+  const isMedia = project.method === 'image' || project.method === 'audio';
   const last = project.loss[project.loss.length - 1];
   const percent = project.total ? Math.min(100, (100 * project.step) / project.total) : 0;
+
   const main: Array<[string, string]> = [
     ['خسارة التدريب', last != null ? last.toFixed(4) : '—'],
     ['خسارة التحقق', m?.val_loss != null ? m.val_loss.toFixed(4) : '—'],
-    ['الحيرة (Perplexity)', m?.ppl != null ? m.ppl.toFixed(2) : '—'],
-    ['السرعة (توكن/ث)', m?.tps ? formatNumber(Math.round(m.tps)) : '—'],
+    isMedia
+      ? ['دقة التحقق', m?.val_acc != null ? `${(m.val_acc * 100).toFixed(1)}%` : '—']
+      : ['الحيرة (Perplexity)', m?.ppl != null ? m.ppl.toFixed(2) : '—'],
+    isMedia
+      ? ['السرعة (عينة/ث)', m?.sps ? m.sps.toFixed(1) : '—']
+      : ['السرعة (توكن/ث)', m?.tps ? formatNumber(Math.round(m.tps)) : '—'],
   ];
+
   const details: Array<[string, string]> = [
     ['الدورة', m?.epoch ? `${m.epoch} / ${m.epochs}` : '—'],
-    ['التوكنات المعالجة', m?.tokens ? formatNumber(m.tokens) : '—'],
+    ...(m?.params != null ? [['المعاملات', formatParams(m.params)] as [string, string]] : []),
+    ...(m?.trainable_params != null ? [['القابلة للتدريب', formatParams(m.trainable_params)] as [string, string]] : []),
+    ...(m?.lr != null ? [['معدل التعلم', m.lr < 0.001 ? m.lr.toExponential(2) : m.lr.toFixed(5)] as [string, string]] : []),
+    ...(m?.grad_norm != null ? [['Gradient Norm', m.grad_norm.toFixed(3)] as [string, string]] : []),
+    ...(m?.batch_size != null ? [['حجم الدفعة', String(m.batch_size)] as [string, string]] : []),
+    ...(m?.ctx != null ? [['طول السياق', formatNumber(m.ctx)] as [string, string]] : []),
+    ...(m?.best_loss != null ? [['أقل خسارة تدريب', m.best_loss.toFixed(4)] as [string, string]] : []),
+    ...(m?.best_val_loss != null ? [['أقل خسارة تحقق', m.best_val_loss.toFixed(4)] as [string, string]] : []),
+    ...(m?.best_step ? [['أفضل خطوة', `#${formatNumber(m.best_step)}`] as [string, string]] : []),
+    ...(m?.samples ? [['العينات المعالجة', formatNumber(m.samples)] as [string, string]] : []),
+    ...(m?.tokens ? [['التوكنات المعالجة', formatNumber(m.tokens)] as [string, string]] : []),
+    ...(m?.data_bytes ? [['حجم البيانات', formatBytes(m.data_bytes)] as [string, string]] : []),
+    ...(m?.last_checkpoint_step ? [['آخر نقطة حفظ', `#${formatNumber(m.last_checkpoint_step)}`] as [string, string]] : []),
     ['المنقضي', formatDuration(m?.elapsed)],
     ...(m?.vram ? [['VRAM', `${formatBytes(m.vram)} / ${formatBytes(m.vram_total || 0)}`] as [string, string]] : []),
     ...(m?.ram ? [['RAM', formatBytes(m.ram)] as [string, string]] : []),
+    ...(m?.gpu_temp != null ? [['حرارة GPU', `${m.gpu_temp}°C`] as [string, string]] : []),
+    ...(m?.gpu_power != null ? [['طاقة GPU', `${m.gpu_power}W`] as [string, string]] : []),
   ];
+
   return (
     <div className="tm">
       {live && (
@@ -94,6 +179,9 @@ export function TrainMonitor({ project }: { project: Project }) {
           <Progress value={percent} />
         </div>
       )}
+      {m?.early_stopped && (
+        <div className="resume-note">توقف التدريب تلقائياً بواسطة الإيقاف المبكر (Early Stopping) وحُفظت أفضل نسخة.</div>
+      )}
       <div className="tm-main">
         {main.map(([label, value]) => <div key={label}><span className="tm-label">{label}</span><b dir="ltr">{value}</b></div>)}
       </div>
@@ -101,11 +189,8 @@ export function TrainMonitor({ project }: { project: Project }) {
         {details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd dir="ltr">{value}</dd></div>)}
       </dl>
       {live && m?.sample && <TrainingSample text={m.sample} />}
-      {project.loss.length > 1 && (
-        <div className="tm-charts">
-          <div><span className="tm-label">خسارة التدريب</span><LossChart values={project.loss.slice(-240)} height={120} /></div>
-          {(m?.history?.length || 0) > 1 && <div><span className="tm-label">خسارة التحقق</span><LossChart values={m!.history!} height={120} /></div>}
-        </div>
+      {(project.loss.length > 1 || (m?.series?.length || 0) > 1) && (
+        <MetricsChart project={project} />
       )}
     </div>
   );
