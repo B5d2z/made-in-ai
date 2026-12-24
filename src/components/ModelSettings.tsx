@@ -3,10 +3,11 @@ import { Save, SlidersHorizontal } from 'lucide-react';
 import type { Project, ProjectCfg } from '../shared/types';
 import { METHOD_LABEL } from '../shared/catalog';
 import { formatBytes, formatNumber } from '../shared/utils';
+import { HIDDEN_CONFIG_KEYS, configHint, configLabel } from '../shared/configLabels';
 import { api } from '../services/bridge';
 import { useAppStore } from '../store/useAppStore';
 import { toast } from '../store/useUiStore';
-import { Button, Card, CardHead, Field, Input, KeyValue } from './ui';
+import { Button, Card, CardHead, Field, Input, KeyValue, Spinner } from './ui';
 
 type LayerRow = { name: string; shape: number[]; params: number; trainable: boolean };
 type ModelInfo = {
@@ -53,6 +54,8 @@ const STRUCTURAL = new Set(['arch', 'layers', 'hidden', 'heads', 'base', 'teache
 export function ModelSettings({ project }: { project: Project }) {
   const patchProject = useAppStore((state) => state.patchProject);
   const [info, setInfo] = useState<ModelInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [draft, setDraft] = useState<ProjectCfg>(project.cfg);
   const started = !!project.out || project.status === 'training' || project.status === 'ready' || !!project.hasModel;
   const cfg = project.cfg;
@@ -61,9 +64,18 @@ export function ModelSettings({ project }: { project: Project }) {
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setLoadError('');
     void api.studio<ModelInfo>('modelInfo', { cfg: project.cfg, out: project.out }).then((data) => {
-      if (active) setInfo(data);
-    }).catch(() => { if (active) setInfo(null); });
+      if (!active) return;
+      setInfo(data);
+      setLoading(false);
+    }).catch((error) => {
+      if (!active) return;
+      setInfo(null);
+      setLoadError(error instanceof Error ? error.message : 'تعذّر حساب تفاصيل النموذج.');
+      setLoading(false);
+    });
     return () => { active = false; };
   }, [project.id, project.out, project.cfg, project.metrics?.params]);
 
@@ -81,7 +93,14 @@ export function ModelSettings({ project }: { project: Project }) {
       'system',
     ]);
     Object.keys(cfg).forEach((key) => keys.add(key));
-    return [...keys].filter((key) => cfg[key] !== undefined || ['method', 'lr', 'epochs', 'batch'].includes(key));
+    return [...keys].filter((key) => {
+      if (HIDDEN_CONFIG_KEYS.has(key)) return false;
+      const value = cfg[key];
+      if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) {
+        return ['method', 'lr', 'epochs', 'batch'].includes(key);
+      }
+      return true;
+    });
   }, [cfg]);
 
   const save = () => {
@@ -92,7 +111,13 @@ export function ModelSettings({ project }: { project: Project }) {
   return (
     <div className="detail-main">
       <Card>
-        <CardHead title="إعدادات النموذج" icon={SlidersHorizontal} hint={info?.estimated ? 'تقدير من الإعدادات' : 'محسوب من النموذج المحفوظ'} />
+        <CardHead
+          title="إعدادات النموذج"
+          icon={SlidersHorizontal}
+          hint={loading ? 'جارٍ حساب تفاصيل النموذج...' : loadError ? 'تعذّر قراءة النموذج المحفوظ' : info?.estimated ? 'تقدير من الإعدادات' : 'محسوب من النموذج المحفوظ'}
+        />
+        {loading && <p className="hint"><Spinner size={14} /> جارٍ حساب تفاصيل النموذج...</p>}
+        {loadError && !loading && <p className="hint">{loadError}</p>}
         <div className="metric-strip four">
           <div><small>المعاملات الكلية</small><b dir="ltr">{formatParamCount(info?.params ?? project.metrics?.params)}</b></div>
           <div><small>المعاملات القابلة للتدريب</small><b dir="ltr">{formatParamCount(info?.trainable_params ?? project.metrics?.trainable_params)}</b></div>
@@ -112,25 +137,27 @@ export function ModelSettings({ project }: { project: Project }) {
 
       <Card>
         <CardHead title="كل إعدادات المشروع" icon={SlidersHorizontal} actions={<Button size="sm" variant="primary" icon={Save} onClick={save}>حفظ الإعدادات</Button>} />
-        <div className="kv-list">
+        <div className="model-settings-grid">
           {fields.map((key) => {
             const editable = EDITABLE_BEFORE_TRAIN.has(key) && !(started && STRUCTURAL.has(key));
             const locked = started && (STRUCTURAL.has(key) || !EDITABLE_BEFORE_TRAIN.has(key));
+            const label = configLabel(key);
+            const hint = started && !EDITABLE_BEFORE_TRAIN.has(key) ? 'لا يمكن تعديل هذا الحقل بعد بدء التدريب.' : configHint(key);
             if (!editable || locked && STRUCTURAL.has(key)) {
-              return <KeyValue key={key} label={key} mono>{shown(cfg[key])}</KeyValue>;
+              return <KeyValue key={key} label={label} mono>{shown(cfg[key])}</KeyValue>;
             }
             if (typeof cfg[key] === 'boolean' || typeof draft[key] === 'boolean') {
               return (
-                <Field key={key} label={key} hint={started && !EDITABLE_BEFORE_TRAIN.has(key) ? 'لا يمكن تعديل هذا الحقل بعد بدء التدريب.' : undefined}>
-                  <Input value={String(!!draft[key])} onChange={(e) => setDraft({ ...draft, [key]: e.target.value === 'true' })} disabled={started && !EDITABLE_BEFORE_TRAIN.has(key)} />
+                <Field key={key} label={label} hint={hint}>
+                  <Input value={draft[key] ? 'مفعّل' : 'معطّل'} onChange={(e) => setDraft({ ...draft, [key]: e.target.value === 'مفعّل' || e.target.value === 'true' })} disabled={started && !EDITABLE_BEFORE_TRAIN.has(key)} />
                 </Field>
               );
             }
             if (typeof cfg[key] === 'object') {
-              return <KeyValue key={key} label={key} mono>{shown(cfg[key])}</KeyValue>;
+              return <KeyValue key={key} label={label} mono>{shown(cfg[key])}</KeyValue>;
             }
             return (
-              <Field key={key} label={key} hint={started && !EDITABLE_BEFORE_TRAIN.has(key) ? 'لا يمكن تعديل هذا الحقل بعد بدء التدريب.' : undefined}>
+              <Field key={key} label={label} hint={hint}>
                 <Input
                   dir="ltr"
                   value={draft[key] == null ? '' : String(draft[key])}

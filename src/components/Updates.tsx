@@ -151,7 +151,7 @@ export function UpdateHost() {
   return (
     <>
       <Modal open={dialog} title="تحديث التطبيق" icon={ArrowUpCircle} width={490} onClose={close}
-        footer={<div className="profile-actions">
+        footer={<div className="profile-actions update-foot">
           {!installing && <Button variant="ghost" onClick={close}>إغلاق</Button>}
           {status === 'available'
             ? <Button icon={Download} variant="primary" onClick={() => void install()}>تثبيت وإعادة التشغيل</Button>
@@ -159,16 +159,16 @@ export function UpdateHost() {
                 {installing ? 'جارٍ التجهيز…' : 'التحقق من التحديثات'}
               </Button>}
         </div>}>
-        <div className="update-meta" dir="ltr">MADE IN AI · v{BRAND.version}</div>
+        <div className="update-meta">MADE IN AI · v{BRAND.version}</div>
         <Status />
         {status === 'available' && <p className="hint">سيتم تحديث ملفات التطبيق من GitHub وإعادة تشغيله. احفظ عملك أولاً، بما فيه المحادثات المؤقتة.</p>}
       </Modal>
       <Modal open={!!news && !dialog && !tour} title={`ما الجديد؟ · ${BRAND.version}`} icon={Sparkles} width={540} onClose={dismiss}
-        footer={<div className="profile-actions">
+        footer={<div className="profile-actions update-foot">
           <Button variant="ghost" onClick={dismiss}>إغلاق</Button>
           <Button variant="primary" onClick={dismiss}>متابعة</Button>
         </div>}>
-        <div className="update-meta" dir="ltr">MADE IN AI · v{BRAND.version}</div>
+        <div className="update-meta">MADE IN AI · v{BRAND.version}</div>
         <div className="update-news" dir={getLocale() === 'en' ? 'ltr' : 'rtl'}>
           {news?.features.map((feature, index) => <p key={index}><CheckCircle2 size={17} />{feature[getLocale()]}</p>)}
           <p><CheckCircle2 size={17} />تحسينات في الأداء والاستقرار وحلّ بعض المشكلات.</p>

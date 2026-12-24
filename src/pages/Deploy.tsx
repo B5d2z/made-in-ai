@@ -170,7 +170,13 @@ export function Deploy() {
                           <span className="deploy-row-sub ltr">{base || '—'}</span>
                           <span className="deploy-row-meta">
                             <span>Loss <b dir="ltr">{project.ev ? project.ev.loss.toFixed(4) : '—'}</b></span>
-                            <span>Perplexity <b dir="ltr">{project.ev ? project.ev.ppl.toFixed(2) : '—'}</b></span>
+                            {['image', 'audio'].includes(project.method) ? (
+                              <span>الدقة <b dir="ltr">{project.ev?.accuracy != null ? `${(project.ev.accuracy * 100).toFixed(1)}%` : '—'}</b></span>
+                            ) : project.method === 'detect' ? (
+                              <span>mAP50 <b dir="ltr">{project.ev?.map50 != null ? project.ev.map50.toFixed(3) : '—'}</b></span>
+                            ) : (
+                              <span>Perplexity <b dir="ltr">{project.ev ? project.ev.ppl.toFixed(2) : '—'}</b></span>
+                            )}
                             <span>خطوات <b dir="ltr">{project.total || project.step || '—'}</b></span>
                             <span>اكتمل {relativeTime(project.updated)}</span>
                           </span>
@@ -180,9 +186,9 @@ export function Deploy() {
                         <Button variant="primary" size="sm" icon={Rocket} onClick={() => void handleExport(project)}>تصدير</Button>
                         {!['image', 'audio', 'detect'].includes(project.method) && (
                           <>
-                            <Button size="sm" onClick={() => void handleFormatExport(project, 'safetensors')}>SafeTensors</Button>
-                            <Button size="sm" onClick={() => void handleFormatExport(project, 'torchscript')}>TorchScript</Button>
-                            <Button size="sm" onClick={() => void handleFormatExport(project, 'onnx')}>ONNX</Button>
+                            <Button size="sm" title="سيُطلب اختيار مجلد الوجهة" onClick={() => void handleFormatExport(project, 'safetensors')}>SafeTensors</Button>
+                            <Button size="sm" title="سيُطلب اختيار مجلد الوجهة" onClick={() => void handleFormatExport(project, 'torchscript')}>TorchScript</Button>
+                            <Button size="sm" title="سيُطلب اختيار مجلد الوجهة" onClick={() => void handleFormatExport(project, 'onnx')}>ONNX</Button>
                           </>
                         )}
                         <Button size="sm" icon={FolderOpen} onClick={() => void openFolder(project)}>فتح المجلد</Button>
@@ -192,7 +198,7 @@ export function Deploy() {
                       {active && project.out && (
                         <div className="deploy-row-path">
                           <FileJson size={13} />
-                          <code className="ltr" title={project.out}>{project.out}</code>
+                          <code className="ltr" dir="ltr" title={project.out}>{project.out}</code>
                         </div>
                       )}
                     </article>
@@ -236,7 +242,12 @@ export function Deploy() {
                 }}>إيقاف</Button>
               </div>
               {selected?.out && (
-                <pre className="deploy-code ltr"><code>{`curl -s http://127.0.0.1:${apiPort}/generate -H "Content-Type: application/json" -d "{\\"dir\\":\\"${selected.out}\\",\\"text\\":\\"Hello\\"}"`}</code></pre>
+                <>
+                  <div className="row-actions">
+                    <Button size="sm" variant="ghost" icon={Copy} onClick={() => void copy(`curl -s http://127.0.0.1:${apiPort}/generate -H "Content-Type: application/json" -d "{\\"dir\\":\\"${selected.out}\\",\\"text\\":\\"Hello\\"}"`, 'أمر curl')}>نسخ الأمر</Button>
+                  </div>
+                  <pre className="deploy-code deploy-curl ltr" dir="ltr"><code>{`curl -s http://127.0.0.1:${apiPort}/generate -H "Content-Type: application/json" -d "{\\"dir\\":\\"${selected.out}\\",\\"text\\":\\"Hello\\"}"`}</code></pre>
+                </>
               )}
             </Card>
             <Card>

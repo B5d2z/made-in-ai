@@ -41,7 +41,7 @@ export function Dashboard() {
   const chatProjectId = useAppStore((state) => state.chatTrainingProjectId);
   const openTour = useUiStore((state) => state.openTour);
 
-  useEffect(() => { void loadHwInfo(); }, [loadHwInfo]);
+  useEffect(() => { if (!hwInfo) void loadHwInfo(); }, [hwInfo, loadHwInfo]);
 
   const stats = useMemo(() => {
     const training = projects.filter((project) => project.status === 'training');
@@ -106,7 +106,7 @@ export function Dashboard() {
   const steps = [
     { label: 'ربط مزود API واختيار نموذج', done: stats.withModels.length > 0, to: '/providers' },
     { label: 'إنشاء مشروع واختيار طريقة البناء', done: projects.length > 0, to: '/new' },
-    { label: 'إضافة بيانات أو أمثلة محادثة', done: datasets.length > 0 || stats.pairs > 0, to: '/datasets' },
+    { label: 'إضافة بيانات أو أمثلة محادثة', done: datasets.length > 0 || stats.pairs > 0 || projects.some((project) => (project.cfg.data || []).length > 0 || (project.cfg.datasetIds || []).length > 0 || (project.cfg.pairs || []).length > 0), to: '/datasets' },
     { label: 'تدريب نموذج واختباره', done: stats.readyModels.length > 0, to: '/projects' },
   ];
   const doneCount = steps.filter((step) => step.done).length;

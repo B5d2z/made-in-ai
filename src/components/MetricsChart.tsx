@@ -213,8 +213,9 @@ export function MetricsChart({ project }: { project: Project }) {
       </div>
 
       <div className="mc-subbar">
-        <div className="mc-range">
+        <div className="mc-range" dir="ltr">
           <span className="tm-label">نطاق الخطوات</span>
+          <span className="tm-label">من</span>
           <Input
             type="number"
             dir="ltr"
@@ -223,7 +224,7 @@ export function MetricsChart({ project }: { project: Project }) {
             onChange={(e) => { setCustomStart(e.target.value); setPreset('custom'); }}
             aria-label="من خطوة"
           />
-          <span className="tm-label">—</span>
+          <span className="tm-label">إلى</span>
           <Input
             type="number"
             dir="ltr"
@@ -235,7 +236,10 @@ export function MetricsChart({ project }: { project: Project }) {
         </div>
         <div className="mc-actions">
           {view === 'loss' && hasVal && (
-            <Switch checked={overlayVal} onChange={setOverlayVal} label="دمج خسارة التحقق" />
+            <label className="mc-toggle">
+              <Switch checked={overlayVal} onChange={setOverlayVal} label="دمج خسارة التحقق" />
+              <span>دمج خسارة التحقق</span>
+            </label>
           )}
           <Button
             size="sm"
