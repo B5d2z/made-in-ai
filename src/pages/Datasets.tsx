@@ -5,6 +5,7 @@ import { DataWizard, type WizardProps } from '../components/DataWizard';
 import { DatasetDetails } from '../components/DatasetDetails';
 import { DatasetViewer } from '../components/DatasetViewer';
 import { GenerateFromBank } from '../components/GenerateFromBank';
+import { AnnotationStudio } from '../components/AnnotationStudio';
 import { Button, Card, EmptyState, Field, Input, Modal, Progress, Segmented, Tag } from '../components/ui';
 import { api } from '../services/bridge';
 import { CATEGORY_LABEL, KIND_LABEL, LANGUAGE_LABEL, METHOD_LABEL, SOURCE_LABEL, trainingKinds, formatBytes, runJob, useLibrary, problem } from '../services/datasets';
@@ -41,6 +42,8 @@ export function Datasets() {
   const [selected, setSelected] = useState<string[]>([]);
   const [naming, setNaming] = useState<{ title: string; value: string; apply: (value: string) => Promise<unknown> } | null>(null);
   const [task, setTask] = useState<{ label: string; percent: number } | null>(null);
+  const [annotate, setAnnotate] = useState(false);
+  const [annotateFolder, setAnnotateFolder] = useState('');
 
   useEffect(() => { void refresh().then(adoptLegacy); }, [refresh]);
 
@@ -81,6 +84,7 @@ export function Datasets() {
         </div>
         <div className="head-actions">
           <Button icon={Wand2} onClick={() => setWizard({ converter: true })}>محوّل البيانات</Button>
+          <Button icon={Pencil} onClick={() => setAnnotate((v) => !v)}>محرر توصيف العناصر</Button>
           <Button variant="primary" icon={PlusCircle} onClick={() => setWizard({})}>إضافة بيانات</Button>
         </div>
       </div>
@@ -99,6 +103,11 @@ export function Datasets() {
         {selected.length > 1 && <Button size="sm" icon={Merge} onClick={merge}>{`دمج ${selected.length}`}</Button>}
       </div>
       {task && <div className="wz-progress"><Progress value={task.percent} /><span className="hint">{`${task.label} · ${Math.round(task.percent)}%`}</span></div>}
+      {annotate && (
+        <Card>
+          <AnnotationStudio folder={annotateFolder} onFolder={setAnnotateFolder} />
+        </Card>
+      )}
 
       {loaded && !shown.length ? (
         <Card className="fill-card">

@@ -4,13 +4,15 @@ import { BankTest } from '../components/BankTest';
 import { TrainModal, TrainMonitor } from '../components/TrainPanel';
 import { ModelDate, PauseTraining, ProjectTools, SaveCheckpointButton } from '../components/ProjectTools';
 import { MediaEvalPanel } from '../components/MediaEvalPanel';
+import { DetectEvalPanel } from '../components/DetectEvalPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Activity, BookOpen, CircleAlert, CircleCheck, CirclePlay, Copy, FileJson, FlaskConical, FolderOpen, GraduationCap,
   Info, Layers, MessagesSquare, Pencil, Rocket, ScrollText, Square, Trash2, TriangleAlert, type LucideIcon,
 } from 'lucide-react';
-import { BackLink, Button, Card, CardHead, EmptyState, Field, Input, KeyValue, LossChart, MethodBadge, Modal, StatusBadge, Tag } from '../components/ui';
+import { BackLink, Button, Card, CardHead, EmptyState, Field, Input, KeyValue, LossChart, MethodBadge, Modal, Segmented, StatusBadge, Tag } from '../components/ui';
+import { ModelSettings } from '../components/ModelSettings';
 import { BRAND, METHOD_LABEL, isLearnable } from '../shared/catalog';
 import type { Project } from '../shared/types';
 import { cx, formatDate, relativeTime } from '../shared/utils';
@@ -119,6 +121,7 @@ export function ProjectDetail() {
   const setChatTrainingProject = useAppStore((state) => state.setChatTrainingProject);
   const logRef = useRef<HTMLPreElement>(null);
   const [trainOpen, setTrainOpen] = useState(false);
+  const [tab, setTab] = useState<'overview' | 'settings' | 'training' | 'checkpoints' | 'data' | 'test' | 'logs'>('overview');
 
   useEffect(() => {
     const element = logRef.current;
@@ -240,7 +243,7 @@ export function ProjectDetail() {
             )}
             {project.hasModel && !training && (
               <>
-                {!['image','audio'].includes(project.method) && <Button icon={FlaskConical} onClick={() => navigate(`/test?model=${project.id}`)}>اختبار النموذج</Button>}
+                {!['image','audio','detect'].includes(project.method) && <Button icon={FlaskConical} onClick={() => navigate(`/test?model=${project.id}`)}>اختبار النموذج</Button>}
                 <Button icon={Rocket} onClick={() => void exportProject(project.id)}>تصدير</Button>
               </>
             )}
@@ -249,14 +252,33 @@ export function ProjectDetail() {
         </div>
       </div>
 
-      <div className="detail-layout">
+      <div className="detail-tabs">
+        <Segmented
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'overview', label: 'نظرة عامة' },
+            { value: 'settings', label: 'إعدادات النموذج' },
+            { value: 'training', label: 'التدريب والرسوم' },
+            { value: 'checkpoints', label: 'نقاط الحفظ' },
+            { value: 'data', label: 'البيانات' },
+            { value: 'test', label: 'الاختبار' },
+            { value: 'logs', label: 'السجل' },
+          ]}
+        />
+      </div>
+
+      {tab === 'settings' && <ModelSettings project={project} />}
+
+      <div className="detail-layout" hidden={tab === 'settings'}>
         <div className="detail-main">
-          {training && !!cfg.continuous && <p className="hint">تدريب مستمر · اضغط إيقاف لحفظ النموذج</p>}
-          {!training && project.hasModel && project.out && project.method === 'scratch' && <Grow project={project} key={project.id}/>}
-          {ready && project.out && <MediaEvalPanel key={`eval-${project.id}`} project={project} />}
-          {ready && project.out && <ProjectTools key={project.id} project={project} />}
-          {project.hasModel && !training && project.out && !['image','audio'].includes(project.method) && <BankTest key={`test-${project.id}`} project={project} />}
-          <Card className={cx('train-card', training && 'is-training')}>
+          {tab === 'overview' && training && !!cfg.continuous && <p className="hint">تدريب مستمر · اضغط إيقاف لحفظ النموذج</p>}
+          {tab === 'overview' && !training && project.hasModel && project.out && project.method === 'scratch' && <Grow project={project} key={project.id}/>}
+          {tab === 'test' && ready && project.out && project.method === 'detect' && <DetectEvalPanel key={`detect-${project.id}`} project={project} />}
+          {tab === 'test' && ready && project.out && project.method !== 'detect' && <MediaEvalPanel key={`eval-${project.id}`} project={project} />}
+          {tab === 'checkpoints' && ready && project.out && <ProjectTools key={project.id} project={project} />}
+          {tab === 'test' && project.hasModel && !training && project.out && !['image','audio','detect'].includes(project.method) && <BankTest key={`test-${project.id}`} project={project} />}
+          {(tab === 'training' || tab === 'overview' || tab === 'logs') && (<Card className={cx('train-card', training && 'is-training')}>
             <CardHead
               title={training && project.paused ? 'متوقف مؤقتاً' : training ? 'التدريب قيد التنفيذ' : ready ? (project.hasModel ? 'نتيجة التدريب' : 'حالة المشروع') : 'لوحة التدريب'}
               icon={Activity}
@@ -314,9 +336,9 @@ export function ProjectDetail() {
                 <pre className="train-log ltr">{logTail.join('\n')}</pre>
               </details>
             )}
-          </Card>
+          </Card>)}
 
-          {learnable && (
+          {tab === 'data' && learnable && (
             <Card className="detail-teach">
               <CardHead
                 title="التدريب بالمحادثة"
@@ -352,7 +374,7 @@ export function ProjectDetail() {
           )}
         </div>
 
-        <aside className="detail-side">
+        <aside className="detail-side" hidden={tab !== 'overview' && tab !== 'data'}>
           <Card>
             <CardHead title="الإعدادات" icon={Layers} />
             <div className="kv-list">
@@ -406,6 +428,8 @@ export function ProjectDetail() {
                   <KeyValue label="الإيقاف المبكر" mono>{`patience=${cfg.early_stopping_patience}`}</KeyValue>
                 )}
                 {project.method === 'none' && !project.hasModel && <KeyValue label="النموذج">غير مطلوب — RAG فقط</KeyValue>}
+              {project.metrics?.params != null && <KeyValue label="المعاملات الكلية" mono>{String(project.metrics.params)}</KeyValue>}
+              {project.metrics?.trainable_params != null && <KeyValue label="المعاملات القابلة للتدريب" mono>{String(project.metrics.trainable_params)}</KeyValue>}
             </div>
             {typeof cfg.system === 'string' && cfg.system && (
               <div className="system-note">

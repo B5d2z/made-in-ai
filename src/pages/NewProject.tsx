@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { DatasetPicker } from '../components/DatasetPicker';
 import { ImageTrainingConfig } from '../components/ImageTrainingConfig';
 import { AudioTrainingConfig } from '../components/AudioTrainingConfig';
+import { DetectionTrainingConfig } from '../components/DetectionTrainingConfig';
 import { Hardware } from '../components/Hardware';
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, CircleAlert, CircleCheck, FileJson, FolderOpen, Plus, Rocket, Save,
@@ -145,7 +146,7 @@ export function NewProject() {
   const [form, setForm] = useState<NewProjectForm>(() => {
     const params = new URLSearchParams(location.search);
     const pt = params.get('type');
-    if (pt === 'image_classification' || pt === 'audio_classification' || pt === 'text_llm') {
+    if (pt === 'image_classification' || pt === 'audio_classification' || pt === 'text_llm' || pt === 'object_detection') {
       return initialNewProjectForm(pt);
     }
     return initialNewProjectForm('text_llm');
@@ -183,6 +184,7 @@ export function NewProject() {
     void api.studio<MediaCapabilities>('mediaCaps').then((c) => { if (active) setMediaCaps(c); }).catch(() => {});
     return () => { active = false; };
   }, []);
+  const isDetect = form.projectType === 'object_detection';
   const isMedia = form.projectType === 'image_classification' || form.projectType === 'audio_classification';
   const isImage = form.projectType === 'image_classification';
   const typeCard = PROJECT_TYPE_CARDS.find((item) => item.id === form.projectType) || PROJECT_TYPE_CARDS[0];
@@ -198,7 +200,7 @@ export function NewProject() {
   const payload = useMemo(() => buildProjectPayload(form, generated), [form, generated]);
   const usableList = useMemo(() => usableProviders(providers), [providers]);
   const docCount = form.ragDocs.length;
-  const needsDocsInStep3 = !isMedia && form.method === 'rag';
+  const needsDocsInStep3 = !isMedia && !isDetect && form.method === 'rag';
   const scratchEstimate = useMemo(() => estimateScratch(form.scratch.layers, form.scratch.hidden, form.scratch.ctx, form.scratch.batch), [form.scratch]);
 
   const setMethod = (method: NewProjectForm['method']) => {
@@ -263,7 +265,7 @@ export function NewProject() {
   };
 
   const validateStep1 = (): string | null => {
-    if (isMedia) {
+    if (isMedia || isDetect) {
       const lr = Number.parseFloat(form.media.lr);
       if (!Number.isFinite(lr) || lr <= 0) return 'معدل التعلم غير صالح. مثال صحيح: 0.001';
       return null;
@@ -360,42 +362,55 @@ export function NewProject() {
 
   const summary = useMemo(() => {
     const lines: Array<{ label: string; value: string }> = [];
-    const methodKey = form.method === 'distill' ? 'distill' : payload.ok ? String(payload.cfg.method) : form.method === 'rag' ? 'none' : form.method;
+    const methodKey = isDetect ? 'detect' : isMedia ? (isImage ? 'image' : 'audio') : form.method === 'distill' ? 'distill' : payload.ok ? String(payload.cfg.method) : form.method === 'rag' ? 'none' : form.method;
     const fallbackTitle = METHOD_CARDS.find((item) => item.id === form.method)?.title || form.method;
     lines.push({ label: 'الطريقة', value: METHOD_LABEL[methodKey] || fallbackTitle });
-    if (form.method !== 'rag') {
+    if (isDetect) {
+      lines.push({ label: 'مكتبة التدريب', value: 'PyTorch' });
+      lines.push({ label: 'المعمارية', value: form.media.detectArch });
+      lines.push({ label: 'أبعاد الصورة', value: `${form.media.size}px` });
+      lines.push({ label: 'الدورات · batch', value: `${form.media.epochs} · ${form.media.batch}` });
+      lines.push({ label: 'معدل التعلم', value: form.media.lr || '—' });
+      lines.push({ label: 'حد الثقة / IoU', value: `${form.media.conf} / ${form.media.iou}` });
+    } else if (isMedia) {
+      lines.push({ label: 'مكتبة التدريب', value: form.engine === 'torch' ? 'PyTorch' : 'Accelerate' });
+      lines.push({ label: 'المعمارية', value: isImage ? form.media.imageArch : form.media.audioArch });
+      lines.push({ label: isImage ? 'أبعاد الصورة' : 'معدل العينات', value: isImage ? `${form.media.size}px` : `${form.media.sampleRate} Hz` });
+      lines.push({ label: 'الدورات · batch', value: `${form.media.epochs} · ${form.media.batch}` });
+      lines.push({ label: 'معدل التعلم', value: form.media.lr || '—' });
+    } else if (form.method !== 'rag') {
       lines.push({ label: 'مكتبة التدريب', value: form.engine === 'torch' ? 'PyTorch' : 'Accelerate' });
       if (form.method !== 'scratch') lines.push({ label: 'السياق', value: String(form.context) });
     }
-    if (form.method === 'finetune') {
+    if (!isMedia && !isDetect && form.method === 'finetune') {
       const ft = form.finetune;
       if (ft.base.trim()) lines.push({ label: 'النموذج الأساسي', value: ft.base.trim() });
       lines.push({ label: 'نوع التدريب', value: ft.type === 'full' ? 'Full FT' : ft.type === 'qlora' ? 'QLoRA' : 'LoRA' });
       if (ft.type !== 'full') lines.push({ label: 'Rank / Alpha', value: `${ft.rank} / ${ft.alpha}` });
       lines.push({ label: 'الدورات · batch', value: `${ft.epochs} · ${ft.batch}` });
       lines.push({ label: 'معدل التعلم', value: ft.lr || '—' });
-    } else if (form.method === 'scratch') {
+    } else if (!isMedia && !isDetect && form.method === 'scratch') {
       lines.push({ label: 'المعمارية', value: `${form.scratch.layers} طبقات · ${form.scratch.hidden} خفية · ${form.scratch.heads} رؤوس` });
       lines.push({ label: 'السياق', value: `${form.scratch.ctx} رمز` });
       lines.push({ label: 'المعاملات (تقديري)', value: `${scratchEstimate.paramsLabel} · ~${scratchEstimate.memoryGB} GB` });
-    } else if (form.method === 'distill') {
+    } else if (!isMedia && !isDetect && form.method === 'distill') {
       const dist = form.distill;
       lines.push({ label: 'نمط التقطير', value: dist.mode === 'local' ? 'محلي' : 'عبر API' });
       if (dist.mode === 'api') lines.push({ label: 'نوع التدريب', value: 'LoRA على الطالب' });
       lines.push({ label: 'المعلّم', value: dist.mode === 'local' ? (dist.teacher || '—') : (dist.teacherModel || '—') });
       if (dist.student.trim()) lines.push({ label: 'الطالب', value: dist.student.trim() });
       if (dist.mode === 'api') lines.push({ label: 'الأمثلة المولّدة', value: `${generated.length} مثال` });
-    } else {
+    } else if (!isMedia && !isDetect) {
       if (form.rag.base.trim()) lines.push({ label: 'النموذج الأساسي', value: form.rag.base.trim() });
       lines.push({ label: 'الاسترجاع', value: `أفضل ${form.rag.topk} مقطعاً · ${form.rag.size} رمز` });
     }
-    if (form.persona.enabled) lines.push({ label: 'الشخصية', value: `${form.persona.dialect} · ${form.persona.traits.join('، ') || 'طبيعي'}` });
-    if (form.dpoEnabled && validDpoCount > 0) lines.push({ label: 'أزواج DPO', value: `${validDpoCount} زوج` });
-    if (needExtrasRag(form)) lines.push({ label: 'RAG', value: `${form.ragDocs.length} ملف معرفة` });
+    if (!isMedia && !isDetect && form.persona.enabled) lines.push({ label: 'الشخصية', value: `${form.persona.dialect} · ${form.persona.traits.join('، ') || 'طبيعي'}` });
+    if (!isMedia && !isDetect && form.dpoEnabled && validDpoCount > 0) lines.push({ label: 'أزواج DPO', value: `${validDpoCount} زوج` });
+    if (!isMedia && !isDetect && needExtrasRag(form)) lines.push({ label: 'RAG', value: `${form.ragDocs.length} ملف معرفة` });
     if (needsDocsInStep3 && docCount > 0) lines.push({ label: 'ملفات المعرفة', value: `${docCount} ملف` });
-    lines.push({ label: 'بيانات التدريب', value: `${form.datasetIds.length} مجموعة` });
+    lines.push({ label: 'بيانات التدريب', value: isMedia || isDetect ? (form.media.folder ? 'مجلد محدد' : 'غير محدد') : `${form.datasetIds.length} مجموعة` });
     return lines;
-  }, [form, isMedia, isImage, generated, payload, scratchEstimate, validDpoCount, docCount, needsDocsInStep3]);
+  }, [form, isMedia, isImage, isDetect, generated, payload, scratchEstimate, validDpoCount, docCount, needsDocsInStep3]);
 
   const methodCard = METHOD_CARDS.find((item) => item.id === form.method);
   const MethodIcon = methodCard?.icon || Sparkles;
@@ -490,7 +505,7 @@ export function NewProject() {
                   />
                 </Field>
 
-                {!isMedia ? (
+                {!isMedia && !isDetect ? (
                   <>
                 <div className="field">
                   <span className="label">طريقة البناء</span>
@@ -535,7 +550,9 @@ export function NewProject() {
                   <div className="info-strip">
                     <Sparkles size={15} />
                     <span>
-                      {isImage
+                      {isDetect
+                        ? 'يدرّب هذا المشروع نموذج اكتشاف عناصر يحدد مواقع الأشياء داخل الصورة. جهّز صوراً مع توصيف المربعات من محرر التوصيف.'
+                        : isImage
                         ? 'يدرّب هذا المشروع مصنّف صور محلياً بـ PyTorch من الصفر. جهّز مجلداً رئيسياً يحتوي على مجلد فرعي لكل فئة باسمها، وستظهر نتائجه وتقييماته داخل صفحة المشروع.'
                         : 'يدرّب هذا المشروع مصنّفاً صوتياً محلياً عبر الطيف الترددي (STFT). جهّز مجلداً رئيسياً يحتوي على مجلد فرعي لكل فئة صوتية باسمها.'}
                     </span>
@@ -547,11 +564,13 @@ export function NewProject() {
             {step === 1 && (
               <div className="wizard-pane">
                 <div className="pane-head">
-                  <h2>{isMedia ? <typeCard.icon size={18} /> : <MethodIcon size={18} />} إعدادات {isMedia ? typeCard.title : methodCard?.title}</h2>
-                  <p>{isMedia ? typeCard.description : methodCard?.description}</p>
+                  <h2>{isMedia || isDetect ? <typeCard.icon size={18} /> : <MethodIcon size={18} />} إعدادات {isMedia || isDetect ? typeCard.title : methodCard?.title}</h2>
+                  <p>{isMedia || isDetect ? typeCard.description : methodCard?.description}</p>
                 </div>
 
-                {isMedia ? (
+                {isDetect ? (
+                  <DetectionTrainingConfig step={1} form={form} patchMedia={patchMedia} patchControls={patchControls} />
+                ) : isMedia ? (
                   <>
                     {isImage ? (
                       <ImageTrainingConfig
@@ -879,7 +898,7 @@ export function NewProject() {
               <div className="wizard-pane">
                 <div className="pane-head">
                   <h2>البيانات والمراجعة</h2>
-                  <p>أضف بيانات التدريب (أو ملفات المعرفة لـ RAG) ثم راجع ملخص المشروع قبل الإنشاء.</p>
+                  <p>{isDetect ? 'اختر مجلد صور اكتشاف العناصر وراجع التوصيف ثم ملخص المشروع قبل الإنشاء.' : isMedia ? 'اختر مجلد بيانات الصور أو الصوت ثم راجع ملخص المشروع قبل الإنشاء.' : 'أضف بيانات التدريب (أو ملفات المعرفة لـ RAG) ثم راجع ملخص المشروع قبل الإنشاء.'}</p>
                 </div>
 
                 {needsDocsInStep3 && (
@@ -895,7 +914,9 @@ export function NewProject() {
                   </div>
                 )}
 
-                {isMedia ? (
+                {isDetect ? (
+                  <DetectionTrainingConfig step={2} form={form} patchMedia={patchMedia} patchControls={patchControls} />
+                ) : isMedia ? (
                   isImage ? (
                     <ImageTrainingConfig
                       step={2}
@@ -939,24 +960,25 @@ export function NewProject() {
                       <div><span>معرّف النموذج</span><b dir="ltr" className="mono">{modelId}</b></div>
                       {form.description.trim() && <div><span>الوصف</span><b>{form.description.trim()}</b></div>}
                       <div><span>نوع المشروع</span><b>{typeCard.title} — {typeCard.short}</b></div>
-                      {!isMedia && <div><span>الطريقة</span><b>{methodCard?.title} — {methodCard?.short}</b></div>}
+                      {!isMedia && !isDetect && <div><span>الطريقة</span><b>{methodCard?.title} — {methodCard?.short}</b></div>}
                       {payload.ok && <div><span>نوع التدريب</span><b>{METHOD_LABEL[String(payload.cfg.method)] || payload.cfg.method}</b></div>}
                     </div>
                   </div>
                   <div className="review-card">
                     <div className="review-head"><span className="review-num">2</span><b>الإضافات</b></div>
                     <div className="review-body">
-                      <div><span>اللهجة والشخصية</span><b>{form.persona.enabled ? `${form.persona.dialect} · ${form.persona.traits.join('، ') || 'طبيعي'}` : 'غير مفعّلة'}</b></div>
-                      {(form.method === 'finetune' || form.method === 'rag') && (
+                      {!isMedia && !isDetect && <div><span>اللهجة والشخصية</span><b>{form.persona.enabled ? `${form.persona.dialect} · ${form.persona.traits.join('، ') || 'طبيعي'}` : 'غير مفعّلة'}</b></div>}
+                      {!isMedia && !isDetect && (form.method === 'finetune' || form.method === 'rag') && (
                         <div><span>RAG</span><b>{form.method === 'rag' ? `${form.ragDocs.length} ملف معرفة` : form.ragEnabled ? `${form.ragDocs.length} ملف معرفة · Top-K ${form.rag.topk}` : 'غير مفعّل'}</b></div>
                       )}
-                      {form.method === 'finetune' && (
+                      {!isMedia && !isDetect && form.method === 'finetune' && (
                         <div><span>أزواج DPO</span><b>{form.dpoEnabled && form.finetune.type !== 'full' ? `${validDpoCount} زوج` : 'غير مفعّلة'}</b></div>
                       )}
+                      {isDetect && <div><span>المعمارية</span><b>{form.media.detectArch}</b></div>}
                       {form.method === 'distill' && form.distill.mode === 'api' && (
                         <div><span>أمثلة المعلّم</span><b>{generated.length} مثال (سؤال/جواب)</b></div>
                       )}
-                      <div><span>بيانات التدريب</span><b>{isMedia ? (form.media.folder ? 'مجلد محدد' : 'غير محدد') : `${form.datasetIds.length} مجموعة`}</b></div>
+                      <div><span>بيانات التدريب</span><b>{isMedia || isDetect ? (form.media.folder ? 'مجلد محدد' : 'غير محدد') : `${form.datasetIds.length} مجموعة`}</b></div>
                     </div>
                   </div>
                 </div>

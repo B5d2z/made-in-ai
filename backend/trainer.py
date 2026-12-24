@@ -1126,6 +1126,9 @@ def train(c):
         elif m in ("image", "audio"):
             from media_training import train as train_media
             train_media(c, dev(), optimizer_step, emit)
+        elif m == "detect":
+            from detect_training import train as train_detect
+            train_detect(c, dev(), emit)
         else: raise ValueError("طريقة تدريب غير معروفة")
         for f in c.get("_rows").files if c.get("_rows") else []:
             f.close()
@@ -1403,6 +1406,37 @@ if __name__ == "__main__":
         from media_training import predict_audio_b64
         payload = json.loads(open(sys.argv[3], encoding="utf-8").read())
         emit("result", result=predict_audio_b64(sys.argv[2], payload["wavBase64"], dev()))
+    elif cmd == "inspect-detect":
+        from detect_data import inspect_detection_dataset
+        emit("result", result=inspect_detection_dataset(sys.argv[2]))
+    elif cmd == "convert-detect":
+        from detect_data import convert_detection_dataset
+        emit("result", result=convert_detection_dataset(sys.argv[2], sys.argv[3], sys.argv[4]))
+    elif cmd == "save-detect":
+        from detect_data import save_native
+        payload = json.loads(open(sys.argv[3], encoding="utf-8").read())
+        emit("result", result=save_native(sys.argv[2], payload.get("classes") or [], payload.get("images") or []))
+    elif cmd == "load-detect":
+        from detect_data import load_detection_dataset
+        classes, images, fmt = load_detection_dataset(sys.argv[2])
+        emit("result", result={"classes": classes, "images": images, "format": fmt})
+    elif cmd == "predict-detect":
+        from detect_training import predict_image
+        conf = float(sys.argv[4]) if len(sys.argv) > 4 else 0.25
+        iou = float(sys.argv[5]) if len(sys.argv) > 5 else 0.45
+        emit("result", result=predict_image(sys.argv[2], sys.argv[3], dev(), conf, iou))
+    elif cmd == "predict-detect-video":
+        from detect_training import predict_video
+        conf = float(sys.argv[4]) if len(sys.argv) > 4 else 0.25
+        iou = float(sys.argv[5]) if len(sys.argv) > 5 else 0.45
+        emit("result", result=predict_video(sys.argv[2], sys.argv[3], dev(), conf, iou))
+    elif cmd == "export-detect":
+        from detect_training import export_detector
+        emit("result", result=export_detector(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else "torchscript"))
+    elif cmd == "model-info":
+        from model_info import inspect_project_model
+        payload = json.loads(open(sys.argv[2], encoding="utf-8").read())
+        emit("result", result=inspect_project_model(payload.get("cfg") or payload, payload.get("out")))
     elif cmd == "train": train(json.load(open(sys.argv[2], encoding="utf-8")))
     elif cmd == "serve": serve()
     elif cmd == "download": download(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)

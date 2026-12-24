@@ -39,6 +39,30 @@ export function createMockBridge(): MadeInAiApi {
 
   return {
     async studio<T>(action: string, payload?: unknown): Promise<T> {
+      if (action === 'modelInfo') {
+        const cfg = (payload && typeof payload === 'object' && 'cfg' in (payload as Record<string, unknown>)
+          ? (payload as { cfg?: Record<string, unknown> }).cfg
+          : {}) || {};
+        const layers = Number(cfg.layers || 0);
+        const hidden = Number(cfg.hidden || 0);
+        const ctx = Number(cfg.ctx || 0);
+        const params = layers && hidden ? 12 * layers * hidden * hidden + (ctx + 512) * hidden : 0;
+        return {
+          estimated: true,
+          params,
+          trainable_params: params,
+          adapter_params: 0,
+          layers: [],
+          disk_bytes: 0,
+          memory: { fp32: params * 4, fp16: params * 2, int8: params, int4: Math.round(params * 0.5) },
+          ctx: ctx || null,
+          vocab: cfg.method === 'scratch' ? 256 : null,
+          tokenizer: cfg.method === 'scratch' ? 'byte-level' : null,
+        } as T;
+      }
+      if (action === 'loadDetect' || action === 'inspectDetect') {
+        return { classes: [], images: [], format: 'native', boxes: 0, unlabeled: [], classCounts: {}, issues: [], duplicates: [], corrupted: [], samples: [] } as T;
+      }
       if (action === 'mediaCaps') {
         return {
           torchvision: false,
