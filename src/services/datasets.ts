@@ -107,7 +107,7 @@ export function trainingKinds(category = 'unknown'): string[] {
 }
 
 export function compatible(category = 'unknown', method = ''): boolean {
-  if (category === 'preference') return ['dpo', 'lora', 'qlora', 'full'].includes(method);
+  if (category === 'preference') return ['dpo', 'lora', 'qlora', 'full', 'rl'].includes(method);
   if (category === 'unknown') return false;
   return method !== 'dpo';
 }

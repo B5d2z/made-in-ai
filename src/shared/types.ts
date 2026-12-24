@@ -1,4 +1,4 @@
-export type TrainingMethod = 'scratch' | 'lora' | 'qlora' | 'full' | 'distill' | 'dpo' | 'none' | 'image' | 'audio' | 'detect';
+export type TrainingMethod = 'scratch' | 'lora' | 'qlora' | 'full' | 'distill' | 'dpo' | 'rl' | 'none' | 'image' | 'audio' | 'detect';
 
 export type ProjectCategory = 'text' | 'image' | 'audio' | 'multimodal';
 
@@ -385,6 +385,10 @@ export type TrainPoint = {
   vram?: number;
   gpu_temp?: number;
   gpu_power?: number;
+  reward?: number;
+  kl?: number;
+  policy_loss?: number;
+  response_length?: number;
 };
 
 export type TrainMetrics = {
@@ -394,6 +398,7 @@ export type TrainMetrics = {
   best_loss?: number; best_val_loss?: number; best_step?: number;
   last_checkpoint?: string; last_checkpoint_step?: number; data_bytes?: number; early_stopped?: boolean;
   ram?: number; ram_total?: number; vram?: number; vram_total?: number; gpu_temp?: number; gpu_power?: number;
+  reward?: number; kl?: number; policy_loss?: number; response_length?: number;
   history?: number[]; series?: TrainPoint[]; sample?: string;
 };
 

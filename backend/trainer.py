@@ -316,7 +316,7 @@ class Meter:
         self.saved = time.time()
         self.save_history()
 
-    def report(self, step, total, loss, epoch, phase, tokens, validate=None, force=False, done=None, sample=None, samples=0):
+    def report(self, step, total, loss, epoch, phase, tokens, validate=None, force=False, done=None, sample=None, samples=0, rl=None):
         self.tokens += tokens
         self.samples += samples or self.batch_size
         self.new_best = False
@@ -383,6 +383,8 @@ class Meter:
             extra["sample"] = self.text
         if val is not None:
             extra.update(val_loss=round(val, 4), ppl=round(math.exp(min(val, 20)), 2))
+        if isinstance(rl, dict):
+            extra.update({key: rl[key] for key in ("reward", "kl", "policy_loss", "response_length") if rl.get(key) is not None})
         try:
             import psutil, torch
             extra.update(ram=psutil.Process().memory_info().rss, ram_total=psutil.virtual_memory().total)
@@ -396,7 +398,7 @@ class Meter:
         except ImportError:
             pass
         pt = {"step": step, "loss": loss_r}
-        for k in ("val_loss", "lr", "grad_norm", "tps", "sps", "ram", "vram", "gpu_temp", "gpu_power"):
+        for k in ("val_loss", "lr", "grad_norm", "tps", "sps", "ram", "vram", "gpu_temp", "gpu_power", "reward", "kl", "policy_loss", "response_length"):
             if k in extra:
                 pt[k] = extra[k]
         self.series.append(pt)
@@ -1129,6 +1131,9 @@ def train(c):
         elif m == "detect":
             from detect_training import train as train_detect
             train_detect(c, dev(), emit)
+        elif m in ("rl", "grpo", "ppo"):
+            from rl_training import train as train_rl
+            train_rl(c)
         else: raise ValueError("طريقة تدريب غير معروفة")
         for f in c.get("_rows").files if c.get("_rows") else []:
             f.close()
@@ -1188,9 +1193,10 @@ def load_model(dr, raw=False):
         ck = torch.load(os.path.join(dr, "model.pt"), map_location=d, weights_only=True)
         m = make_gpt()(*ck["cfg"]).to(d); m.load_state_dict(ck["sd"]); m.eval()
         return {"kind": "scratch", "m": m, "d": d}
-    if meta.get("method") in ("lora", "qlora", "dpo", "none"):
-        tok, m, d = hf_load(meta["base"], inference=True)
-        if meta["method"] != "none":
+    if meta.get("method") in ("lora", "qlora", "dpo", "none") or (meta.get("method") == "rl" and meta.get("kind") == "hf"):
+        adapter = os.path.isfile(os.path.join(dr, "adapter_config.json"))
+        tok, m, d = hf_load(dr if meta.get("method") == "rl" and not adapter else meta["base"], inference=True)
+        if meta["method"] != "none" and adapter:
             from peft import PeftModel
             m = PeftModel.from_pretrained(m, dr)
     else:

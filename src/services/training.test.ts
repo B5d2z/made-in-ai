@@ -178,4 +178,22 @@ describe('phase 2 image and audio project payloads', () => {
     expect(res.cfg.size).toBe(128);
     expect(res.cfg.data).toEqual(['/data/detect']);
   });
+
+  it('builds an RL payload with rule rewards and preference pairs', () => {
+    const form = initialNewProjectForm();
+    form.name = 'Reward tune';
+    form.method = 'rl';
+    form.rl.base = 'local-model';
+    form.rl.ruleKeyword = 'نعم';
+    form.dpoEnabled = true;
+    form.dpoPairs = [{ prompt: 'هل أنت جاهز؟', chosen: 'نعم، جاهز.', rejected: 'لا أعرف.' }];
+    form.datasetIds = ['ds-aaaaaaaaaaaa'];
+    const res = buildProjectPayload(form);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.cfg.method).toBe('rl');
+    expect(res.cfg.rl_algo).toBe('grpo');
+    expect(Array.isArray(res.cfg.reward_rules) && res.cfg.reward_rules.length).toBeGreaterThan(0);
+    expect(res.cfg.pairs).toHaveLength(1);
+  });
 });

@@ -199,7 +199,7 @@ export function projectCategoryOf(project: Pick<Project, 'projectType' | 'catego
   return 'text';
 }
 
-export type MethodChoice = 'finetune' | 'scratch' | 'distill' | 'rag';
+export type MethodChoice = 'finetune' | 'scratch' | 'distill' | 'rag' | 'rl';
 
 export type MethodCard = {
   id: MethodChoice;
@@ -231,6 +231,11 @@ export const METHOD_CARDS: MethodCard[] = [
     description: 'اربط نموذجاً جاهزاً بملفات معرفتك ليجيب منها مباشرة دون إعادة تدريب.',
     icon: BookOpen,
   },
+  {
+    id: 'rl', title: 'التعلم المعزز', short: 'GRPO / PPO', badge: 'مكافأة وتحكّم',
+    description: 'حسّن نموذجاً مدرَّباً بمكافآت قواعد أو نموذج مكافأة من أزواج التفضيل، مع ضبط الابتعاد عن النموذج المرجعي.',
+    icon: Gauge,
+  },
 ];
 
 export const METHOD_LABEL: Record<string, string> = {
@@ -241,6 +246,7 @@ export const METHOD_LABEL: Record<string, string> = {
   full: 'Full FT',
   distill: 'Distillation',
   dpo: 'DPO',
+  rl: 'RL',
   none: 'RAG',
 };
 
@@ -262,7 +268,7 @@ export const STATUS_TONE: Record<ProjectStatus, 'neutral' | 'info' | 'success' |
   stopped: 'warning',
 };
 
-export const LEARNABLE_METHODS = ['lora', 'qlora', 'full', 'scratch', 'none', 'dpo'];
+export const LEARNABLE_METHODS = ['lora', 'qlora', 'full', 'scratch', 'none', 'dpo', 'rl'];
 
 export const isLearnable = (method: string) => LEARNABLE_METHODS.includes(method);
 

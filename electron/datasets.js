@@ -124,8 +124,8 @@ module.exports = ({ ipcMain, dialog, BrowserWindow, spawnPython, script, workspa
         if (meta.kind !== 'train') throw Error('لا يمكن التدريب على بنوك الأسئلة مباشرة: ' + meta.name);
         const category = meta.category || 'unknown';
         const allowed = category === 'preference'
-          ? method === 'dpo' || (dpoEnabled && ['lora', 'qlora', 'full'].includes(method))
-          : category !== 'unknown' && ['scratch', 'lora', 'qlora', 'full', 'distill'].includes(method);
+          ? method === 'dpo' || method === 'rl' || (dpoEnabled && ['lora', 'qlora', 'full'].includes(method))
+          : category !== 'unknown' && ['scratch', 'lora', 'qlora', 'full', 'distill', 'rl'].includes(method);
         if (!allowed) throw Error(`تصنيف البيانات لا يتوافق مع طريقة التدريب: ${meta.name} (${category} / ${method})`);
         chosen.push(meta.path);
       }

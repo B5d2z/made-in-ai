@@ -30,7 +30,7 @@ export function sliceSeries(
 }
 
 export function seriesToCsv(series: TrainPoint[]): string {
-  const cols: Array<keyof TrainPoint> = ['step', 'loss', 'val_loss', 'val_acc', 'lr', 'grad_norm', 'tps', 'sps', 'ram', 'vram', 'gpu_temp', 'gpu_power'];
+  const cols: Array<keyof TrainPoint> = ['step', 'loss', 'val_loss', 'val_acc', 'lr', 'grad_norm', 'tps', 'sps', 'ram', 'vram', 'gpu_temp', 'gpu_power', 'reward', 'kl', 'policy_loss', 'response_length'];
   const header = cols.join(',');
   const rows = series.map((pt) => cols.map((key) => (pt[key] == null ? '' : String(pt[key]))).join(','));
   return [header, ...rows].join('\n');
