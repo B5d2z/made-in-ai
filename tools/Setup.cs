@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("MADE IN AI Setup")]
 [assembly: AssemblyProduct("MADE IN AI")]
-[assembly: AssemblyVersion("0.7.0.0")]
+[assembly: AssemblyVersion("0.8.0.0")]
 
 class Setup : Form {
     readonly Label status = new Label();
@@ -70,7 +70,7 @@ class Setup : Form {
         Controls.Add(new PictureBox { Image=Icon != null ? Icon.ToBitmap() : null, Left=36,Top=24, Width=56,Height=56, SizeMode=PictureBoxSizeMode.Zoom });
         TextAt("MADE IN AI",108,24,390,30,16,silver);
         TextAt("Build your AI. Teach it. Own it.",109,55,390,27,10,muted);
-        TextAt("WINDOWS    /    0.7.0",472,37,165,28,9,muted);
+        TextAt("WINDOWS    /    0.8.0",472,37,165,28,9,muted);
         TextAt("Set up your local AI workspace",36,96,600,42,20,silver);
         TextAt("Requires Node.js 22.12+ and Python 3.11–3.14. Setup downloads the runtime and training libraries. Allow several GB of free space.",38,142,590,46,9.5f,muted);
         TextAt("LICENSE AGREEMENT   /   اتفاقية الاستخدام",38,194,584,20,8.5f,muted);

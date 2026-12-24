@@ -37,7 +37,7 @@ git push origin main
 
 1. ابنِ ملف التثبيت كما تفعل عادةً (مثلاً `tools/build-installer.ps1` على Windows).
 2. في صفحة المستودع على GitHub افتح **Releases** ثم **Draft a new release**.
-3. أنشئ tag جديداً مثل `v0.7.0`، واكتب عنواناً ووصفاً للإصدار.
+3. أنشئ tag جديداً مثل `v0.8.0` يطابق رقم الإصدار في `package.json`. مسار GitHub Actions يبني المثبّت وينشر Release بالملاحظات الثنائية اللغة.
 4. أرفق ملف التثبيت (`.exe`) في خانة المرفقات، ثم اضغط **Publish release**.
 
 ## 5. (اختياري) وصف المستودع
