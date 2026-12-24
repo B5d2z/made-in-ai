@@ -4,7 +4,7 @@ import {
   CirclePlay, FlaskConical, FolderKanban, MessagesSquare, PlusCircle, Rocket, Search, Trash2, X,
 } from 'lucide-react';
 import { Button, Card, EmptyState, LossChart, MethodBadge, Progress, StatusBadge } from '../components/ui';
-import { METHOD_LABEL, isLearnable } from '../shared/catalog';
+import { METHOD_LABEL, isLearnable, projectCategoryOf } from '../shared/catalog';
 import type { ProjectStatus } from '../shared/types';
 import { cx, relativeTime } from '../shared/utils';
 import { progressPercent } from '../services/training';
@@ -45,6 +45,7 @@ export function Projects() {
   const setChatTrainingProject = useAppStore((state) => state.setChatTrainingProject);
   const exportProject = useAppStore((state) => state.exportProject);
   const [filter, setFilter] = useState<Filter>('all');
+  const [catFilter, setCatFilter] = useState<'all' | 'text' | 'image' | 'audio'>('all');
   const [query, setQuery] = useState('');
 
   const sorted = useMemo(() => [...projects].sort((a, b) => b.updated - a.updated), [projects]);
@@ -60,6 +61,7 @@ export function Projects() {
     const q = query.trim().toLowerCase();
     return sorted.filter((project) => {
       if (!matchesFilter(project.status, filter)) return false;
+      if (catFilter !== 'all' && projectCategoryOf(project) !== catFilter) return false;
       if (!q) return true;
       return project.name.toLowerCase().includes(q)
         || project.modelId.toLowerCase().includes(q)
@@ -67,7 +69,7 @@ export function Projects() {
         || (METHOD_LABEL[project.method] || '').toLowerCase().includes(q)
         || String(project.cfg.base || '').toLowerCase().includes(q);
     });
-  }, [sorted, filter, query]);
+  }, [sorted, filter, catFilter, query]);
 
   const openChatTraining = (id: string) => {
     setChatTrainingProject(id);
@@ -97,6 +99,18 @@ export function Projects() {
       </div>
 
       <div className="toolbar">
+        <div className="filters">
+          {([['all', 'كل الأنواع'], ['text', 'نصي'], ['image', 'صور'], ['audio', 'صوت']] as const).map(([key, label]) => (
+            <button
+              type="button"
+              key={key}
+              className={cx('chip', catFilter === key && 'on')}
+              onClick={() => setCatFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="filters">
           {FILTERS.map((item) => (
             <button

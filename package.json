@@ -71,6 +71,9 @@
       "icon": "build/icon.ico",
       "target": "nsis"
     },
+    "nsis": {
+      "license": "build/license.txt"
+    },
     "linux": {
       "target": "AppImage",
       "category": "Development"

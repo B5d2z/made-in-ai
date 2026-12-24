@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Diagnostics;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -15,6 +16,8 @@ using System.Windows.Forms;
 class Setup : Form {
     readonly Label status = new Label();
     readonly CheckBox gpu = new CheckBox();
+    readonly CheckBox agree = new CheckBox();
+    readonly TextBox licenseBox = new TextBox();
     readonly Button next = new Button();
     readonly Panel progress = new Panel();
     readonly Button browse = new Button();
@@ -29,34 +32,77 @@ class Setup : Form {
         Controls.Add(item);
         return item;
     }
+    static string LoadLicenseText() {
+        var asm = Assembly.GetExecutingAssembly();
+        using(var direct = asm.GetManifestResourceStream("license.txt")) {
+            if(direct != null) {
+                using(var reader = new StreamReader(direct, Encoding.UTF8)) return reader.ReadToEnd();
+            }
+        }
+        using(var zipStream = asm.GetManifestResourceStream("source.zip")) {
+            if(zipStream != null) {
+                using(var zip = new ZipArchive(zipStream)) {
+                    var entry = zip.GetEntry("build/license.txt") ?? zip.GetEntry("EULA.md");
+                    if(entry != null) {
+                        using(var stream = entry.Open())
+                        using(var reader = new StreamReader(stream, Encoding.UTF8)) return reader.ReadToEnd();
+                    }
+                }
+            }
+        }
+        return "MADE IN AI — End User License Agreement (EULA)\r\nAll Rights Reserved.";
+    }
+    void UpdateInstallState() {
+        next.Enabled = !working && (ready || agree.Checked);
+        next.BackColor = next.Enabled ? silver : Color.FromArgb(62,66,84);
+        next.ForeColor = next.Enabled ? BackColor : muted;
+    }
     public Setup() {
         Text="MADE IN AI   •   Setup";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedSingle;
         MaximizeBox=false;
-        ClientSize=new Size(660,488);
+        ClientSize=new Size(660,628);
         Font=new Font("Segoe UI",10);
         BackColor=Color.FromArgb(11,13,20);
         ForeColor=silver;
-        Controls.Add(new PictureBox { Image=Icon.ToBitmap(), Left=36,Top=30, Width=56,Height=56, SizeMode=PictureBoxSizeMode.Zoom });
-        TextAt("MADE IN AI",108,30,390,30,16,silver);
-        TextAt("Build your AI. Teach it. Own it.",109,61,390,27,10,muted);
-        TextAt("WINDOWS    /    0.7.0",472,43,165,28,9,muted);
-        TextAt("Set up your local AI workspace",36,111,600,50,22,silver);
-        TextAt("Requires Node.js 22.12+ and Python 3.11–3.14. Setup downloads the runtime and training libraries. Allow several GB of free space.",38,169,590,58,10,muted);
+        Controls.Add(new PictureBox { Image=Icon != null ? Icon.ToBitmap() : null, Left=36,Top=24, Width=56,Height=56, SizeMode=PictureBoxSizeMode.Zoom });
+        TextAt("MADE IN AI",108,24,390,30,16,silver);
+        TextAt("Build your AI. Teach it. Own it.",109,55,390,27,10,muted);
+        TextAt("WINDOWS    /    0.7.0",472,37,165,28,9,muted);
+        TextAt("Set up your local AI workspace",36,96,600,42,20,silver);
+        TextAt("Requires Node.js 22.12+ and Python 3.11–3.14. Setup downloads the runtime and training libraries. Allow several GB of free space.",38,142,590,46,9.5f,muted);
+        TextAt("LICENSE AGREEMENT   /   اتفاقية الاستخدام",38,194,584,20,8.5f,muted);
+        licenseBox.SetBounds(38,218,584,124);
+        licenseBox.Multiline=true;
+        licenseBox.ReadOnly=true;
+        licenseBox.ScrollBars=ScrollBars.Vertical;
+        licenseBox.BackColor=Color.FromArgb(20,23,34);
+        licenseBox.ForeColor=silver;
+        licenseBox.BorderStyle=BorderStyle.FixedSingle;
+        licenseBox.Font=new Font("Segoe UI",9);
+        licenseBox.Text=LoadLicenseText().Replace("\r\n","\n").Replace("\n",Environment.NewLine);
+        licenseBox.SelectionStart=0;
+        licenseBox.SelectionLength=0;
+        Controls.Add(licenseBox);
+        agree.Text="أوافق على اتفاقية الاستخدام  /  I agree to the License Agreement";
+        agree.SetBounds(38,348,584,28);
+        agree.ForeColor=silver;
+        agree.CheckedChanged+=(s,e)=>UpdateInstallState();
+        Controls.Add(agree);
         gpu.Text="Install NVIDIA CUDA support (larger download)";
-        gpu.SetBounds(38,222,580,34);
+        gpu.SetBounds(38,382,580,30);
         Controls.Add(gpu);
-        TextAt("INSTALL LOCATION",38,274,510,19,8,muted);
-        location.SetBounds(38,297,470,32);
+        TextAt("INSTALL LOCATION",38,420,510,19,8,muted);
+        location.SetBounds(38,442,470,32);
         location.Text=root;
         location.BackColor=Color.FromArgb(30,33,46);
         location.ForeColor=silver;
         location.Font=new Font("Segoe UI",11);
         location.BorderStyle=BorderStyle.FixedSingle;
         Controls.Add(location);
-        browse.SetBounds(516,294,106,34);
+        browse.SetBounds(516,440,106,34);
         browse.Text="Browse…";
         browse.FlatStyle=FlatStyle.Flat;
         browse.FlatAppearance.BorderColor=Color.FromArgb(82,80,105);
@@ -77,23 +123,22 @@ class Setup : Form {
             }
         };
         Controls.Add(browse);
-        var track=new Panel {Left=38,Top=341, Width=584,Height=5,BackColor=Color.FromArgb(43,46,60)};
+        var track=new Panel {Left=38,Top=488, Width=584,Height=5,BackColor=Color.FromArgb(43,46,60)};
         progress.BackColor=Color.FromArgb(177,156,255);
         progress.SetBounds(0,0,0,5);
         track.Controls.Add(progress);
         Controls.Add(track);
-        status.SetBounds(38,367,398,109);
-        status.Text="Choose a new or empty folder. A desktop shortcut will be created.";
+        status.SetBounds(38,506,398,108);
+        status.Text="Review and accept the license agreement to enable installation.";
         status.ForeColor=muted;
         Controls.Add(status);
-        next.SetBounds(454,371,168,48);
+        next.SetBounds(454,512,168,48);
         next.FlatStyle=FlatStyle.Flat;
         next.FlatAppearance.BorderSize=0;
         next.Text="Install";
-        next.ForeColor=BackColor;
-        next.BackColor=silver;
         next.Click+=Install;
         Controls.Add(next);
+        UpdateInstallState();
         FormClosing+=(s,e)=>{ if(working) e.Cancel=true; };
         AcceptButton=next;
     }
@@ -168,8 +213,13 @@ class Setup : Form {
         Step("Your workspace is ready.",100);
     }
     async void Install(object sender,EventArgs ev) {
+        if(!ready && !agree.Checked) {
+            status.Text="Please accept the license agreement first. / يرجى الموافقة على اتفاقية الاستخدام أولاً.";
+            return;
+        }
         working=true;
-        next.Enabled=gpu.Enabled=browse.Enabled=location.Enabled=false;
+        next.Enabled=gpu.Enabled=agree.Enabled=browse.Enabled=location.Enabled=false;
+        UpdateInstallState();
         try {
             if(ready) {
                 status.Text="Waiting for the MADE IN AI window…";
@@ -197,16 +247,17 @@ class Setup : Form {
         } catch(Exception ex) {
             status.Text=ex.Message;
             next.Text=ready ? "Retry opening" : "Retry";
-            if(!ready) gpu.Enabled=true;
+            if(!ready) gpu.Enabled=agree.Enabled=true;
             if(!extracted) browse.Enabled=location.Enabled=true;
         } finally {
             working=false;
-            if(!IsDisposed) next.Enabled=true;
+            if(!IsDisposed) UpdateInstallState();
         }
     }
     [STAThread]
     static int Main(string[] args) {
         if(args.Length==1 && args[0]=="--verify") {
+            if(string.IsNullOrWhiteSpace(LoadLicenseText())) return 6;
             var folder=Path.Combine(Path.GetTempPath(),"MIA-verify-"+Guid.NewGuid().ToString("N"));
             folder=Path.Combine(folder,"Test path مسار");
             if(InstallPath(folder+"\\")!=folder) return 2;

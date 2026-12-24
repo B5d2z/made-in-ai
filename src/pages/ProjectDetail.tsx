@@ -2,7 +2,7 @@ import { Hardware } from '../components/Hardware';
 import { Grow } from '../components/Grow';
 import { BankTest } from '../components/BankTest';
 import { TrainModal, TrainMonitor } from '../components/TrainPanel';
-import { ModelDate, PauseTraining, ProjectTools } from '../components/ProjectTools';
+import { ModelDate, PauseTraining, ProjectTools, SaveCheckpointButton } from '../components/ProjectTools';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -225,16 +225,16 @@ export function ProjectDetail() {
             <ModelIdentity key={project.id} project={project} />
           </div>
           <div className="head-actions">
-            {training && <PauseTraining project={project} />}
+            {training && <><SaveCheckpointButton project={project} /><PauseTraining project={project} /></>}
             {primaryAction && (
               <Button variant={primaryAction.variant || 'primary'} icon={primaryAction.icon} onClick={primaryAction.onClick} disabled={primaryAction.disabled} title={primaryAction.title}>
                 {primaryAction.label}
               </Button>
             )}
-            {!training && !['image','audio','none'].includes(project.method) && (
+            {!training && project.method !== 'none' && (
               <Button variant="primary" icon={GraduationCap} onClick={() => setTrainOpen(true)}>تدريب النموذج</Button>
             )}
-            {!training && !ready && ['image','audio','none'].includes(project.method) && (
+            {!training && !ready && project.method === 'none' && (
               <Button variant="primary" icon={CirclePlay} disabled={!canStart} onClick={() => void handleStart()}>ابدأ التدريب</Button>
             )}
             {project.hasModel && !training && (
@@ -383,7 +383,18 @@ export function ProjectDetail() {
               {!cfg.skipPrevious && (cfg.data || []).length > 0 && <KeyValue label="ملفات البيانات">{`${(cfg.data || []).length} ملف`}</KeyValue>}
               {(cfg.datasetIds || []).length > 0 && <KeyValue label="مجموعات من المكتبة">{(cfg.datasetIds || []).length}</KeyValue>}
               {!cfg.skipPrevious && (cfg.pairs || []).length > 0 && <KeyValue label="أزواج (DPO/مولّدة)">{(cfg.pairs || []).length}</KeyValue>}
-              {project.method === 'none' && !project.hasModel && <KeyValue label="النموذج">غير مطلوب — RAG فقط</KeyValue>}
+              {(project.method === 'image' || project.method === 'audio') && (
+                  <>
+                    <KeyValue label={project.method === 'image' ? 'أبعاد الصورة' : 'دقة الطيف الصوتي'} mono>{`${cfg.size ?? 96}×${cfg.size ?? 96}`}</KeyValue>
+                    {project.method === 'image' && <KeyValue label="قلب أفقي">{cfg.flip ? 'مفعّل' : 'معطّل'}</KeyValue>}
+                    {project.method === 'audio' && <KeyValue label="طول المقطع" mono>{`${cfg.seconds ?? 3}s`}</KeyValue>}
+                    <KeyValue label="الدورات / الدفعة" mono>{`${cfg.epochs ?? 8} / ${cfg.batch ?? 8}`}</KeyValue>
+                  </>
+                )}
+                {Number(cfg.early_stopping_patience) > 0 && (
+                  <KeyValue label="الإيقاف المبكر" mono>{`patience=${cfg.early_stopping_patience}`}</KeyValue>
+                )}
+                {project.method === 'none' && !project.hasModel && <KeyValue label="النموذج">غير مطلوب — RAG فقط</KeyValue>}
             </div>
             {typeof cfg.system === 'string' && cfg.system && (
               <div className="system-note">

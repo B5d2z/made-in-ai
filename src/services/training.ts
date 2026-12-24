@@ -1,6 +1,6 @@
 import { DEFAULT_TRAINER_PROMPT } from '../shared/catalog';
 import type {
-  DpoPair, HwInfo, Project, ProjectCfg, RagConfig, TeachConfig, TeachPair,
+  DpoPair, HwInfo, Project, ProjectCfg, ProjectType, RagConfig, TeachConfig, TeachPair,
 } from '../shared/types';
 import type { MethodChoice } from '../shared/catalog';
 import { defaultRag, defaultTeach } from './config';
@@ -8,6 +8,7 @@ import { defaultRag, defaultTeach } from './config';
 export type FinetuneType = 'lora' | 'qlora' | 'full';
 
 export type NewProjectForm = {
+  projectType: ProjectType;
   engine: 'torch' | 'accelerate';
   context: number;
   name: string;
@@ -46,10 +47,25 @@ export type NewProjectForm = {
   dpoPairs: DpoPair[];
   ragEnabled: boolean;
   ragDocs: string[];
+  media: {
+    folder: string;
+    size: number;
+    seconds: number;
+    flip: boolean;
+    epochs: number;
+    batch: number;
+    lr: string;
+  };
+  controls: {
+    earlyStoppingPatience: number;
+    maxCheckpoints: number;
+    checkpointSteps: number;
+  };
 };
 
-export function initialNewProjectForm(): NewProjectForm {
+export function initialNewProjectForm(projectType: ProjectType = 'text_llm'): NewProjectForm {
   return {
+    projectType,
     engine: 'torch', context: 512,
     name: '',
     modelId: '',
@@ -66,6 +82,20 @@ export function initialNewProjectForm(): NewProjectForm {
     dpoPairs: [],
     ragEnabled: false,
     ragDocs: [],
+    media: {
+      folder: '',
+      size: 96,
+      seconds: 3,
+      flip: false,
+      epochs: 8,
+      batch: 8,
+      lr: '0.001',
+    },
+    controls: {
+      earlyStoppingPatience: 0,
+      maxCheckpoints: 3,
+      checkpointSteps: 0,
+    },
   };
 }
 
@@ -96,6 +126,32 @@ export function buildProjectPayload(
 ): BuildPayloadResult {
   const name = form.name.trim();
   if (!name) return { ok: false, error: 'أدخل اسم المشروع أولاً.' };
+  const controlFields = {
+    ...(form.controls.earlyStoppingPatience > 0 ? { early_stopping_patience: form.controls.earlyStoppingPatience } : {}),
+    max_checkpoints: Math.max(1, form.controls.maxCheckpoints || 3),
+    ...(form.controls.checkpointSteps > 0 ? { checkpoint_steps: form.controls.checkpointSteps } : {}),
+  };
+  if (form.projectType === 'image_classification' || form.projectType === 'audio_classification') {
+    const kind = form.projectType === 'image_classification' ? 'image' : 'audio';
+    const lr = Number.parseFloat(form.media.lr);
+    if (!Number.isFinite(lr) || lr <= 0) return { ok: false, error: 'معدل التعلم غير صالح. مثال صحيح: 0.001' };
+    const folder = form.media.folder.trim();
+    const draft = !folder;
+    const cfg: ProjectCfg = {
+      method: kind,
+      engine: form.engine,
+      epochs: Math.max(1, form.media.epochs),
+      batch: Math.max(1, form.media.batch),
+      size: Math.max(32, form.media.size),
+      seconds: Math.max(1, form.media.seconds),
+      flip: kind === 'image' ? !!form.media.flip : false,
+      lr,
+      data: folder ? [folder] : [],
+      pairs: [],
+      ...controlFields,
+    };
+    return { ok: true, cfg, rag: defaultRag(), shouldRun: !draft, draft };
+  }
   const system = buildPersonaSystem(form.persona);
   const useRag = form.method === 'rag' || form.ragEnabled;
   if (form.method === 'rag' && form.ragDocs.length === 0) {
@@ -133,6 +189,8 @@ export function buildProjectPayload(
       rank: ft.rank,
       alpha: ft.alpha,
       gradient_checkpointing: ft.gradientCheckpointing,
+      ...controlFields,
+      ...controlFields,
       ...(system ? { system } : {}),
     };
     return { ok: true, cfg, rag, shouldRun: !draft, draft };
@@ -148,6 +206,7 @@ export function buildProjectPayload(
       layers: s.layers, hidden: s.hidden, heads, ctx: s.ctx,
       epochs: s.epochs, lr: 3e-4, batch: s.batch,
       data: [...form.data], datasetIds: [...form.datasetIds], pairs: [],
+      ...controlFields,
       ...(system ? { system } : {}),
     };
     return { ok: true, cfg, rag, shouldRun: !draft, draft };
@@ -175,6 +234,7 @@ export function buildProjectPayload(
       method: 'distill', teacher, student, engine: form.engine, ctx: form.context,
       temp: dist.temp, kl: dist.kl / 100, epochs: dist.epochs, lr: 5e-5, batch: dist.batch,
       data: [...form.data], datasetIds: [...form.datasetIds], pairs: [],
+      ...controlFields,
       ...(system ? { system } : {}),
     };
     return { ok: true, cfg, rag, shouldRun: !draft, draft };
