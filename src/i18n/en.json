@@ -1295,6 +1295,8 @@
   "جارٍ التجهيز…": "Preparing…",
   "سيتم تحديث ملفات التطبيق من GitHub وإعادة تشغيله. احفظ عملك أولاً، بما فيه المحادثات المؤقتة.": "The app will update from GitHub and restart. Save your work first, including temporary chats.",
   "ما الجديد؟": "What’s new?",
+  "ما الجديد؟ · {0}": "What’s new? · {0}",
+  "تم التصدير إلى: ": "Exported to: ",
   "تحسينات في الأداء والاستقرار وحلّ بعض المشكلات.": "Performance and stability improvements and general fixes.",
   "دقة الطيف الصوتي": "Spectrogram resolution",
   "طول المقطع بالثواني": "Clip length in seconds",

@@ -92,6 +92,18 @@ export function Deploy() {
     await exportProject(project.id);
   };
 
+  const handleFormatExport = async (project: Project, format: 'safetensors' | 'onnx' | 'torchscript') => {
+    if (!project.out) return;
+    try {
+      const dest = await api.pickDir();
+      if (!dest) return;
+      const result = await api.studio<{ path: string }>('exportLm', { dir: project.out, dest, format });
+      toast('تم التصدير إلى: ' + result.path, 'success');
+    } catch (error) {
+      toast('تعذّر التصدير: ' + errorMessage(error), 'error');
+    }
+  };
+
   return (
     <div className="page-inner deploy-page">
       <div className="page-head">
@@ -154,6 +166,13 @@ export function Deploy() {
                       </button>
                       <div className="deploy-row-actions">
                         <Button variant="primary" size="sm" icon={Rocket} onClick={() => void handleExport(project)}>تصدير</Button>
+                        {!['image', 'audio', 'detect'].includes(project.method) && (
+                          <>
+                            <Button size="sm" onClick={() => void handleFormatExport(project, 'safetensors')}>SafeTensors</Button>
+                            <Button size="sm" onClick={() => void handleFormatExport(project, 'torchscript')}>TorchScript</Button>
+                            <Button size="sm" onClick={() => void handleFormatExport(project, 'onnx')}>ONNX</Button>
+                          </>
+                        )}
                         <Button size="sm" icon={FolderOpen} onClick={() => void openFolder(project)}>فتح المجلد</Button>
                         <Button size="sm" variant="ghost" icon={Copy} onClick={() => void copy(project.out || '', 'مسار النموذج')} title="نسخ مسار النموذج" aria-label="نسخ مسار النموذج" />
                         <Button size="sm" variant="ghost" icon={FlaskConical} onClick={() => navigate((['image', 'audio'].includes(project.method) ? '/projects/' : '/test?model=') + project.id)} title="اختبار النموذج" aria-label="اختبار النموذج" />

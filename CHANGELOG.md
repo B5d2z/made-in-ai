@@ -12,7 +12,7 @@
 - معالج بيانات يعرض تقرير التنظيف وتفاصيل المجموعة.
 - مثبّت ويندوز يعرض اتفاقية الاستخدام بالعربية والإنجليزية ويتطلب الموافقة قبل التثبيت.
 - ترخيص مصدر متاح للاطّلاع واتفاقية مستخدم نهائي ثنائية اللغة.
-- اكتمال ترجمة الواجهة الإنجليزية، وإضافة `README.ar.md`.
+- اكتمال ترجمة الواجهة الإنجليزية، وإضافة دليل استخدام عربي.
 
 المستخدمون الحاليون يحدّثون من **تحديثات التطبيق** في الشريط الجانبي أو من **الإعدادات ← عام**. التثبيت الجديد على ويندوز يتم عبر `MADE-IN-AI-Setup-0.8.0.exe`.
 
@@ -26,7 +26,7 @@
 - Data wizard with a cleaning report and dataset details.
 - Windows Setup shows the bilingual license agreement and requires acceptance before installing.
 - Source-available license and bilingual end-user agreement.
-- Complete English interface translations and an Arabic `README.ar.md`.
+- Complete English interface translations and an Arabic user guide.
 
 Existing users update from **App updates** in the sidebar or **Settings → General**. New Windows installs use `MADE-IN-AI-Setup-0.8.0.exe`.
 
