@@ -1,5 +1,19 @@
 # سجل التغييرات / Changelog
 
+## 0.9.3
+
+### العربية
+
+- توضيح في اتفاقية الاستخدام: صناعة الفيديوهات والمحتوى مسموحة.
+
+المستخدمون الحاليون يحدّثون من **تحديثات التطبيق** في الشريط الجانبي أو من **الإعدادات ← عام**. التثبيت الجديد على ويندوز يتم عبر مثبّت الإصدار 0.9.3.
+
+### English
+
+- License clarification: creating videos and content is allowed.
+
+Existing users update from **App updates** in the sidebar or **Settings → General**. New Windows installs use the 0.9.3 installer.
+
 ## 0.9.2
 
 ### العربية
