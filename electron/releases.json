@@ -29,6 +29,10 @@
       {
         "ar": "صدّر النموذج اللغوي بصيغ SafeTensors أو TorchScript أو ONNX.",
         "en": "Export a language model as SafeTensors, TorchScript, or ONNX."
+      },
+      {
+        "ar": "نافذة «ما الجديد؟» تعرض رقم الإصدار وتسمح بالتمرير والإغلاق.",
+        "en": "The What’s new window shows the version and can scroll and close."
       }
     ]
   },
