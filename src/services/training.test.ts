@@ -70,3 +70,97 @@ describe('unified project types & training controls', () => {
     }
   });
 });
+
+describe('phase 2 image and audio project payloads', () => {
+  it('builds rich image classification payload with arch, channels, split, and augmentations', () => {
+    const form = initialNewProjectForm('image_classification');
+    form.name = 'Vision Classifier';
+    form.media.folder = '/data/images';
+    form.media.imageArch = 'resnet_small';
+    form.media.imageChannels = 1;
+    form.media.size = 128;
+    form.media.optimizer = 'sgd';
+    form.media.lossFn = 'focal';
+    form.media.valSplit = 20;
+    form.media.testSplit = 10;
+    form.media.gradAccum = 4;
+    form.media.imageAug = {
+      hFlip: true,
+      vFlip: true,
+      rotate: 20,
+      crop: 30,
+      brightness: 25,
+      contrast: 20,
+      resizeJitter: 15,
+      noise: 10,
+    };
+    const res = buildProjectPayload(form);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.draft).toBe(false);
+    expect(res.cfg.method).toBe('image');
+    expect(res.cfg.arch).toBe('resnet_small');
+    expect(res.cfg.channels).toBe(1);
+    expect(res.cfg.optimizer).toBe('sgd');
+    expect(res.cfg.loss_fn).toBe('focal');
+    expect(res.cfg.val_split).toBe(20);
+    expect(res.cfg.test_split).toBe(10);
+    expect(res.cfg.grad_accum).toBe(4);
+    expect(res.cfg.image_aug?.rotate).toBe(20);
+    expect(res.cfg.image_aug?.vFlip).toBe(true);
+  });
+
+  it('builds rich audio classification payload with sample rate, preprocess, dialect, and audio augs', () => {
+    const form = initialNewProjectForm('audio_classification');
+    form.name = 'Arabic Commands';
+    form.media.folder = '/data/audio';
+    form.media.audioArch = 'audio_crnn';
+    form.media.audioTask = 'keyword_spotting';
+    form.media.sampleRate = 22050;
+    form.media.audioChannels = 2;
+    form.media.minDuration = 0.5;
+    form.media.maxDuration = 5;
+    form.media.language = 'ar';
+    form.media.dialect = 'خليجي';
+    form.media.audioPreprocess = { denoise: true, normalize: true, splitLong: true };
+    form.media.audioAug = { speed: 25, pitch: 20, noise: 15, gain: 30, timeShift: 20 };
+    const res = buildProjectPayload(form);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.cfg.method).toBe('audio');
+    expect(res.cfg.arch).toBe('audio_crnn');
+    expect(res.cfg.sample_rate).toBe(22050);
+    expect(res.cfg.channels).toBe(2);
+    expect(res.cfg.language).toBe('ar');
+    expect(res.cfg.dialect).toBe('خليجي');
+    expect(res.cfg.audio_preprocess?.denoise).toBe(true);
+    expect(res.cfg.audio_preprocess?.splitLong).toBe(true);
+    expect(res.cfg.audio_aug?.pitch).toBe(20);
+  });
+
+  it('rejects invalid audio duration bounds and oversized splits', () => {
+    const form = initialNewProjectForm('audio_classification');
+    form.name = 'Bad Audio';
+    form.media.minDuration = 5;
+    form.media.maxDuration = 3;
+    const r1 = buildProjectPayload(form);
+    expect(r1.ok).toBe(false);
+
+    const f2 = initialNewProjectForm('image_classification');
+    f2.name = 'Bad Split';
+    f2.media.valSplit = 35;
+    f2.media.testSplit = 35;
+    const r2 = buildProjectPayload(f2);
+    expect(r2.ok).toBe(false);
+  });
+
+  it('validates split ratios and encodes mono WAV base64 headers cleanly', async () => {
+    const { validateSplitRatios, encodeMonoWavBase64, isPretrainedArch } = await import('./training');
+    expect(validateSplitRatios(15, 15)).toEqual({ train: 70, val: 15, test: 15, valid: true });
+    expect(validateSplitRatios(35, 35).valid).toBe(false);
+    expect(isPretrainedArch('resnet18')).toBe(true);
+    expect(isPretrainedArch('tiny_cnn')).toBe(false);
+    const wav = encodeMonoWavBase64(new Float32Array([0, 0.5, -0.5, 0]), 16000);
+    expect(wav.startsWith('data:audio/wav;base64,')).toBe(true);
+  });
+});

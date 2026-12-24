@@ -1141,6 +1141,45 @@ if __name__ == "__main__":
     elif cmd == "classify":
         from media_training import predict
         emit("result", result=predict(sys.argv[2], sys.argv[3], dev()))
+    elif cmd == "media-caps":
+        from media_tools import media_capabilities
+        emit("result", result=media_capabilities())
+    elif cmd == "inspect-image":
+        from media_tools import inspect_image_dataset
+        emit("result", result=inspect_image_dataset(sys.argv[2]))
+    elif cmd == "inspect-audio":
+        from media_tools import inspect_audio_dataset
+        opts = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
+        emit("result", result=inspect_audio_dataset(
+            sys.argv[2],
+            min_duration=opts.get("minDuration", 0.0),
+            max_duration=opts.get("maxDuration", 30.0),
+            sample_rate=opts.get("sampleRate", 16000),
+        ))
+    elif cmd == "preview-image-aug":
+        from media_tools import preview_image_aug
+        opts = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
+        emit("result", result=preview_image_aug(
+            sys.argv[2],
+            size=opts.get("size", 96),
+            channels=opts.get("channels", 3),
+            aug=opts.get("aug") or {},
+        ))
+    elif cmd == "inspect-audio-sample":
+        from media_tools import inspect_audio_sample
+        opts = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
+        emit("result", result=inspect_audio_sample(
+            sys.argv[2],
+            sample_rate=opts.get("sampleRate", 16000),
+            channels=opts.get("channels", 1),
+            max_seconds=opts.get("maxSeconds", 10.0),
+            preprocess=opts.get("preprocess"),
+            aug=opts.get("aug"),
+        ))
+    elif cmd == "predict-audio-b64":
+        from media_training import predict_audio_b64
+        payload = json.loads(open(sys.argv[3], encoding="utf-8").read())
+        emit("result", result=predict_audio_b64(sys.argv[2], payload["wavBase64"], dev()))
     elif cmd == "train": train(json.load(open(sys.argv[2], encoding="utf-8")))
     elif cmd == "serve": serve()
     elif cmd == "download": download(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)

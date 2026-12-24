@@ -1,11 +1,86 @@
-import { DEFAULT_TRAINER_PROMPT } from '../shared/catalog';
+import { DEFAULT_TRAINER_PROMPT, IMAGE_ARCH_CARDS } from '../shared/catalog';
 import type {
-  DpoPair, HwInfo, Project, ProjectCfg, ProjectType, RagConfig, TeachConfig, TeachPair,
+  AudioArch, AudioAugConfig, AudioPreprocessConfig, DpoPair, HwInfo, ImageArch, ImageAugConfig,
+  MediaInitMode, MediaLossFn, MediaOptimizer, Project, ProjectCfg, ProjectType, RagConfig, TeachConfig, TeachPair,
 } from '../shared/types';
 import type { MethodChoice } from '../shared/catalog';
 import { defaultRag, defaultTeach } from './config';
 
 export type FinetuneType = 'lora' | 'qlora' | 'full';
+
+export function defaultImageAug(): ImageAugConfig {
+  return {
+    hFlip: true,
+    vFlip: false,
+    rotate: 10,
+    crop: 0,
+    brightness: 15,
+    contrast: 15,
+    resizeJitter: 0,
+    noise: 0,
+  };
+}
+
+export function defaultAudioAug(): AudioAugConfig {
+  return {
+    speed: 0,
+    pitch: 0,
+    noise: 10,
+    gain: 15,
+    timeShift: 15,
+  };
+}
+
+export function defaultAudioPreprocess(): AudioPreprocessConfig {
+  return {
+    denoise: false,
+    normalize: true,
+    splitLong: false,
+  };
+}
+
+export function isPretrainedArch(arch: string): boolean {
+  return !!IMAGE_ARCH_CARDS.find((card) => card.id === arch && card.pretrained);
+}
+
+export function validateSplitRatios(valSplit: number, testSplit: number): { train: number; val: number; test: number; valid: boolean } {
+  const val = Math.max(0, Math.min(40, Math.round(valSplit)));
+  const test = Math.max(0, Math.min(40, Math.round(testSplit)));
+  const train = 100 - val - test;
+  return { train, val, test, valid: train >= 40 && val >= 0 && test >= 0 };
+}
+
+export function encodeMonoWavBase64(samples: Float32Array, sampleRate: number): string {
+  const numSamples = samples.length;
+  const buffer = new ArrayBuffer(44 + numSamples * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i += 1) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, numSamples * 2, true);
+  let offset = 44;
+  for (let i = 0; i < numSamples; i += 1) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    offset += 2;
+  }
+  const bytes = new Uint8Array(buffer);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+  return 'data:audio/wav;base64,' + btoa(bin);
+}
 
 export type NewProjectForm = {
   projectType: ProjectType;
@@ -55,6 +130,29 @@ export type NewProjectForm = {
     epochs: number;
     batch: number;
     lr: string;
+    imageArch: ImageArch;
+    audioArch: AudioArch;
+    initMode: MediaInitMode;
+    localWeights: string;
+    imageChannels: 1 | 3;
+    audioChannels: 1 | 2;
+    classNames: string[];
+    optimizer: MediaOptimizer;
+    lossFn: MediaLossFn;
+    valSplit: number;
+    testSplit: number;
+    mixedPrecision: boolean;
+    gradAccum: number;
+    skipDuplicates: boolean;
+    imageAug: ImageAugConfig;
+    audioTask: string;
+    sampleRate: number;
+    minDuration: number;
+    maxDuration: number;
+    language: string;
+    dialect: string;
+    audioPreprocess: AudioPreprocessConfig;
+    audioAug: AudioAugConfig;
   };
   controls: {
     earlyStoppingPatience: number;
@@ -85,11 +183,34 @@ export function initialNewProjectForm(projectType: ProjectType = 'text_llm'): Ne
     media: {
       folder: '',
       size: 96,
-      seconds: 3,
-      flip: false,
-      epochs: 8,
+      seconds: 4,
+      flip: true,
+      epochs: 12,
       batch: 8,
       lr: '0.001',
+      imageArch: 'resnet_small',
+      audioArch: 'audio_cnn',
+      initMode: 'scratch',
+      localWeights: '',
+      imageChannels: 3,
+      audioChannels: 1,
+      classNames: [],
+      optimizer: 'adamw',
+      lossFn: 'cross_entropy',
+      valSplit: 15,
+      testSplit: 15,
+      mixedPrecision: false,
+      gradAccum: 1,
+      skipDuplicates: true,
+      imageAug: defaultImageAug(),
+      audioTask: 'sound_classification',
+      sampleRate: 16000,
+      minDuration: 0.3,
+      maxDuration: 4,
+      language: 'ar',
+      dialect: 'عام',
+      audioPreprocess: defaultAudioPreprocess(),
+      audioAug: defaultAudioAug(),
     },
     controls: {
       earlyStoppingPatience: 0,
@@ -132,19 +253,64 @@ export function buildProjectPayload(
     ...(form.controls.checkpointSteps > 0 ? { checkpoint_steps: form.controls.checkpointSteps } : {}),
   };
   if (form.projectType === 'image_classification' || form.projectType === 'audio_classification') {
-    const kind = form.projectType === 'image_classification' ? 'image' : 'audio';
+    const isImg = form.projectType === 'image_classification';
+    const kind = isImg ? 'image' : 'audio';
     const lr = Number.parseFloat(form.media.lr);
     if (!Number.isFinite(lr) || lr <= 0) return { ok: false, error: 'معدل التعلم غير صالح. مثال صحيح: 0.001' };
+    const split = validateSplitRatios(form.media.valSplit, form.media.testSplit);
+    if (!split.valid) return { ok: false, error: 'نسبة التدريب يجب أن لا تقل عن 40٪ من البيانات.' };
+    const effectiveMaxDur = form.media.seconds !== 4 && form.media.maxDuration === 4 ? form.media.seconds : form.media.maxDuration;
+    if (!isImg && form.media.minDuration >= effectiveMaxDur) {
+      return { ok: false, error: 'الحد الأدنى لمدة التسجيل يجب أن يكون أصغر من الحد الأقصى.' };
+    }
+    if (form.media.initMode === 'local' && !form.media.localWeights.trim()) {
+      return { ok: false, error: 'اختر ملف أوزان محلي (.pt) أو بدّل طريقة التهيئة إلى التدريب من الصفر.' };
+    }
     const folder = form.media.folder.trim();
     const draft = !folder;
+    const arch = isImg ? form.media.imageArch : form.media.audioArch;
+    const initMode = isImg && form.media.initMode === 'pretrained' && !isPretrainedArch(arch)
+      ? 'scratch'
+      : form.media.initMode;
+    const imgAug: ImageAugConfig = {
+      ...form.media.imageAug,
+      hFlip: form.media.imageAug.hFlip || form.media.flip,
+    };
     const cfg: ProjectCfg = {
       method: kind,
       engine: form.engine,
+      arch,
+      init_mode: initMode,
+      ...(initMode === 'local' && form.media.localWeights.trim() ? { local_weights: form.media.localWeights.trim() } : {}),
       epochs: Math.max(1, form.media.epochs),
       batch: Math.max(1, form.media.batch),
       size: Math.max(32, form.media.size),
-      seconds: Math.max(1, form.media.seconds),
-      flip: kind === 'image' ? !!form.media.flip : false,
+      channels: isImg ? form.media.imageChannels : form.media.audioChannels,
+      optimizer: form.media.optimizer,
+      loss_fn: form.media.lossFn,
+      val_split: split.val,
+      test_split: split.test,
+      mixed_precision: !!form.media.mixedPrecision,
+      grad_accum: Math.max(1, Math.min(16, form.media.gradAccum || 1)),
+      skip_duplicates: !!form.media.skipDuplicates,
+      ...(form.media.classNames.length >= 2 ? { class_names: [...form.media.classNames] } : {}),
+      ...(isImg
+        ? {
+            flip: !!imgAug.hFlip,
+            image_aug: imgAug,
+          }
+        : {
+            audio_task: form.media.audioTask,
+            sample_rate: form.media.sampleRate,
+            min_duration: form.media.minDuration,
+            max_duration: effectiveMaxDur,
+            seconds: Math.max(1, Math.round(effectiveMaxDur)),
+            language: form.media.language,
+            ...(form.media.language === 'ar' ? { dialect: form.media.dialect } : {}),
+            audio_preprocess: { ...form.media.audioPreprocess },
+            audio_aug: { ...form.media.audioAug },
+            flip: false,
+          }),
       lr,
       data: folder ? [folder] : [],
       pairs: [],
@@ -189,7 +355,6 @@ export function buildProjectPayload(
       rank: ft.rank,
       alpha: ft.alpha,
       gradient_checkpointing: ft.gradientCheckpointing,
-      ...controlFields,
       ...controlFields,
       ...(system ? { system } : {}),
     };
@@ -288,14 +453,12 @@ export function buildTeachTrainingConfig(
   cfg.resume = !!project.hasModel;
   cfg.epochs = teach.epochs;
   cfg.pairs = (teach.mode === 1 ? baseCfg.pairs : []).concat(pairsToUse.map((pair) => ({ prompt: pair.q, response: pair.a })));
-  cfg.data = teach.mode === 1 ? baseCfg.data : [];
-  cfg.datasetIds = teach.mode === 1 ? baseCfg.datasetIds : [];
-  cfg.skipPrevious = false;
-  if (cfg.method === 'none' || cfg.method === 'dpo') {
-    Object.assign(cfg, { method: 'lora', rank: cfg.rank || 16, alpha: cfg.alpha || 32, lr: cfg.lr || 2e-4 });
-  }
-  if (!cfg.base && cfg.method !== 'scratch') {
-    return { ok: false, error: 'هذا المشروع بلا نموذج أساسي محدد.' };
+  if (cfg.method === 'none') {
+    cfg.method = 'lora';
+    cfg.rank = 16;
+    cfg.alpha = 32;
+    cfg.lr = 2e-4;
+    cfg.batch = 2;
   }
   return { ok: true, cfg, baseCfg };
 }

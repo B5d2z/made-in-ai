@@ -9,6 +9,146 @@ export type ProjectType =
 
 export type Modality = 'text' | 'image' | 'audio';
 
+export type ImageArch =
+  | 'tiny_cnn'
+  | 'resnet_small'
+  | 'mobilenet_small'
+  | 'resnet18'
+  | 'mobilenet_v3_small'
+  | 'efficientnet_b0';
+
+export type AudioArch =
+  | 'audio_cnn'
+  | 'audio_resnet'
+  | 'audio_crnn'
+  | 'audio_cnn1d';
+
+export type MediaInitMode = 'scratch' | 'pretrained' | 'local';
+export type MediaOptimizer = 'adamw' | 'adam' | 'sgd';
+export type MediaLossFn = 'cross_entropy' | 'label_smoothing' | 'focal';
+
+export type ImageAugConfig = {
+  hFlip: boolean;
+  vFlip: boolean;
+  rotate: number;
+  crop: number;
+  brightness: number;
+  contrast: number;
+  resizeJitter: number;
+  noise: number;
+};
+
+export type AudioAugConfig = {
+  speed: number;
+  pitch: number;
+  noise: number;
+  gain: number;
+  timeShift: number;
+};
+
+export type AudioPreprocessConfig = {
+  denoise: boolean;
+  normalize: boolean;
+  splitLong: boolean;
+};
+
+export type PerClassMetric = {
+  label: string;
+  precision: number;
+  recall: number;
+  f1: number;
+  support: number;
+};
+
+export type ClassificationEvalReport = {
+  accuracy: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  per_class: PerClassMetric[];
+  confusion_matrix: number[][];
+  labels: string[];
+};
+
+export type MediaCapabilities = {
+  torchvision: boolean;
+  ffmpeg: boolean;
+  cuda: boolean;
+  image_formats: string[];
+  audio_formats: string[];
+};
+
+export type ImageDatasetInspection = {
+  folder: string;
+  classes: Array<{
+    name: string;
+    count: number;
+    total: number;
+    previews: Array<{ file: string; name: string; width: number; height: number; dataUrl: string }>;
+    samples: string[];
+  }>;
+  totalFiles: number;
+  validFiles: number;
+  corrupted: Array<{ file: string; class: string; error: string }>;
+  duplicates: Array<{ file: string; duplicateOf: string; class: string }>;
+  totalBytes: number;
+  minSize: [number, number] | null;
+  maxSize: [number, number] | null;
+};
+
+export type AudioDatasetInspection = {
+  folder: string;
+  classes: Array<{
+    name: string;
+    count: number;
+    total: number;
+    durationSec: number;
+    samples: Array<{ file: string; name: string; duration: number; sampleRate: number; isSilent: boolean }>;
+  }>;
+  totalFiles: number;
+  validFiles: number;
+  corrupted: Array<{ file: string; class: string; error: string }>;
+  silent: Array<{ file: string; class: string; duration: number; rms: number }>;
+  duplicates: Array<{ file: string; duplicateOf: string; class: string }>;
+  totalBytes: number;
+  totalDurationSec: number;
+  minDuration: number;
+  maxDuration: number;
+  avgDuration: number;
+  tooShort: number;
+  tooLong: number;
+  supportedFormats: string[];
+  ffmpegAvailable: boolean;
+};
+
+export type ImageAugPreview = {
+  original: string;
+  augmented: string;
+  size: number;
+  channels: number;
+};
+
+export type AudioSampleInspection = {
+  file: string;
+  name: string;
+  origSampleRate: number;
+  sampleRate: number;
+  channels: number;
+  duration: number;
+  rms: number;
+  peak: number;
+  isSilent: boolean;
+  waveform: number[];
+  spectrogram: string;
+  audioUrl: string;
+  processed?: {
+    waveform: number[];
+    spectrogram: string;
+    audioUrl: string;
+    duration: number;
+  };
+};
+
 export type ProjectStatus = 'draft' | 'queued' | 'training' | 'ready' | 'failed' | 'stopped';
 
 export type DpoPair = { prompt: string; chosen: string; rejected: string };
@@ -68,6 +208,27 @@ export type ProjectCfg = {
   size?: number;
   seconds?: number;
   flip?: boolean;
+  arch?: string;
+  init_mode?: MediaInitMode;
+  local_weights?: string;
+  channels?: number;
+  class_names?: string[];
+  optimizer?: MediaOptimizer;
+  loss_fn?: MediaLossFn;
+  val_split?: number;
+  test_split?: number;
+  mixed_precision?: boolean;
+  grad_accum?: number;
+  skip_duplicates?: boolean;
+  image_aug?: ImageAugConfig;
+  audio_task?: string;
+  sample_rate?: number;
+  min_duration?: number;
+  max_duration?: number;
+  language?: string;
+  dialect?: string;
+  audio_preprocess?: AudioPreprocessConfig;
+  audio_aug?: AudioAugConfig;
   early_stopping_patience?: number;
   early_stopping_min_delta?: number;
   max_checkpoints?: number;
@@ -98,7 +259,7 @@ export type Project = {
   phase: string;
   loss: number[];
   log: string[];
-  ev: { loss: number; ppl: number } | null;
+  ev: { loss: number; ppl: number; accuracy?: number; precision?: number; recall?: number; f1?: number; per_class?: PerClassMetric[]; confusion_matrix?: number[][]; labels?: string[] } | null;
   metrics?: TrainMetrics;
   out: string | null;
   dir?: string;
@@ -226,7 +387,7 @@ export type TrainPoint = {
 };
 
 export type TrainMetrics = {
-  val_loss?: number; val_acc?: number; ppl?: number; epoch?: number; epochs?: number;
+  val_loss?: number; val_acc?: number; val_f1?: number; ppl?: number; arch?: string; epoch?: number; epochs?: number;
   tokens?: number; samples?: number; tps?: number; sps?: number; elapsed?: number; eta?: number;
   params?: number; trainable_params?: number; lr?: number; grad_norm?: number; batch_size?: number; ctx?: number;
   best_loss?: number; best_val_loss?: number; best_step?: number;
@@ -266,6 +427,13 @@ export type TrainEvent = TrainMetrics & {
   msg?: string;
   ppl?: number;
   code?: number;
+  accuracy?: number;
+  precision?: number;
+  recall?: number;
+  f1?: number;
+  per_class?: PerClassMetric[];
+  confusion_matrix?: number[][];
+  labels?: string[];
 };
 
 export type LibraryItem = { name: string; path: string; size: number; mtime: number };
@@ -296,7 +464,7 @@ export type UpdateNews = { show: boolean; failed: boolean; features: Array<{ ar:
 
 export type Metrics = { used: number; ram: number; gpus: Array<{ index: string; name: string; load: number; total: number; used: number }> };
 export type MadeInAiApi = {
-  studio<T>(action: 'pause' | 'saveCheckpoint' | 'hardware' | 'release' | 'benchmark' | 'predict' | 'ollama' | 'models' | 'importModel', payload?: unknown): Promise<T>;
+  studio<T>(action: 'pause' | 'saveCheckpoint' | 'hardware' | 'release' | 'benchmark' | 'predict' | 'ollama' | 'models' | 'importModel' | 'mediaCaps' | 'inspectImageDataset' | 'inspectAudioDataset' | 'previewImageAug' | 'inspectAudioSample' | 'predictAudioB64' | 'readImageDataUrl' | 'readEvalReport' | 'readHistory', payload?: unknown): Promise<T>;
   updateStartup(): Promise<UpdateNews | null>;
   checkUpdate(): Promise<UpdateResult>;
   installUpdate(sha: string): Promise<UpdateResult>;

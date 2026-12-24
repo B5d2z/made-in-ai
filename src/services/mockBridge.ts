@@ -38,7 +38,83 @@ export function createMockBridge(): MadeInAiApi {
   };
 
   return {
-    async studio() { throw Error('Open the desktop app'); },
+    async studio<T>(action: string, payload?: unknown): Promise<T> {
+      if (action === 'mediaCaps') {
+        return {
+          torchvision: false,
+          ffmpeg: true,
+          cuda: false,
+          image_formats: ['.png', '.jpeg', '.jpg', '.webp', '.bmp'],
+          audio_formats: ['.wav', '.flac', '.ogg', '.mp3', '.m4a', '.aac', '.webm'],
+        } as T;
+      }
+      if (action === 'readEvalReport') {
+        return {
+          accuracy: 0.9167,
+          precision: 0.9201,
+          recall: 0.9167,
+          f1: 0.9162,
+          labels: ['cats', 'dogs', 'birds'],
+          confusion_matrix: [
+            [11, 1, 0],
+            [1, 10, 1],
+            [0, 0, 12],
+          ],
+          per_class: [
+            { label: 'cats', precision: 0.9167, recall: 0.9167, f1: 0.9167, support: 12 },
+            { label: 'dogs', precision: 0.9091, recall: 0.8333, f1: 0.8696, support: 12 },
+            { label: 'birds', precision: 0.9231, recall: 1.0, f1: 0.96, support: 12 },
+          ],
+        } as T;
+      }
+      if (action === 'inspectImageDataset') {
+        const p = payload as { folder?: string };
+        return {
+          folder: p?.folder || '/demo/images',
+          classes: [
+            { name: 'cats', count: 42, total: 43, previews: [], samples: ['/demo/images/cats/01.png'] },
+            { name: 'dogs', count: 38, total: 38, previews: [], samples: ['/demo/images/dogs/01.png'] },
+            { name: 'birds', count: 35, total: 36, previews: [], samples: ['/demo/images/birds/01.png'] },
+          ],
+          totalFiles: 117,
+          validFiles: 115,
+          corrupted: [{ file: '/demo/images/cats/broken.jpg', class: 'cats', error: 'truncated image' }],
+          duplicates: [{ file: '/demo/images/birds/copy.png', duplicateOf: '/demo/images/birds/01.png', class: 'birds' }],
+          totalBytes: 18420000,
+          minSize: [128, 128],
+          maxSize: [1024, 768],
+        } as T;
+      }
+      if (action === 'inspectAudioDataset') {
+        const p = payload as { folder?: string };
+        return {
+          folder: p?.folder || '/demo/audio',
+          classes: [
+            { name: 'yes', count: 32, total: 33, durationSec: 84.5, samples: [{ file: '/demo/audio/yes/01.wav', name: '01.wav', duration: 2.4, sampleRate: 16000, isSilent: false }] },
+            { name: 'no', count: 29, total: 30, durationSec: 71.2, samples: [{ file: '/demo/audio/no/01.wav', name: '01.wav', duration: 2.1, sampleRate: 16000, isSilent: false }] },
+            { name: 'stop', count: 27, total: 27, durationSec: 65.8, samples: [{ file: '/demo/audio/stop/01.wav', name: '01.wav', duration: 2.6, sampleRate: 16000, isSilent: false }] },
+          ],
+          totalFiles: 90,
+          validFiles: 88,
+          corrupted: [{ file: '/demo/audio/yes/bad.wav', class: 'yes', error: 'invalid header' }],
+          silent: [{ file: '/demo/audio/no/empty.wav', class: 'no', duration: 1.5, rms: 0.00002 }],
+          duplicates: [],
+          totalBytes: 12900000,
+          totalDurationSec: 221.5,
+          minDuration: 0.8,
+          maxDuration: 4.2,
+          avgDuration: 2.5,
+          tooShort: 1,
+          tooLong: 2,
+          supportedFormats: ['.wav', '.flac', '.ogg', '.mp3', '.m4a', '.aac', '.webm'],
+          ffmpegAvailable: true,
+        } as T;
+      }
+      if (action === 'predict' || action === 'predictAudioB64') {
+        return [['cats', 0.884], ['dogs', 0.091], ['birds', 0.025]] as T;
+      }
+      throw Error('Open the desktop app');
+    },
     async datasets<T>(action: string): Promise<T> {
       if (action === 'list' || action === 'templates') return [] as T;
       throw Error('Open the desktop app');

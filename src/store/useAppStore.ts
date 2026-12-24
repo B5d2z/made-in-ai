@@ -575,7 +575,21 @@ export const useAppStore = create<AppState>()((set, get) => ({
     } else if (event.type === 'log') {
       next = { ...project, log: [...project.log, String(event.msg || '')].slice(-200), updated: Date.now() };
     } else if (event.type === 'eval') {
-      next = { ...project, ev: { loss: Number(event.loss) || 0, ppl: Number(event.ppl) || 0 }, updated: Date.now() };
+      next = {
+        ...project,
+        ev: {
+          loss: Number(event.loss) || 0,
+          ppl: Number(event.ppl) || 0,
+          ...(event.accuracy != null ? { accuracy: Number(event.accuracy) } : {}),
+          ...(event.precision != null ? { precision: Number(event.precision) } : {}),
+          ...(event.recall != null ? { recall: Number(event.recall) } : {}),
+          ...(event.f1 != null ? { f1: Number(event.f1) } : {}),
+          ...(Array.isArray(event.per_class) ? { per_class: event.per_class } : {}),
+          ...(Array.isArray(event.confusion_matrix) ? { confusion_matrix: event.confusion_matrix } : {}),
+          ...(Array.isArray(event.labels) ? { labels: event.labels } : {}),
+        },
+        updated: Date.now(),
+      };
     } else if (event.type === 'done') {
       const teach = project.teach ? { ...project.teach } : undefined;
       const halted = !!project.stop && !project.cfg.continuous;

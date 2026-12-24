@@ -3,6 +3,8 @@ import { Select } from '../components/Controls';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { DatasetPicker } from '../components/DatasetPicker';
+import { ImageTrainingConfig } from '../components/ImageTrainingConfig';
+import { AudioTrainingConfig } from '../components/AudioTrainingConfig';
 import { Hardware } from '../components/Hardware';
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, CircleAlert, CircleCheck, FileJson, FolderOpen, Plus, Rocket, Save,
@@ -14,7 +16,7 @@ import {
 import {
   DIALECTS, DIALECT_PREVIEW, METHOD_CARDS, METHOD_LABEL, PERSONA_TRAITS, PROJECT_TYPE_CARDS,
 } from '../shared/catalog';
-import type { DpoPair, HfMode, Project, ProjectType, ProviderState } from '../shared/types';
+import type { AudioDatasetInspection, DpoPair, HfMode, ImageDatasetInspection, MediaCapabilities, Project, ProjectType, ProviderState } from '../shared/types';
 import { cx, errorMessage, uid } from '../shared/utils';
 import { api } from '../services/bridge';
 import { defaultTeach } from '../services/config';
@@ -158,6 +160,9 @@ export function NewProject() {
   const [genProgress, setGenProgress] = useState(0);
   const [genError, setGenError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [mediaCaps, setMediaCaps] = useState<MediaCapabilities | null>(null);
+  const [imgInspection, setImgInspection] = useState<ImageDatasetInspection | null>(null);
+  const [audInspection, setAudInspection] = useState<AudioDatasetInspection | null>(null);
 
   const patch = <K extends keyof NewProjectForm>(key: K, value: NewProjectForm[K]) => setForm((current) => ({ ...current, [key]: value }));
   const patchFt = (value: Partial<NewProjectForm['finetune']>) => setForm((current) => ({ ...current, finetune: { ...current.finetune, ...value } }));
@@ -167,9 +172,17 @@ export function NewProject() {
   const patchMedia = (value: Partial<NewProjectForm['media']>) => setForm((current) => ({ ...current, media: { ...current.media, ...value } }));
   const patchControls = (value: Partial<NewProjectForm['controls']>) => setForm((current) => ({ ...current, controls: { ...current.controls, ...value } }));
   const setProjectType = (projectType: ProjectType) => {
-    setForm((current) => ({ ...current, projectType, media: { ...current.media, folder: '' } }));
+    setForm((current) => ({ ...current, projectType, media: { ...current.media, folder: '', classNames: [] } }));
+    setImgInspection(null);
+    setAudInspection(null);
     setGenError(null);
   };
+
+  useEffect(() => {
+    let active = true;
+    void api.studio<MediaCapabilities>('mediaCaps').then((c) => { if (active) setMediaCaps(c); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   const isMedia = form.projectType === 'image_classification' || form.projectType === 'audio_classification';
   const isImage = form.projectType === 'image_classification';
   const typeCard = PROJECT_TYPE_CARDS.find((item) => item.id === form.projectType) || PROJECT_TYPE_CARDS[0];
@@ -540,65 +553,29 @@ export function NewProject() {
 
                 {isMedia ? (
                   <>
-                    <div className="training-tools">
-                      <div className="block-row">
-                        <span className="label">مكتبة التدريب</span>
-                        <Segmented
-                          value={form.engine}
-                          onChange={(value) => patch('engine', value)}
-                          options={[{ value: 'torch', label: 'PyTorch' }, { value: 'accelerate', label: 'HF Accelerate' }]}
-                        />
-                      </div>
-                    </div>
-                    <div className="two-col">
-                      <Slider
-                        label={isImage ? 'أبعاد الصورة' : 'دقة الطيف الصوتي'}
-                        value={form.media.size}
-                        min={32}
-                        max={256}
-                        step={16}
-                        unit="px"
-                        onChange={(size) => patchMedia({ size })}
+                    {isImage ? (
+                      <ImageTrainingConfig
+                        step={1}
+                        form={form}
+                        patchMedia={patchMedia}
+                        patchControls={patchControls}
+                        patchEngine={(value) => patch('engine', value)}
+                        caps={mediaCaps}
+                        inspection={imgInspection}
+                        setInspection={setImgInspection}
                       />
-                      {isImage ? (
-                        <Field label="تنويع الصور (Data Augmentation)" hint="يقلب نصف الصور أفقياً أثناء التدريب لتحسين التعميم.">
-                          <Switch checked={form.media.flip} onChange={(flip) => patchMedia({ flip })} label="قلب أفقي للصور" />
-                        </Field>
-                      ) : (
-                        <Slider
-                          label="طول المقطع الصوتي"
-                          value={form.media.seconds}
-                          min={1}
-                          max={30}
-                          unit="ث"
-                          onChange={(seconds) => patchMedia({ seconds })}
-                        />
-                      )}
-                      <Slider label="الدورات (Epochs)" value={form.media.epochs} min={1} max={100} onChange={(epochs) => patchMedia({ epochs })} />
-                      <Slider label="حجم الدفعة (Batch Size)" value={form.media.batch} min={1} max={64} onChange={(batch) => patchMedia({ batch })} />
-                      <Field label="معدل التعلم (Learning Rate)" hint="القيمة الموصى بها 0.001.">
-                        <Input dir="ltr" className="mono" value={form.media.lr} onChange={(e) => patchMedia({ lr: e.target.value })} />
-                      </Field>
-                    </div>
-                    <div className="extra-block">
-                      <div className="extra-head">
-                        <div>
-                          <b>التحكم بالتدريب ونقاط الحفظ</b>
-                          <span>خيارات الإيقاف المبكر وحفظ النقاط التلقائي.</span>
-                        </div>
-                      </div>
-                      <div className="three-col">
-                        <Field label="الإيقاف المبكر (Patience)" hint="0 = معطّل.">
-                          <Input type="number" min={0} max={50} value={form.controls.earlyStoppingPatience} onChange={(e) => patchControls({ earlyStoppingPatience: Math.max(0, Number(e.target.value) || 0) })} />
-                        </Field>
-                        <Field label="نقاط الحفظ المحتفظ بها" hint="الافتراضي 3.">
-                          <Input type="number" min={1} max={20} value={form.controls.maxCheckpoints} onChange={(e) => patchControls({ maxCheckpoints: Math.max(1, Number(e.target.value) || 3) })} />
-                        </Field>
-                        <Field label="الحفظ كل N خطوة" hint="0 = تلقائي.">
-                          <Input type="number" min={0} value={form.controls.checkpointSteps} onChange={(e) => patchControls({ checkpointSteps: Math.max(0, Number(e.target.value) || 0) })} />
-                        </Field>
-                      </div>
-                    </div>
+                    ) : (
+                      <AudioTrainingConfig
+                        step={1}
+                        form={form}
+                        patchMedia={patchMedia}
+                        patchControls={patchControls}
+                        patchEngine={(value) => patch('engine', value)}
+                        caps={mediaCaps}
+                        inspection={audInspection}
+                        setInspection={setAudInspection}
+                      />
+                    )}
                     <Hardware />
                   </>
                 ) : (
@@ -919,21 +896,29 @@ export function NewProject() {
                 )}
 
                 {isMedia ? (
-                  <div className="data-section">
-                    <div className="data-head">
-                      <div>
-                        <b><FolderOpen size={15} /> مجلد بيانات التدريب</b>
-                        <span>{isImage ? 'مجلد رئيسي بداخله مجلد فرعي لكل فئة (JPG · PNG · WEBP · BMP).' : 'مجلد رئيسي بداخله مجلد فرعي لكل فئة (WAV · FLAC · OGG).'} بدون مجلد يمكن حفظ المشروع كمسودة.</span>
-                      </div>
-                      <Button icon={FolderOpen} onClick={async () => { const dir = await api.pickDir(); if (dir) patchMedia({ folder: dir }); }}>اختيار المجلد</Button>
-                    </div>
-                    {form.media.folder && (
-                      <div className="info-strip">
-                        <FolderOpen size={14} />
-                        <span className="mono" dir="ltr">{form.media.folder}</span>
-                      </div>
-                    )}
-                  </div>
+                  isImage ? (
+                    <ImageTrainingConfig
+                      step={2}
+                      form={form}
+                      patchMedia={patchMedia}
+                      patchControls={patchControls}
+                      patchEngine={(value) => patch('engine', value)}
+                      caps={mediaCaps}
+                      inspection={imgInspection}
+                      setInspection={setImgInspection}
+                    />
+                  ) : (
+                    <AudioTrainingConfig
+                      step={2}
+                      form={form}
+                      patchMedia={patchMedia}
+                      patchControls={patchControls}
+                      patchEngine={(value) => patch('engine', value)}
+                      caps={mediaCaps}
+                      inspection={audInspection}
+                      setInspection={setAudInspection}
+                    />
+                  )
                 ) : form.method !== 'rag' && (
                   <div className="data-section">
                     <div className="data-head">
