@@ -3,6 +3,7 @@ import { Grow } from '../components/Grow';
 import { BankTest } from '../components/BankTest';
 import { TrainModal, TrainMonitor } from '../components/TrainPanel';
 import { ModelDate, PauseTraining, ProjectTools, SaveCheckpointButton } from '../components/ProjectTools';
+import { MediaEvalPanel } from '../components/MediaEvalPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -252,6 +253,7 @@ export function ProjectDetail() {
         <div className="detail-main">
           {training && !!cfg.continuous && <p className="hint">تدريب مستمر · اضغط إيقاف لحفظ النموذج</p>}
           {!training && project.hasModel && project.out && project.method === 'scratch' && <Grow project={project} key={project.id}/>}
+          {ready && project.out && <MediaEvalPanel key={`eval-${project.id}`} project={project} />}
           {ready && project.out && <ProjectTools key={project.id} project={project} />}
           {project.hasModel && !training && project.out && !['image','audio'].includes(project.method) && <BankTest key={`test-${project.id}`} project={project} />}
           <Card className={cx('train-card', training && 'is-training')}>
@@ -385,9 +387,18 @@ export function ProjectDetail() {
               {!cfg.skipPrevious && (cfg.pairs || []).length > 0 && <KeyValue label="أزواج (DPO/مولّدة)">{(cfg.pairs || []).length}</KeyValue>}
               {(project.method === 'image' || project.method === 'audio') && (
                   <>
+                    {cfg.arch && <KeyValue label="المعمارية" mono>{String(cfg.arch)}</KeyValue>}
                     <KeyValue label={project.method === 'image' ? 'أبعاد الصورة' : 'دقة الطيف الصوتي'} mono>{`${cfg.size ?? 96}×${cfg.size ?? 96}`}</KeyValue>
+                    <KeyValue label="القنوات" mono>{String(cfg.channels ?? (project.method === 'image' ? 3 : 1))}</KeyValue>
+                    {cfg.optimizer && <KeyValue label="المُحسّن / الخسارة" mono>{`${cfg.optimizer} · ${cfg.loss_fn ?? 'cross_entropy'}`}</KeyValue>}
                     {project.method === 'image' && <KeyValue label="قلب أفقي">{cfg.flip ? 'مفعّل' : 'معطّل'}</KeyValue>}
-                    {project.method === 'audio' && <KeyValue label="طول المقطع" mono>{`${cfg.seconds ?? 3}s`}</KeyValue>}
+                    {project.method === 'audio' && (
+                      <>
+                        <KeyValue label="معدل العينات" mono>{`${cfg.sample_rate ?? 16000} Hz`}</KeyValue>
+                        <KeyValue label="المدة" mono>{`${cfg.min_duration ?? 0}s — ${cfg.max_duration ?? cfg.seconds ?? 3}s`}</KeyValue>
+                        {cfg.language && <KeyValue label="اللغة">{cfg.dialect ? `${cfg.language} · ${cfg.dialect}` : String(cfg.language)}</KeyValue>}
+                      </>
+                    )}
                     <KeyValue label="الدورات / الدفعة" mono>{`${cfg.epochs ?? 8} / ${cfg.batch ?? 8}`}</KeyValue>
                   </>
                 )}

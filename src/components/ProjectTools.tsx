@@ -62,7 +62,7 @@ export function ProjectTools({ project }: { project: Project }) {
     } catch (e) { toast(errorMessage(e), 'error'); }
     finally { setBusy(false); }
   };
-  if (!media && !base) return null;
+  if (media || !base) return null;
   return <Card className="studio-stack">
     {media ? <Button loading={busy} onClick={() => void run('test')}>{project.method === 'image' ? 'اختبار صورة' : 'اختبار ملف صوتي'}</Button> : <>
       <Field label="مقارنة قبل التدريب وبعده">

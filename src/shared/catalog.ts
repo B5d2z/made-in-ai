@@ -340,3 +340,129 @@ export const LIBRARY_ICONS: Record<string, LucideIcon> = {
   Chat: MessagesSquare,
   New: PlusCircle,
 };
+
+
+export type MediaArchCard = {
+  id: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  pretrained: boolean;
+  requiresTorchvision?: boolean;
+};
+
+export const IMAGE_ARCH_CARDS: MediaArchCard[] = [
+  {
+    id: 'tiny_cnn',
+    title: 'TinyCNN',
+    subtitle: 'سريع وخفيف',
+    description: 'شبكة التفافية صغيرة وسريعة للتدريب من الصفر على المعالج أو بطاقة الرسوميات.',
+    pretrained: false,
+  },
+  {
+    id: 'resnet_small',
+    title: 'ResNet-Small',
+    subtitle: 'شبكة متبقية مدمجة',
+    description: 'معمارية بوصلات متبقية وتطبيع دفعي تعطي دقة أعلى بدون مكتبات خارجية.',
+    pretrained: false,
+  },
+  {
+    id: 'mobilenet_small',
+    title: 'MobileNet-Lite',
+    subtitle: 'كفاءة عالية للحافة',
+    description: 'معمارية بالتفاف منفصل العمق خفيفة الوزن وسريعة في الاستدلال.',
+    pretrained: false,
+  },
+  {
+    id: 'resnet18',
+    title: 'ResNet-18',
+    subtitle: 'torchvision · مدعوم بأوزان جاهزة',
+    description: 'معمارية قياسية للرؤية الحاسوبية تدعم التدريب من الصفر أو نقل التعلم بأوزان ImageNet.',
+    pretrained: true,
+    requiresTorchvision: true,
+  },
+  {
+    id: 'mobilenet_v3_small',
+    title: 'MobileNetV3-Small',
+    subtitle: 'torchvision · خفيف وجاهز',
+    description: 'معمارية حديثة وخفيفة مع أوزان جاهزة لتحقيق توازن ممتاز بين السرعة والدقة.',
+    pretrained: true,
+    requiresTorchvision: true,
+  },
+  {
+    id: 'efficientnet_b0',
+    title: 'EfficientNet-B0',
+    subtitle: 'torchvision · دقة مرتفعة',
+    description: 'معمارية عالية الكفاءة لأداء متقدم في تصنيف الصور بأوزان جاهزة أو من الصفر.',
+    pretrained: true,
+    requiresTorchvision: true,
+  },
+];
+
+export const AUDIO_ARCH_CARDS: MediaArchCard[] = [
+  {
+    id: 'audio_cnn',
+    title: 'AudioCNN-2D',
+    subtitle: 'طيف ترددي سريع',
+    description: 'شبكة التفافية ثنائية الأبعاد على المخطط الطيفي STFT، سريعة ومناسبة لمعظم المهام.',
+    pretrained: false,
+  },
+  {
+    id: 'audio_resnet',
+    title: 'AudioResNet',
+    subtitle: 'وصلات متبقية للطيف',
+    description: 'شبكة متبقية عميقة على المخطط الطيفي لالتقاط التفاصيل الدقيقة في الصوت.',
+    pretrained: false,
+  },
+  {
+    id: 'audio_crnn',
+    title: 'AudioCRNN',
+    subtitle: 'التفافي + GRU زمني',
+    description: 'يجمع بين استخلاص السمات الترددية وتتبع التسلسل الزمني للكلمات والأحداث الصوتية.',
+    pretrained: false,
+  },
+  {
+    id: 'audio_cnn1d',
+    title: 'WaveCNN-1D',
+    subtitle: 'مباشر على الموجة الصوتية',
+    description: 'يتعلم مباشرة من الموجة الصوتية الخام دون الحاجة للتحويل الطيفي.',
+    pretrained: false,
+  },
+];
+
+export const AUDIO_TASK_OPTIONS = [
+  { value: 'sound_classification', label: 'تصنيف الأصوات والأحداث الصوتية' },
+  { value: 'keyword_spotting', label: 'تمييز الكلمات والأوامر الصوتية' },
+  { value: 'speech_emotion', label: 'تصنيف المشاعر والنبرة الصوتية' },
+  { value: 'speaker_id', label: 'تمييز المتحدثين' },
+];
+
+export const AUDIO_LANGUAGE_OPTIONS = [
+  { value: 'ar', label: 'العربية' },
+  { value: 'en', label: 'الإنجليزية' },
+  { value: 'multi', label: 'متعدد اللغات' },
+  { value: 'non_speech', label: 'أصوات غير كلامية (بيئية / موسيقية)' },
+];
+
+export const AUDIO_DIALECT_OPTIONS = [
+  { value: 'عام', label: 'عام / غير محدد' },
+  { value: 'خليجي', label: 'خليجي' },
+  { value: 'نجدي', label: 'نجدي' },
+  { value: 'حجازي', label: 'حجازي' },
+  { value: 'فصحى', label: 'فصحى' },
+  { value: 'مصري', label: 'مصري' },
+  { value: 'شامي', label: 'شامي' },
+  { value: 'مغاربي', label: 'مغاربي' },
+];
+
+export const MEDIA_OPTIMIZER_OPTIONS = [
+  { value: 'adamw', label: 'AdamW (موصى به)' },
+  { value: 'adam', label: 'Adam' },
+  { value: 'sgd', label: 'SGD + Momentum' },
+];
+
+export const MEDIA_LOSS_OPTIONS = [
+  { value: 'cross_entropy', label: 'Cross Entropy (قياسي)' },
+  { value: 'label_smoothing', label: 'Label Smoothing (يقلل فرط التخصيص)' },
+  { value: 'focal', label: 'Focal Loss (مناسب للفئات غير المتوازنة)' },
+];
