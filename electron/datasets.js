@@ -21,8 +21,8 @@ module.exports = ({ ipcMain, dialog, BrowserWindow, spawnPython, script, workspa
   }
   const clean = job => fs.promises.rm(path.join(root(), '.tmp-' + job), { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
 
-  const commands = new Set(['inspect', 'preview', 'import', 'page', 'sample', 'edit', 'dedupe', 'merge', 'create', 'export', 'classify', 'category', 'hf-info', 'hf-preview', 'hf-import']);
-  const mutating = new Set(['edit', 'dedupe', 'classify', 'category']);
+  const commands = new Set(['inspect', 'preview', 'import', 'page', 'sample', 'edit', 'dedupe', 'merge', 'create', 'export', 'classify', 'category', 'hf-info', 'hf-preview', 'hf-import', 'leakage', 'versions', 'snapshot', 'restore-version']);
+  const mutating = new Set(['edit', 'dedupe', 'classify', 'category', 'snapshot', 'restore-version']);
   function run(sender, { command, args = {}, job }) {
     if (!commands.has(command)) throw Error('Unknown action');
     if (!/^[\w-]{6,60}$/.test(job || '') || jobs.has(job)) throw Error('Invalid job');

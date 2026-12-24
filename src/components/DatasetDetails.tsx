@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ClipboardList } from 'lucide-react';
 import { api } from '../services/bridge';
 import { CATEGORY_LABEL, LANGUAGE_LABEL, METHOD_LABEL, SOURCE_LABEL, formatBytes, newJob, problem, trainingKinds, useLibrary } from '../services/datasets';
@@ -6,10 +6,19 @@ import type { DatasetMeta } from '../shared/types';
 import { formatDate, formatNumber } from '../shared/utils';
 import { toast } from '../store/useUiStore';
 import { CleanReportView } from './CleanReport';
-import { Field, KeyValue, Modal, Select } from './ui';
+import { Button, Field, KeyValue, Modal, Select } from './ui';
 
 export function DatasetDetails({ dataset, onClose }: { dataset: DatasetMeta; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [versions, setVersions] = useState<Array<{ id: string; rows: number; created: number; note?: string }>>([]);
+  useEffect(() => {
+    void runVersions();
+  }, [dataset.id]);
+  const runVersions = async () => {
+    try {
+      setVersions(await api.datasets('run', { command: 'versions', args: { id: dataset.id }, job: newJob() }));
+    } catch { setVersions([]); }
+  };
   const change = async (category: string) => {
     setBusy(true);
     try {
@@ -37,6 +46,37 @@ export function DatasetDetails({ dataset, onClose }: { dataset: DatasetMeta; onC
         </Field>
       )}
       {dataset.report ? <CleanReportView report={dataset.report} /> : <p className="hint">لا يوجد تقرير تنظيف لهذه المجموعة.</p>}
+      <div className="row-actions">
+        <Button size="sm" disabled={busy} onClick={async () => {
+          setBusy(true);
+          try {
+            await api.datasets('run', { command: 'snapshot', args: { id: dataset.id }, job: newJob() });
+            await runVersions();
+            toast('حُفظ إصدار جديد من مجموعة البيانات.', 'success');
+          } catch (error) { toast(problem(error), 'error'); }
+          finally { setBusy(false); }
+        }}>حفظ إصدار</Button>
+      </div>
+      {versions.length > 0 && (
+        <div className="kv-list">
+          {versions.map((item) => (
+            <div className="path-row" key={item.id}>
+              <small className="ltr">{item.id}</small>
+              <div><code>{formatNumber(item.rows)} · {formatDate(item.created, true)}{item.note ? ` · ${item.note}` : ''}</code></div>
+              <Button size="sm" disabled={busy} onClick={async () => {
+                setBusy(true);
+                try {
+                  await api.datasets('run', { command: 'restore-version', args: { id: dataset.id, version: item.id }, job: newJob() });
+                  await useLibrary.getState().refresh();
+                  await runVersions();
+                  toast('تمت استعادة إصدار مجموعة البيانات.', 'success');
+                } catch (error) { toast(problem(error), 'error'); }
+                finally { setBusy(false); }
+              }}>استعادة</Button>
+            </div>
+          ))}
+        </div>
+      )}
     </Modal>
   );
 }

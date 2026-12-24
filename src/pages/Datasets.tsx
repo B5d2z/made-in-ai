@@ -44,6 +44,7 @@ export function Datasets() {
   const [task, setTask] = useState<{ label: string; percent: number } | null>(null);
   const [annotate, setAnnotate] = useState(false);
   const [annotateFolder, setAnnotateFolder] = useState('');
+  const [leak, setLeak] = useState<{ overlap: number; clean: boolean; leaks: Array<{ text: string }> } | null>(null);
 
   useEffect(() => { void refresh().then(adoptLegacy); }, [refresh]);
 
@@ -101,8 +102,19 @@ export function Datasets() {
         </div>
         {filter === 'bank' && <Button size="sm" onClick={() => setWizard({ kind: 'bank' })}>بنك جديد</Button>}
         {selected.length > 1 && <Button size="sm" icon={Merge} onClick={merge}>{`دمج ${selected.length}`}</Button>}
+        {selected.length === 2 && <Button size="sm" onClick={() => void act('فحص التسرب', async () => {
+          const result = await runJob<{ overlap: number; clean: boolean; leaks: Array<{ text: string }> }>('leakage', { trainId: selected[0], testId: selected[1] });
+          setLeak(result);
+          toast(result.clean ? 'لا يوجد تسرب بين المجموعتين.' : `وُجد ${result.overlap} سجل متداخل.`, result.clean ? 'success' : 'error');
+        })}>فحص تسرب الاختبار</Button>}
       </div>
       {task && <div className="wz-progress"><Progress value={task.percent} /><span className="hint">{`${task.label} · ${Math.round(task.percent)}%`}</span></div>}
+      {leak && (
+        <Card>
+          <p className="hint">{leak.clean ? 'لا توجد سجلات متطابقة بين المجموعتين المحددتين.' : `سجلات متداخلة: ${leak.overlap}`}</p>
+          {leak.leaks.slice(0, 8).map((item, i) => <p key={i} className="hint ltr">{item.text}</p>)}
+        </Card>
+      )}
       {annotate && (
         <Card>
           <AnnotationStudio folder={annotateFolder} onFolder={setAnnotateFolder} />

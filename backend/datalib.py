@@ -868,6 +868,135 @@ def cmd_hf_preview(a):
         columns += [k for k in row if k not in columns]
     return {"columns": columns, "sample": [{k: text_of(v)[:600] for k, v in row.items()} for row in rows]}
 
+def normalize_text(text):
+    return " ".join(str(text).split()).casefold()
+
+
+def record_fingerprint(record):
+    if not isinstance(record, dict):
+        text = str(record)
+    else:
+        parts = []
+        for key in ("prompt", "question", "text", "response", "answer", "chosen", "rejected", "instruction", "output"):
+            if record.get(key):
+                parts.append(str(record[key]))
+        if not parts and isinstance(record.get("messages"), list):
+            parts = [str(item.get("content") or "") for item in record["messages"] if isinstance(item, dict)]
+        text = "\n".join(parts) if parts else json.dumps(record, ensure_ascii=False, sort_keys=True)
+    return normalize_text(text)
+
+
+def record_prompt_key(record):
+    if not isinstance(record, dict):
+        return normalize_text(record)
+    for key in ("prompt", "question", "text", "instruction"):
+        if record.get(key):
+            return normalize_text(record[key])
+    if isinstance(record.get("messages"), list):
+        users = [str(item.get("content") or "") for item in record["messages"] if isinstance(item, dict) and item.get("role") == "user"]
+        if users:
+            return normalize_text(users[0])
+    return record_fingerprint(record)
+
+
+def load_fingerprints(path, kind="train"):
+    keys = {}
+    for line, value, error, _ in records(path, kind):
+        if error:
+            continue
+        record = value if isinstance(value, dict) else {"text": value}
+        for key in (record_fingerprint(record), record_prompt_key(record)):
+            if key:
+                keys.setdefault(key, line)
+    return keys
+
+
+def cmd_leakage(a):
+    left = load_meta(a["root"], a["trainId"])
+    right = load_meta(a["root"], a["testId"])
+    train_keys = load_fingerprints(data_path(a["root"], a["trainId"]), left.get("kind", "train"))
+    test_keys = load_fingerprints(data_path(a["root"], a["testId"]), right.get("kind", "train"))
+    leaks = []
+    seen = set()
+    for key, line in test_keys.items():
+        if key in train_keys and line not in seen:
+            seen.add(line)
+            leaks.append({"testLine": line, "trainLine": train_keys[key], "text": key[:240]})
+            if len(leaks) >= 50:
+                break
+    return {
+        "trainId": a["trainId"],
+        "testId": a["testId"],
+        "trainRows": left.get("rows", 0),
+        "testRows": right.get("rows", 0),
+        "overlap": len(leaks),
+        "leaks": leaks,
+        "clean": len(leaks) == 0,
+    }
+
+
+def versions_dir(root, dataset_id):
+    path = os.path.join(folder(root, dataset_id), "versions")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def cmd_versions(a):
+    base = versions_dir(a["root"], a["id"])
+    items = []
+    for name in sorted(os.listdir(base)):
+        meta_path = os.path.join(base, name, "meta.json")
+        if not os.path.isfile(meta_path):
+            continue
+        with open(meta_path, encoding="utf-8") as f:
+            meta = json.load(f)
+        items.append(meta)
+    return items
+
+
+def cmd_snapshot(a):
+    meta = load_meta(a["root"], a["id"])
+    base = versions_dir(a["root"], a["id"])
+    existing = [name for name in os.listdir(base) if name.startswith("v")]
+    number = len(existing) + 1
+    name = f"v{number:04d}"
+    target = os.path.join(base, name)
+    os.makedirs(target, exist_ok=True)
+    shutil.copy2(data_path(a["root"], a["id"]), os.path.join(target, "data.jsonl"))
+    snap = {
+        "id": name,
+        "datasetId": a["id"],
+        "name": meta.get("name"),
+        "rows": meta.get("rows", 0),
+        "size": meta.get("size", 0),
+        "created": int(time.time() * 1000),
+        "note": str(a.get("note") or ""),
+    }
+    save_json(os.path.join(target, "meta.json"), snap)
+    return snap
+
+
+def cmd_restore_version(a):
+    version = str(a.get("version") or "")
+    if not re.fullmatch(r"v[0-9]{4}", version):
+        raise ValueError("إصدار مجموعة البيانات غير صالح")
+    source = os.path.join(versions_dir(a["root"], a["id"]), version, "data.jsonl")
+    if not os.path.isfile(source):
+        raise ValueError("إصدار مجموعة البيانات غير موجود")
+    cmd_snapshot({**a, "note": "قبل الاستعادة"})
+    meta = load_meta(a["root"], a["id"])
+    writer = Writer(a["root"], a["job"])
+    try:
+        with open(source, encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    writer.add(json.loads(line))
+        return {"dataset": writer.publish({**meta, "duplicates": writer.duplicates}, a["id"])}
+    except BaseException:
+        writer.discard()
+        raise
+
+
 def cmd_hf_import(a):
     paths = hf_download(a)
     emit("progress", phase="import", percent=0)
