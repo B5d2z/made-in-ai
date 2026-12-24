@@ -46,7 +46,7 @@ if ($incoming.name -ne $installed.name -or !$incoming.version -or
     [version]$incoming.version -lt [version]$installed.version) {
   throw "Update rejected. Use MADE IN AI $($installed.version) or newer."
 }
-foreach ($item in @('src\App.tsx', 'package-lock.json', 'index.html', 'main.js', 'preload.js', 'vite.config.ts', 'electron\providers.js', 'public\icon.png')) {
+foreach ($item in @('src\App.tsx', 'package-lock.json', 'index.html', 'main.js', 'preload.js', 'vite.config.mts', 'electron\providers.js', 'public\icon.png')) {
   if (!(Test-Path -LiteralPath (Join-Path $src $item) -PathType Leaf)) { throw "Incomplete update. Missing $item" }
 }
 

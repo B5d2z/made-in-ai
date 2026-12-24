@@ -1,5 +1,33 @@
 # سجل التغييرات / Changelog
 
+## 0.9.2
+
+### العربية
+
+- إعادة محاولة التدريب بعد الفشل تبدأ من جديد إذا لم تُحفظ نقطة تحقق بعد.
+- يمكن إضافة أسماء فئات مخصصة في محرر توصيف العناصر.
+- تبويبات المشروع تعرض المحتوى أو خطوة تالية واضحة بدل الصفحة الفارغة.
+- مقاييس التدريب تناسب نوع المشروع، دون قيم ناقصة أو مقاييس غير مناسبة.
+- رسائل الخطأ أوضح، مع إمكانية عرض التفاصيل ونسخها عند الحاجة.
+- تصدير ONNX يوضح الحزمة الاختيارية ويمكن تثبيتها عند الطلب.
+- إعدادات النموذج أوضح، وطرق البناء تظهر قبل الخيارات الإضافية في المشروع الجديد.
+- تحسينات في الاستقرار والأمان.
+
+المستخدمون الحاليون يحدّثون من **تحديثات التطبيق** في الشريط الجانبي أو من **الإعدادات ← عام**. التثبيت الجديد على ويندوز يتم عبر مثبّت الإصدار 0.9.2.
+
+### English
+
+- Retrying a failed training run starts over when no checkpoint was saved yet.
+- Annotation Studio accepts custom class names.
+- Project tabs show useful content or a clear next step instead of a blank page.
+- Training metrics match the project type, without missing or unrelated values.
+- Error messages are clearer, with details you can expand and copy when needed.
+- ONNX export explains the optional package and can install it on request.
+- Model settings are easier to read, and build methods appear before optional fields in New Project.
+- Stability and security improvements.
+
+Existing users update from **App updates** in the sidebar or **Settings → General**. New Windows installs use the 0.9.2 installer.
+
 ## 0.9.1
 
 ### العربية
