@@ -1,4 +1,13 @@
-export type TrainingMethod = 'scratch' | 'lora' | 'qlora' | 'full' | 'distill' | 'dpo' | 'none';
+export type TrainingMethod = 'scratch' | 'lora' | 'qlora' | 'full' | 'distill' | 'dpo' | 'none' | 'image' | 'audio';
+
+export type ProjectCategory = 'text' | 'image' | 'audio' | 'multimodal';
+
+export type ProjectType =
+  | 'text_llm'
+  | 'image_classification'
+  | 'audio_classification';
+
+export type Modality = 'text' | 'image' | 'audio';
 
 export type ProjectStatus = 'draft' | 'queued' | 'training' | 'ready' | 'failed' | 'stopped';
 
@@ -56,6 +65,16 @@ export type ProjectCfg = {
   kl?: number;
   teacherApi?: string;
   teacherModel?: string;
+  size?: number;
+  seconds?: number;
+  flip?: boolean;
+  early_stopping_patience?: number;
+  early_stopping_min_delta?: number;
+  max_checkpoints?: number;
+  checkpoint_steps?: number;
+  checkpoint_seconds?: number;
+  resume?: boolean;
+  continuous?: boolean;
   [key: string]: unknown;
 };
 
@@ -67,6 +86,9 @@ export type Project = {
   modelId: string;
   name: string;
   description?: string;
+  projectType?: ProjectType;
+  category?: ProjectCategory;
+  modalities?: Modality[];
   method: string;
   cfg: ProjectCfg;
   cfg0?: ProjectCfg;
@@ -188,9 +210,29 @@ export type HwInfo = {
 
 export type EnvReport = { ok: boolean; torch?: string; device?: string; gpu?: string; vram?: number; hf?: boolean; msg?: string };
 
+export type TrainPoint = {
+  step: number;
+  loss: number;
+  val_loss?: number;
+  val_acc?: number;
+  lr?: number;
+  grad_norm?: number;
+  tps?: number;
+  sps?: number;
+  ram?: number;
+  vram?: number;
+  gpu_temp?: number;
+  gpu_power?: number;
+};
+
 export type TrainMetrics = {
-  val_loss?: number; ppl?: number; epoch?: number; epochs?: number; tokens?: number; tps?: number; elapsed?: number; eta?: number;
-  ram?: number; ram_total?: number; vram?: number; vram_total?: number; history?: number[]; sample?: string;
+  val_loss?: number; val_acc?: number; ppl?: number; epoch?: number; epochs?: number;
+  tokens?: number; samples?: number; tps?: number; sps?: number; elapsed?: number; eta?: number;
+  params?: number; trainable_params?: number; lr?: number; grad_norm?: number; batch_size?: number; ctx?: number;
+  best_loss?: number; best_val_loss?: number; best_step?: number;
+  last_checkpoint?: string; last_checkpoint_step?: number; data_bytes?: number; early_stopped?: boolean;
+  ram?: number; ram_total?: number; vram?: number; vram_total?: number; gpu_temp?: number; gpu_power?: number;
+  history?: number[]; series?: TrainPoint[]; sample?: string;
 };
 
 export type DatasetMeta = {
@@ -254,7 +296,7 @@ export type UpdateNews = { show: boolean; failed: boolean; features: Array<{ ar:
 
 export type Metrics = { used: number; ram: number; gpus: Array<{ index: string; name: string; load: number; total: number; used: number }> };
 export type MadeInAiApi = {
-  studio<T>(action: 'pause' | 'hardware' | 'release' | 'benchmark' | 'predict' | 'ollama' | 'models' | 'importModel', payload?: unknown): Promise<T>;
+  studio<T>(action: 'pause' | 'saveCheckpoint' | 'hardware' | 'release' | 'benchmark' | 'predict' | 'ollama' | 'models' | 'importModel', payload?: unknown): Promise<T>;
   updateStartup(): Promise<UpdateNews | null>;
   checkUpdate(): Promise<UpdateResult>;
   installUpdate(sha: string): Promise<UpdateResult>;

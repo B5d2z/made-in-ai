@@ -3,6 +3,7 @@ import { Select } from '../components/Controls';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { DatasetPicker } from '../components/DatasetPicker';
+import { Hardware } from '../components/Hardware';
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, CircleAlert, CircleCheck, FileJson, FolderOpen, Plus, Rocket, Save,
   Smile, Sparkles, Trash2, Upload, X,
@@ -11,9 +12,9 @@ import {
   Button, Card, Field, Input, Segmented, Slider, Stepper, Switch, Tag, Textarea,
 } from '../components/ui';
 import {
-  DIALECTS, DIALECT_PREVIEW, METHOD_CARDS, METHOD_LABEL, PERSONA_TRAITS,
+  DIALECTS, DIALECT_PREVIEW, METHOD_CARDS, METHOD_LABEL, PERSONA_TRAITS, PROJECT_TYPE_CARDS,
 } from '../shared/catalog';
-import type { DpoPair, HfMode, Project, ProviderState } from '../shared/types';
+import type { DpoPair, HfMode, Project, ProjectType, ProviderState } from '../shared/types';
 import { cx, errorMessage, uid } from '../shared/utils';
 import { api } from '../services/bridge';
 import { defaultTeach } from '../services/config';
@@ -25,7 +26,7 @@ import {
 import { useAppStore } from '../store/useAppStore';
 import { toast, useUiStore } from '../store/useUiStore';
 
-const STEPS = ['الأساسيات والطريقة', 'الإعدادات', 'البيانات والمراجعة'];
+const STEPS = ['نوع المشروع والأساسيات', 'الإعدادات', 'البيانات والمراجعة'];
 
 const FT_TYPE_HINT: Record<FinetuneType, string> = {
   lora: 'يدرّب طبقات مضافة صغيرة فوق النموذج الأساسي — الأخف والأسرع، ومناسب لمعظم الأجهزة.',
@@ -139,7 +140,14 @@ export function NewProject() {
   const [avatar, setAvatar] = useState('');
   const [birthday, setBirthday] = useState(new Date().toISOString().slice(0,10));
   const [step, setStep] = useState(0);
-  const [form, setForm] = useState<NewProjectForm>(initialNewProjectForm);
+  const [form, setForm] = useState<NewProjectForm>(() => {
+    const params = new URLSearchParams(location.search);
+    const pt = params.get('type');
+    if (pt === 'image_classification' || pt === 'audio_classification' || pt === 'text_llm') {
+      return initialNewProjectForm(pt);
+    }
+    return initialNewProjectForm('text_llm');
+  });
   useEffect(() => { if (step === 1 && !hw) void loadHw(); }, [step, hw, loadHw]);
   const projects = useAppStore((state) => state.projects);
   const suggestion = useMemo(() => suggestModelId(form.name, projects), [form.name, projects]);
@@ -156,6 +164,15 @@ export function NewProject() {
   const patchScratch = (value: Partial<NewProjectForm['scratch']>) => setForm((current) => ({ ...current, scratch: { ...current.scratch, ...value } }));
   const patchDistill = (value: Partial<NewProjectForm['distill']>) => setForm((current) => ({ ...current, distill: { ...current.distill, ...value } }));
   const patchRag = (value: Partial<NewProjectForm['rag']>) => setForm((current) => ({ ...current, rag: { ...current.rag, ...value } }));
+  const patchMedia = (value: Partial<NewProjectForm['media']>) => setForm((current) => ({ ...current, media: { ...current.media, ...value } }));
+  const patchControls = (value: Partial<NewProjectForm['controls']>) => setForm((current) => ({ ...current, controls: { ...current.controls, ...value } }));
+  const setProjectType = (projectType: ProjectType) => {
+    setForm((current) => ({ ...current, projectType, media: { ...current.media, folder: '' } }));
+    setGenError(null);
+  };
+  const isMedia = form.projectType === 'image_classification' || form.projectType === 'audio_classification';
+  const isImage = form.projectType === 'image_classification';
+  const typeCard = PROJECT_TYPE_CARDS.find((item) => item.id === form.projectType) || PROJECT_TYPE_CARDS[0];
   const patchPersona = (value: Partial<NewProjectForm['persona']>) => setForm((current) => ({ ...current, persona: { ...current.persona, ...value } }));
 
   useEffect(() => {
@@ -168,7 +185,7 @@ export function NewProject() {
   const payload = useMemo(() => buildProjectPayload(form, generated), [form, generated]);
   const usableList = useMemo(() => usableProviders(providers), [providers]);
   const docCount = form.ragDocs.length;
-  const needsDocsInStep3 = form.method === 'rag';
+  const needsDocsInStep3 = !isMedia && form.method === 'rag';
   const scratchEstimate = useMemo(() => estimateScratch(form.scratch.layers, form.scratch.hidden, form.scratch.ctx, form.scratch.batch), [form.scratch]);
 
   const setMethod = (method: NewProjectForm['method']) => {
@@ -233,6 +250,11 @@ export function NewProject() {
   };
 
   const validateStep1 = (): string | null => {
+    if (isMedia) {
+      const lr = Number.parseFloat(form.media.lr);
+      if (!Number.isFinite(lr) || lr <= 0) return 'معدل التعلم غير صالح. مثال صحيح: 0.001';
+      return null;
+    }
     if (form.method === 'finetune') {
       const ft = form.finetune;
       if (!ft.base.trim()) return 'حدّد النموذج الأساسي (من Hugging Face أو مجلد محلي).';
@@ -297,6 +319,9 @@ export function NewProject() {
         modelId,
         name: form.name.trim(),
         description: form.description.trim(),
+        projectType: form.projectType,
+        category: typeCard.category,
+        modalities: [...typeCard.modalities],
         method: String(cfg.method),
         cfg,
         cfg0: JSON.parse(JSON.stringify(cfg)),
@@ -357,7 +382,7 @@ export function NewProject() {
     if (needsDocsInStep3 && docCount > 0) lines.push({ label: 'ملفات المعرفة', value: `${docCount} ملف` });
     lines.push({ label: 'بيانات التدريب', value: `${form.datasetIds.length} مجموعة` });
     return lines;
-  }, [form, generated, payload, scratchEstimate, validDpoCount, docCount, needsDocsInStep3]);
+  }, [form, isMedia, isImage, generated, payload, scratchEstimate, validDpoCount, docCount, needsDocsInStep3]);
 
   const methodCard = METHOD_CARDS.find((item) => item.id === form.method);
   const MethodIcon = methodCard?.icon || Sparkles;
@@ -378,8 +403,38 @@ export function NewProject() {
             {step === 0 && (
               <div className="wizard-pane">
                 <div className="pane-head">
-                  <h2>الأساسيات والطريقة</h2>
-                  <p>سمِّ مشروعك واختر كيف تريد بناء النموذج.</p>
+                  <h2>نوع المشروع والأساسيات</h2>
+                  <p>اختر نوع النموذج أولاً، ثم سمِّ مشروعك واضبط طريقة البناء المناسبة.</p>
+                </div>
+
+                <div className="field">
+                  <span className="label">نوع المشروع</span>
+                  <div className="type-grid">
+                    {PROJECT_TYPE_CARDS.map((card) => {
+                      const Icon = card.icon;
+                      const active = form.projectType === card.id;
+                      return (
+                        <button
+                          type="button"
+                          key={card.id}
+                          className={cx('method-card', active && 'on')}
+                          onClick={() => setProjectType(card.id)}
+                          aria-pressed={active}
+                        >
+                          <span className="method-head">
+                            <span className="method-ico"><Icon size={19} /></span>
+                            <span className="method-title">
+                              <b>{card.title}</b>
+                              <i>{card.short}</i>
+                            </span>
+                            <span className={cx('method-check', active && 'on')}>{active && <Check size={13} />}</span>
+                          </span>
+                          <span className="method-desc">{card.description}</span>
+                          <span className="method-badge">{card.badge}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div className="two-col">
                   <Field label="اسم المشروع" hint="اسم واضح يساعدك على التمييز بين مشاريعك.">
@@ -422,6 +477,8 @@ export function NewProject() {
                   />
                 </Field>
 
+                {!isMedia ? (
+                  <>
                 <div className="field">
                   <span className="label">طريقة البناء</span>
                   <div className="method-grid">
@@ -460,15 +517,92 @@ export function NewProject() {
                     {' '}و <b>RAG</b> يجيب من ملفاتك مباشرة دون تدريب. يمكنك دائماً تعليم النموذج لاحقاً بالمحادثة.
                   </span>
                 </div>
+                  </>
+                ) : (
+                  <div className="info-strip">
+                    <Sparkles size={15} />
+                    <span>
+                      {isImage
+                        ? 'يدرّب هذا المشروع مصنّف صور محلياً بـ PyTorch من الصفر. جهّز مجلداً رئيسياً يحتوي على مجلد فرعي لكل فئة باسمها، وستظهر نتائجه وتقييماته داخل صفحة المشروع.'
+                        : 'يدرّب هذا المشروع مصنّفاً صوتياً محلياً عبر الطيف الترددي (STFT). جهّز مجلداً رئيسياً يحتوي على مجلد فرعي لكل فئة صوتية باسمها.'}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
             {step === 1 && (
               <div className="wizard-pane">
                 <div className="pane-head">
-                  <h2><MethodIcon size={18} /> إعدادات {methodCard?.title}</h2>
-                  <p>{methodCard?.description}</p>
+                  <h2>{isMedia ? <typeCard.icon size={18} /> : <MethodIcon size={18} />} إعدادات {isMedia ? typeCard.title : methodCard?.title}</h2>
+                  <p>{isMedia ? typeCard.description : methodCard?.description}</p>
                 </div>
+
+                {isMedia ? (
+                  <>
+                    <div className="training-tools">
+                      <div className="block-row">
+                        <span className="label">مكتبة التدريب</span>
+                        <Segmented
+                          value={form.engine}
+                          onChange={(value) => patch('engine', value)}
+                          options={[{ value: 'torch', label: 'PyTorch' }, { value: 'accelerate', label: 'HF Accelerate' }]}
+                        />
+                      </div>
+                    </div>
+                    <div className="two-col">
+                      <Slider
+                        label={isImage ? 'أبعاد الصورة' : 'دقة الطيف الصوتي'}
+                        value={form.media.size}
+                        min={32}
+                        max={256}
+                        step={16}
+                        unit="px"
+                        onChange={(size) => patchMedia({ size })}
+                      />
+                      {isImage ? (
+                        <Field label="تنويع الصور (Data Augmentation)" hint="يقلب نصف الصور أفقياً أثناء التدريب لتحسين التعميم.">
+                          <Switch checked={form.media.flip} onChange={(flip) => patchMedia({ flip })} label="قلب أفقي للصور" />
+                        </Field>
+                      ) : (
+                        <Slider
+                          label="طول المقطع الصوتي"
+                          value={form.media.seconds}
+                          min={1}
+                          max={30}
+                          unit="ث"
+                          onChange={(seconds) => patchMedia({ seconds })}
+                        />
+                      )}
+                      <Slider label="الدورات (Epochs)" value={form.media.epochs} min={1} max={100} onChange={(epochs) => patchMedia({ epochs })} />
+                      <Slider label="حجم الدفعة (Batch Size)" value={form.media.batch} min={1} max={64} onChange={(batch) => patchMedia({ batch })} />
+                      <Field label="معدل التعلم (Learning Rate)" hint="القيمة الموصى بها 0.001.">
+                        <Input dir="ltr" className="mono" value={form.media.lr} onChange={(e) => patchMedia({ lr: e.target.value })} />
+                      </Field>
+                    </div>
+                    <div className="extra-block">
+                      <div className="extra-head">
+                        <div>
+                          <b>التحكم بالتدريب ونقاط الحفظ</b>
+                          <span>خيارات الإيقاف المبكر وحفظ النقاط التلقائي.</span>
+                        </div>
+                      </div>
+                      <div className="three-col">
+                        <Field label="الإيقاف المبكر (Patience)" hint="0 = معطّل.">
+                          <Input type="number" min={0} max={50} value={form.controls.earlyStoppingPatience} onChange={(e) => patchControls({ earlyStoppingPatience: Math.max(0, Number(e.target.value) || 0) })} />
+                        </Field>
+                        <Field label="نقاط الحفظ المحتفظ بها" hint="الافتراضي 3.">
+                          <Input type="number" min={1} max={20} value={form.controls.maxCheckpoints} onChange={(e) => patchControls({ maxCheckpoints: Math.max(1, Number(e.target.value) || 3) })} />
+                        </Field>
+                        <Field label="الحفظ كل N خطوة" hint="0 = تلقائي.">
+                          <Input type="number" min={0} value={form.controls.checkpointSteps} onChange={(e) => patchControls({ checkpointSteps: Math.max(0, Number(e.target.value) || 0) })} />
+                        </Field>
+                      </div>
+                    </div>
+                    <Hardware />
+                  </>
+                ) : (
+                  <>
 
                 <div className="training-tools">
                   <div className="block-row">
@@ -738,6 +872,29 @@ export function NewProject() {
                     <PersonaEditor persona={form.persona} onChange={patchPersona} />
                   </>
                 )}
+                {form.method !== 'rag' && (
+                  <div className="extra-block">
+                    <div className="extra-head">
+                      <div>
+                        <b>التحكم بالتدريب ونقاط الحفظ</b>
+                        <span>خيارات الإيقاف المبكر وعدد نقاط الحفظ المحتفظ بها.</span>
+                      </div>
+                    </div>
+                    <div className="three-col">
+                      <Field label="الإيقاف المبكر (Patience)" hint="0 = معطّل.">
+                        <Input type="number" min={0} max={50} value={form.controls.earlyStoppingPatience} onChange={(e) => patchControls({ earlyStoppingPatience: Math.max(0, Number(e.target.value) || 0) })} />
+                      </Field>
+                      <Field label="نقاط الحفظ المحتفظ بها" hint="الافتراضي 3.">
+                        <Input type="number" min={1} max={20} value={form.controls.maxCheckpoints} onChange={(e) => patchControls({ maxCheckpoints: Math.max(1, Number(e.target.value) || 3) })} />
+                      </Field>
+                      <Field label="الحفظ كل N خطوة" hint="0 = تلقائي.">
+                        <Input type="number" min={0} value={form.controls.checkpointSteps} onChange={(e) => patchControls({ checkpointSteps: Math.max(0, Number(e.target.value) || 0) })} />
+                      </Field>
+                    </div>
+                  </div>
+                )}
+                  </>
+                )}
               </div>
             )}
 
@@ -761,7 +918,23 @@ export function NewProject() {
                   </div>
                 )}
 
-                {form.method !== 'rag' && (
+                {isMedia ? (
+                  <div className="data-section">
+                    <div className="data-head">
+                      <div>
+                        <b><FolderOpen size={15} /> مجلد بيانات التدريب</b>
+                        <span>{isImage ? 'مجلد رئيسي بداخله مجلد فرعي لكل فئة (JPG · PNG · WEBP · BMP).' : 'مجلد رئيسي بداخله مجلد فرعي لكل فئة (WAV · FLAC · OGG).'} بدون مجلد يمكن حفظ المشروع كمسودة.</span>
+                      </div>
+                      <Button icon={FolderOpen} onClick={async () => { const dir = await api.pickDir(); if (dir) patchMedia({ folder: dir }); }}>اختيار المجلد</Button>
+                    </div>
+                    {form.media.folder && (
+                      <div className="info-strip">
+                        <FolderOpen size={14} />
+                        <span className="mono" dir="ltr">{form.media.folder}</span>
+                      </div>
+                    )}
+                  </div>
+                ) : form.method !== 'rag' && (
                   <div className="data-section">
                     <div className="data-head">
                       <div>
@@ -780,7 +953,8 @@ export function NewProject() {
                       <div><span>الاسم</span><b>{form.name.trim() || '—'}</b></div>
                       <div><span>معرّف النموذج</span><b dir="ltr" className="mono">{modelId}</b></div>
                       {form.description.trim() && <div><span>الوصف</span><b>{form.description.trim()}</b></div>}
-                      <div><span>الطريقة</span><b>{methodCard?.title} — {methodCard?.short}</b></div>
+                      <div><span>نوع المشروع</span><b>{typeCard.title} — {typeCard.short}</b></div>
+                      {!isMedia && <div><span>الطريقة</span><b>{methodCard?.title} — {methodCard?.short}</b></div>}
                       {payload.ok && <div><span>نوع التدريب</span><b>{METHOD_LABEL[String(payload.cfg.method)] || payload.cfg.method}</b></div>}
                     </div>
                   </div>
@@ -797,7 +971,7 @@ export function NewProject() {
                       {form.method === 'distill' && form.distill.mode === 'api' && (
                         <div><span>أمثلة المعلّم</span><b>{generated.length} مثال (سؤال/جواب)</b></div>
                       )}
-                      <div><span>بيانات التدريب</span><b>{form.datasetIds.length} مجموعة</b></div>
+                      <div><span>بيانات التدريب</span><b>{isMedia ? (form.media.folder ? 'مجلد محدد' : 'غير محدد') : `${form.datasetIds.length} مجموعة`}</b></div>
                     </div>
                   </div>
                 </div>
