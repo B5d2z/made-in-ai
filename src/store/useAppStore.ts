@@ -13,6 +13,7 @@ import { effectiveModels, selectedModelsOf } from '../services/providers';
 import { validProviderModelId } from '../services/modelIds';
 import { ensureTeach, selectionForTraining, buildTeachTrainingConfig } from '../services/training';
 import { toast } from './useUiStore';
+import { notifyTrainDone, notifyTrainFailed } from './useNotifyStore';
 
 type ConnectInput = { apiKey?: string; baseUrl?: string };
 type ConnectResult = { ok: boolean; error?: string; models?: number };
@@ -222,6 +223,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
           : item),
       }));
       toast('تعذّر بدء التدريب: ' + message, 'error');
+      notifyTrainFailed(id, project.name, message);
     }
   },
 
@@ -536,6 +538,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     let next: Project = project;
     let notifyDone: string | null = null;
     let notifyError: string | null = null;
+    let notifyExitFail = false;
 
     if (event.type === 'progress') {
       const loss = [...project.loss, Number(event.loss) || 0];
@@ -621,6 +624,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         if (!project.stop) {
           const teach = project.teach ? { ...project.teach, runIds: [] } : undefined;
           next = { ...next, teach };
+          notifyExitFail = true;
         }
       }
     }
@@ -628,7 +632,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ projects: state.projects.map((item) => item.id === project.id ? next : item) });
     if (notifyDone) playCue(state.settings.sound);
     if (notifyDone) toast(`اكتمل تدريب «${notifyDone}». النموذج جاهز للاختبار.`, 'success');
+    if (notifyDone) notifyTrainDone(project.id, project.name);
     if (notifyError) toast('فشل التدريب: ' + notifyError, 'error');
+    if (notifyError) notifyTrainFailed(project.id, project.name, notifyError);
+    if (notifyExitFail) notifyTrainFailed(project.id, project.name);
   },
 }));
 

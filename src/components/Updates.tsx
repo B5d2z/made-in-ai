@@ -6,6 +6,7 @@ import { api } from '../services/bridge';
 import { BRAND } from '../shared/catalog';
 import type { UpdateNews, UpdateResult } from '../shared/types';
 import { flushConfig, useAppStore } from '../store/useAppStore';
+import { notifyUpdateAvailable, notifyUpdateInstalled } from '../store/useNotifyStore';
 import { toast, useUiStore } from '../store/useUiStore';
 import { Button, Card, Modal, Progress, Spinner } from './ui';
 
@@ -45,7 +46,11 @@ async function check() {
   const { status } = useUpdate.getState();
   if (status === 'checking' || status === 'installing') return;
   set({ status: 'checking', version: undefined, sha: undefined });
-  try { set(await api.checkUpdate()); }
+  try {
+    const result = await api.checkUpdate();
+    set(result);
+    if (result.status === 'available' && result.version) notifyUpdateAvailable(result.version);
+  }
   catch { set({ status: 'offline' }); }
 }
 
@@ -65,6 +70,14 @@ function open() {
   const { status } = useUpdate.getState();
   set({ dialog: true });
   if (status !== 'available') void check();
+}
+
+export function openUpdateDialog() {
+  open();
+}
+
+export function showInstalledNews(features: UpdateNews['features']) {
+  set({ news: { show: true, failed: false, features } });
 }
 
 function Status() {
@@ -121,7 +134,10 @@ export function UpdateHost() {
       started = true;
       void api.updateStartup().then(result => {
         if (result?.failed) toast(labels.failed, 'error');
-        if (result?.show) set({ news: result });
+        if (result?.show) {
+          set({ news: result });
+          notifyUpdateInstalled(BRAND.version, result.features || []);
+        }
       }).catch(() => {});
       void check();
     }
