@@ -1985,5 +1985,8 @@
   "قابل للتدريب": "Trainable",
   "حفظ الإعدادات": "Save settings",
   "لا يمكن تعديل هذا الحقل بعد بدء التدريب.": "This field cannot be changed after training has started.",
-  "تم حفظ إعدادات النموذج.": "Model settings saved."
+  "تم حفظ إعدادات النموذج.": "Model settings saved.",
+  "اختر مجلد صور اكتشاف العناصر وراجع التوصيف ثم ملخص المشروع قبل الإنشاء.": "Choose the detection image folder, review annotations, then review the project summary before creating it.",
+  "اختر مجلد بيانات الصور أو الصوت ثم راجع ملخص المشروع قبل الإنشاء.": "Choose the image or audio data folder, then review the project summary before creating it.",
+  "حد الثقة / IoU": "Confidence / IoU"
 }
