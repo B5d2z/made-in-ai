@@ -27,6 +27,7 @@ import { Deploy } from './pages/Deploy';
 import { Providers } from './pages/Providers';
 import { Library } from './pages/Library';
 import { Settings } from './pages/Settings';
+import { Lab } from './pages/Lab';
 import { logoPng } from './services/logo';
 
 function useAppearance() {
@@ -125,6 +126,7 @@ function Shell() {
           <Route path="/models" element={<Models />} />
           <Route path="/evals" element={<Evals />} />
           <Route path="/deploy" element={<Deploy />} />
+          <Route path="/lab" element={<Lab />} />
           <Route path="/providers" element={<Providers />} />
           <Route path="/library" element={<Library />} />
           <Route path="/settings" element={<Settings />} />

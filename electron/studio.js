@@ -124,6 +124,16 @@ module.exports = function registerStudio({ ipcMain, runs, spawnPython, TRAINER, 
     if (action === 'predictDetect') return runMedia(['predict-detect', payload.dir, payload.file, String(payload.conf ?? 0.25), String(payload.iou ?? 0.45)]);
     if (action === 'predictDetectVideo') return runMedia(['predict-detect-video', payload.dir, payload.file, String(payload.conf ?? 0.25), String(payload.iou ?? 0.45)]);
     if (action === 'exportDetect') return runMedia(['export-detect', payload.dir, payload.dest, payload.format || 'torchscript']);
+    if (action === 'trainTokenizer') {
+      const tmp = path.join(os.tmpdir(), `mia-tok-${Date.now()}.json`);
+      fs.writeFileSync(tmp, JSON.stringify({ source: payload.source, dest: payload.dest, vocabSize: payload.vocabSize, minFrequency: payload.minFrequency }), 'utf8');
+      try {
+        return await runMedia(['train-tokenizer', tmp]);
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+    }
+    if (action === 'encodeTokenizer') return runMedia(['encode-tokenizer', payload.path, payload.text || '']);
     if (action === 'modelInfo') {
       const tmp = path.join(os.tmpdir(), `mia-model-info-${Date.now()}.json`);
       fs.writeFileSync(tmp, JSON.stringify({ cfg: payload.cfg || {}, out: payload.out || null }), 'utf8');

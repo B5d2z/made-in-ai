@@ -1437,6 +1437,20 @@ if __name__ == "__main__":
         from model_info import inspect_project_model
         payload = json.loads(open(sys.argv[2], encoding="utf-8").read())
         emit("result", result=inspect_project_model(payload.get("cfg") or payload, payload.get("out")))
+    elif cmd == "train-tokenizer":
+        from tokenizer_lab import train_tokenizer
+        payload = json.loads(open(sys.argv[2], encoding="utf-8").read())
+        emit("result", result=train_tokenizer(payload["source"], payload["dest"], payload.get("vocabSize", 8000), payload.get("minFrequency", 2)))
+    elif cmd == "encode-tokenizer":
+        from tokenizer_lab import encode_with_tokenizer
+        emit("result", result=encode_with_tokenizer(sys.argv[2], sys.argv[3]))
+    elif cmd == "local-api":
+        from local_api import serve_local_api
+        port = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
+        def generate(directory, text, payload):
+            state = load_model(directory, not os.path.isfile(os.path.join(directory, "model.pt")))
+            return answer(state, {"text": text, "max": int(payload.get("max") or 80), "temperature": float(payload.get("temperature") or 0.7)})
+        serve_local_api(generate, "127.0.0.1", port)
     elif cmd == "train": train(json.load(open(sys.argv[2], encoding="utf-8")))
     elif cmd == "serve": serve()
     elif cmd == "download": download(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)
