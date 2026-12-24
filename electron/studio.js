@@ -62,6 +62,12 @@ module.exports = ({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, 
       else fs.rmSync(child.pausePath, { force: true });
       return !!paused;
     },
+    saveCheckpoint({ id }) {
+      const child = runs.get(id);
+      if (!child) throw Error('Training is not running');
+      fs.writeFileSync(child.savePath, '1');
+      return true;
+    },
     predict({ dir, input }) { return python(['classify', dir, input]); },
     async models() { return (await ollama('tags')).models.map(m => m.name); },
     async importModel({ source }) {

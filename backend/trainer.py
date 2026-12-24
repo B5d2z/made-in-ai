@@ -218,23 +218,157 @@ def split(texts):
     k = max(1, len(order) // 10) if len(order) >= 10 else 0
     return View(texts, order[k:]), View(texts, order[:k])
 
+def _gpu_telemetry():
+    try:
+        out = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader,nounits"],
+            stderr=subprocess.DEVNULL, timeout=2, text=True
+        ).strip().splitlines()
+        if out:
+            parts = [p.strip() for p in out[0].split(",")]
+            res = {}
+            if len(parts) >= 1 and parts[0].replace(".", "", 1).isdigit():
+                res["gpu_temp"] = float(parts[0])
+            if len(parts) >= 2 and parts[1].replace(".", "", 1).isdigit():
+                res["gpu_power"] = float(parts[1])
+            return res
+    except Exception:
+        pass
+    return {}
+
+def _prune_checkpoints(out_dir, max_keep):
+    ck_dir = os.path.join(out_dir, "checkpoints")
+    if not os.path.isdir(ck_dir):
+        return
+    entries = [os.path.join(ck_dir, f) for f in os.listdir(ck_dir) if f.startswith("step-") and f.endswith(".pt")]
+    entries.sort(key=lambda p: os.path.getmtime(p))
+    limit = max(1, int(max_keep))
+    for old in entries[:-limit]:
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+
+def save_requested(c):
+    flag = os.path.join(c["out"], ".save")
+    if os.path.exists(flag):
+        try:
+            os.remove(flag)
+        except OSError:
+            pass
+        return True
+    return False
+
 class Meter:
-    def __init__(self, c):
+    def __init__(self, c, model=None, updater=None, ctx=None, data_bytes=None, batch_size=None, prior=None):
         self.c, self.start, self.last, self.tokens, self.paused = c, time.time(), 0, 0, 0
         self.saved = time.time()
         self.shown, self.text = 0, ""
+        self.updater = updater
+        self.ctx = ctx
+        self.data_bytes = data_bytes
+        self.batch_size = batch_size or int(c.get("batch", 1))
+        self.samples = 0
+        self.params = sum(p.numel() for p in model.parameters()) if model is not None else None
+        self.trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad) if model is not None else None
+        self.best_loss = prior.get("best_loss") if isinstance(prior, dict) else None
+        self.best_val_loss = prior.get("best_val_loss") if isinstance(prior, dict) else None
+        self.best_step = int(prior.get("best_step", 0)) if isinstance(prior, dict) else 0
+        self.last_checkpoint = None
+        self.last_checkpoint_step = int(prior.get("step", 0)) if isinstance(prior, dict) else 0
+        self.patience = max(0, int(c.get("early_stopping_patience", 0) or 0))
+        self.min_delta = float(c.get("early_stopping_min_delta", 0.001) or 0.001)
+        self.bad_evals = 0
+        self.early_stopped = False
+        self.new_best = False
+        self.last_gpu_poll = 0
+        self.gpu_cache = {}
+        self.series = self._load_history() if c.get("resume") else []
 
-    def report(self, step, total, loss, epoch, phase, tokens, validate=None, force=False, done=None, sample=None):
+    def _load_history(self):
+        hp = os.path.join(self.c["out"], "history.json")
+        if not os.path.isfile(hp):
+            return []
+        try:
+            data = json.load(open(hp, encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def save_history(self):
+        hp = os.path.join(self.c["out"], "history.json")
+        tmp = hp + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.series[-2000:], f)
+        os.replace(tmp, hp)
+
+    def mark_checkpoint(self, name, step):
+        self.last_checkpoint = name
+        self.last_checkpoint_step = step
+        self.saved = time.time()
+        self.save_history()
+
+    def report(self, step, total, loss, epoch, phase, tokens, validate=None, force=False, done=None, sample=None, samples=0):
         self.tokens += tokens
+        self.samples += samples or self.batch_size
+        self.new_best = False
         every = max(1, min(total // 20, 500))
         val = validate() if validate and (step % every == 0 or step == total) else None
+        loss_r = round(loss, 4)
+        if self.best_loss is None or loss_r < self.best_loss:
+            self.best_loss = loss_r
+            if self.best_val_loss is None:
+                self.best_step = step
+                self.new_best = True
+        if val is not None:
+            val_r = round(val, 4)
+            if self.best_val_loss is None or val_r < self.best_val_loss - self.min_delta:
+                self.best_val_loss = val_r
+                self.best_step = step
+                self.bad_evals = 0
+                self.new_best = True
+            else:
+                self.bad_evals += 1
+                if self.patience > 0 and self.bad_evals >= self.patience:
+                    self.early_stopped = True
         now = time.time()
-        if not (force or val is not None or step == total or now - self.last >= 0.5):
+        if not (force or val is not None or step == total or self.early_stopped or now - self.last >= 0.5):
             return
         self.last = now
-        elapsed = max(0.001, now - self.start - self.paused)
-        extra = {"tokens": self.tokens, "tps": round(self.tokens / elapsed, 1), "elapsed": round(elapsed),
-                 "eta": round(elapsed / (done or step) * max(0, total - step)), "epochs": int(self.c.get("epochs", 1))}
+        paused_s = getattr(self.updater, "paused_total", self.paused) if self.updater else self.paused
+        elapsed = max(0.001, now - self.start - paused_s)
+        done_n = max(1, done if done is not None else step)
+        extra = {
+            "tokens": self.tokens,
+            "samples": self.samples,
+            "tps": round(self.tokens / elapsed, 1),
+            "sps": round(self.samples / elapsed, 2),
+            "elapsed": round(elapsed),
+            "eta": round(elapsed / done_n * max(0, total - step)),
+            "epochs": int(self.c.get("epochs", 1)),
+            "batch_size": self.batch_size,
+            "best_loss": self.best_loss,
+            "best_step": self.best_step,
+        }
+        if self.best_val_loss is not None:
+            extra["best_val_loss"] = self.best_val_loss
+        if self.params is not None:
+            extra["params"] = self.params
+            extra["trainable_params"] = self.trainable_params
+        if self.ctx is not None:
+            extra["ctx"] = self.ctx
+        if self.data_bytes is not None:
+            extra["data_bytes"] = self.data_bytes
+        if self.last_checkpoint:
+            extra["last_checkpoint"] = self.last_checkpoint
+            extra["last_checkpoint_step"] = self.last_checkpoint_step
+        if self.updater is not None:
+            if hasattr(self.updater, "lr"):
+                extra["lr"] = self.updater.lr()
+            if hasattr(self.updater, "grad_norm"):
+                extra["grad_norm"] = round(float(self.updater.grad_norm), 4)
+        if self.early_stopped:
+            extra["early_stopped"] = True
         if sample and now - self.shown >= 2:
             self.shown, self.text = now, sample()[:600]
         if self.text:
@@ -247,11 +381,26 @@ class Meter:
             if torch.cuda.is_available() and dev() == "cuda":
                 free, whole = torch.cuda.mem_get_info()
                 extra.update(vram=whole - free, vram_total=whole)
+                if now - self.last_gpu_poll >= 5:
+                    self.last_gpu_poll = now
+                    self.gpu_cache = _gpu_telemetry()
+                extra.update(self.gpu_cache)
         except ImportError:
             pass
-        emit("progress", step=step, total=total, loss=round(loss, 4), epoch=epoch, phase=phase, **extra)
+        pt = {"step": step, "loss": loss_r}
+        for k in ("val_loss", "lr", "grad_norm", "tps", "sps", "ram", "vram", "gpu_temp", "gpu_power"):
+            if k in extra:
+                pt[k] = extra[k]
+        self.series.append(pt)
+        if len(self.series) > 2000:
+            self.series = self.series[-2000:]
+        emit("progress", step=step, total=total, loss=loss_r, epoch=epoch, phase=phase, **extra)
 
-    def checkpoint_due(self):
+    def checkpoint_due(self, step=0):
+        every_steps = max(0, int(self.c.get("checkpoint_steps", 0) or 0))
+        if every_steps > 0 and step > 0 and step % every_steps == 0:
+            self.saved = time.time()
+            return True
         if time.time() - self.saved < float(self.c.get("checkpoint_seconds", 600)):
             return False
         self.saved = time.time()
@@ -323,20 +472,26 @@ def optimizer_step(c, parameters, lr):
         accelerator = Accelerator(mixed_precision="no")
         opt = accelerator.prepare_optimizer(opt, device_placement=not hybrid)
     def update(loss):
-        import time
         flag = os.path.join(c["out"], ".paused")
-        while os.path.isfile(flag) and not stopping(c):
-            time.sleep(0.25)
+        if os.path.isfile(flag) and not stopping(c):
+            t0 = time.time()
+            while os.path.isfile(flag) and not stopping(c):
+                time.sleep(0.25)
+            update.paused_total += time.time() - t0
         opt.zero_grad()
         if hybrid:
             for p in params:
                 p.grad = None
         if accelerator:
             accelerator.backward(loss)
-            accelerator.clip_grad_norm_(params, 1.0)
+            norm_val = accelerator.clip_grad_norm_(params, 1.0)
         else:
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(params, 1.0)
+            norm_val = torch.nn.utils.clip_grad_norm_(params, 1.0)
+        try:
+            update.grad_norm = float(norm_val.item() if hasattr(norm_val, "item") else norm_val)
+        except Exception:
+            update.grad_norm = 0.0
         if hybrid:
             for cpu, gpu in zip(weights, params):
                 cpu.grad = gpu.grad.detach().float().cpu() if gpu.grad is not None else None
@@ -345,6 +500,12 @@ def optimizer_step(c, parameters, lr):
             with torch.no_grad():
                 for cpu, gpu in zip(weights, params):
                     gpu.copy_(cpu)
+    update.opt = opt
+    update.grad_norm = 0.0
+    update.paused_total = 0.0
+    update.lr = lambda: float(opt.param_groups[0]["lr"])
+    update.state_dict = lambda: opt.state_dict()
+    update.load_state_dict = lambda sd: opt.load_state_dict(sd)
     return update
 
 def stopping(c):
@@ -432,6 +593,11 @@ def train_scratch(c):
         expand(m, parent, [L, H, nh, ctx])
         del parent
     update = optimizer_step(c, m.parameters(), float(c.get("lr", 3e-4)))
+    if ck and ck.get("opt_sd"):
+        try:
+            update.load_state_dict(ck["opt_sd"])
+        except Exception:
+            pass
     limit = max(1, (len(tr) - 1) // ctx)
     plan = []
     for name, began, ended in bounds:
@@ -443,6 +609,7 @@ def train_scratch(c):
         plan.append((name, first_window, count, stride, max(30, math.ceil(count / bs))))
     epochs = int(c["epochs"])
     per = sum(p[4] for p in plan); total = per * epochs
+    max_ckpts = max(1, int(c.get("max_checkpoints", 3) or 3))
 
     def schedule(number):
         cycle, rest = divmod(number - 1, total)
@@ -460,13 +627,36 @@ def train_scratch(c):
         windows = torch.stack([take(int(i)) for i in s]).to(d)
         return windows[:, :-1], windows[:, 1:]
 
-    def checkpoint():
-        f = os.path.join(c["out"], "model.pt")
-        torch.save({"cfg": [L,H,nh,ctx], "sd": m.state_dict(), "step": step, "total": total}, f+".tmp")
-        os.replace(f+".tmp", f)
-        save_meta(c, {"kind":"scratch"})
     step = first = ck.get("step", 0) if ck and ck.get("total") == total and ck.get("step", 0) < total else 0
-    meter = Meter(c)
+    meter = Meter(c, model=m, updater=update, ctx=ctx, data_bytes=int(len(ids)), batch_size=bs, prior=ck)
+
+    def checkpoint(snapshot=False, is_best=False):
+        f = os.path.join(c["out"], "model.pt")
+        payload = {
+            "cfg": [L, H, nh, ctx],
+            "sd": m.state_dict(),
+            "opt_sd": update.state_dict(),
+            "lr": update.lr(),
+            "step": step,
+            "total": total,
+            "best_loss": meter.best_loss,
+            "best_val_loss": meter.best_val_loss,
+            "best_step": meter.best_step,
+        }
+        torch.save(payload, f + ".tmp")
+        os.replace(f + ".tmp", f)
+        name_saved = "model.pt"
+        if snapshot:
+            ck_dir = os.path.join(c["out"], "checkpoints")
+            os.makedirs(ck_dir, exist_ok=True)
+            name_saved = f"step-{step:06d}.pt"
+            shutil.copy2(f, os.path.join(ck_dir, name_saved))
+            _prune_checkpoints(c["out"], max_ckpts)
+        if is_best:
+            shutil.copy2(f, os.path.join(c["out"], "best_model.pt"))
+        meter.mark_checkpoint(name_saved, step)
+        save_meta(c, {"kind": "scratch", "step": step, "best_val_loss": meter.best_val_loss})
+
     def validate():
         m.eval()
         with torch.no_grad():
@@ -479,16 +669,25 @@ def train_scratch(c):
         x, y = batch(tr, starts)
         _, loss = m(x, y)
         update(loss)
-        meter.report(step, total, loss.item(), epoch, "pretrain" if name == "pretrain" else "scratch", x.numel(), validate, done=step - first, sample=lambda: record_at(tr, starts[0]))
+        meter.report(step, total, loss.item(), epoch, "pretrain" if name == "pretrain" else "scratch", x.numel(), validate, done=step - first, sample=lambda: record_at(tr, starts[0]), samples=bs)
+        manual = save_requested(c)
+        if manual:
+            checkpoint(snapshot=True, is_best=meter.new_best)
+            emit("log", msg=f"Saved manual checkpoint at step {step}")
+        elif meter.new_best and meter.best_val_loss is not None:
+            checkpoint(snapshot=False, is_best=True)
+        elif meter.checkpoint_due(step) or (c.get("continuous") and step % per == 0):
+            checkpoint(snapshot=True, is_best=False)
+        if meter.early_stopped:
+            emit("log", msg=f"Early stopping triggered at step {step} (patience={meter.patience})")
+            break
         if stopping(c):
             break
-        if meter.checkpoint_due() or (c.get("continuous") and step % per == 0):
-            checkpoint()
     m.eval()
     with torch.no_grad():
         el = sum(m(*batch(ev))[1].item() for _ in range(10)) / 10
     emit("eval", loss=round(el, 4), ppl=round(math.exp(min(el, 20)), 2))
-    checkpoint()
+    checkpoint(snapshot=False, is_best=False)
 
 def inference_options(device):
     if device != "cuda":
@@ -557,7 +756,7 @@ def sft_loop(model, tok, texts, c, d, phase="sft"):
     bs, epochs = int(c.get("batch", 4)), int(c["epochs"])
     per = math.ceil(len(tr) / bs); total = per * epochs; step = 0
     model.train()
-    meter = Meter(c)
+    meter = Meter(c, model=model, updater=update, ctx=length, batch_size=bs)
     def validate():
         value = mean_loss(model, tok, ev, d, c, 16)
         model.train()
@@ -566,10 +765,14 @@ def sft_loop(model, tok, texts, c, d, phase="sft"):
         for enc, lab in batches(tok, tr, bs, length, d):
             loss = model(**enc, labels=lab).loss
             update(loss); step += 1
-            meter.report(step, total, loss.item(), e + 1, phase, int(enc["attention_mask"].sum()), validate, stopping(c), sample=lambda: decoded(tok, enc))
-            if stopping(c): return ev
-            if meter.checkpoint_due():
+            meter.report(step, total, loss.item(), e + 1, phase, int(enc["attention_mask"].sum()), validate, stopping(c), sample=lambda: decoded(tok, enc), samples=bs)
+            if save_requested(c) or meter.checkpoint_due(step):
                 save_checkpoint(c, model, tok, {"kind": "hf", "base": c["base"]})
+                meter.mark_checkpoint("checkpoint", step)
+            if meter.early_stopped:
+                emit("log", msg=f"Early stopping triggered at step {step} (patience={meter.patience})")
+                return ev
+            if stopping(c): return ev
     return ev
 
 def logp(model, tok, prompts, resps, d, length):
@@ -708,7 +911,16 @@ def train(c):
         emit("done")
     except Exception as e:
         msg = str(e) or e.__class__.__name__
-        if isinstance(e, ImportError):
+        low = msg.lower()
+        if isinstance(e, MemoryError) or "out of memory" in low or e.__class__.__name__ == "OutOfMemoryError":
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except Exception:
+                pass
+            msg = "نفدت الذاكرة أثناء التدريب (OOM). قلّل حجم الدفعة أو طول السياق أو أبعاد النموذج وحاول مجدداً. (" + msg + ")"
+        elif isinstance(e, ImportError):
             msg += " — ثبّت المتطلبات من الإعدادات > التدريب"
         emit("error", msg=msg); emit("log", msg=traceback.format_exc()[-800:])
 
