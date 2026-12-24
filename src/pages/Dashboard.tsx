@@ -11,6 +11,7 @@ import { BRAND } from '../shared/catalog';
 import { cx, formatBytes, relativeTime } from '../shared/utils';
 import { effectiveModels } from '../services/providers';
 import { progressPercent } from '../services/training';
+import { evalSummary } from '../shared/taskMetrics';
 import { useAppStore } from '../store/useAppStore';
 import { useUiStore } from '../store/useUiStore';
 
@@ -186,7 +187,7 @@ export function Dashboard() {
                       <span className="feed-sub">
                         {project.status === 'training'
                           ? `${project.phase || 'جارٍ التدريب'} · ${project.step}/${project.total || '؟'}`
-                          : project.ev ? `Loss ${project.ev.loss.toFixed(3)} · PPL ${project.ev.ppl.toFixed(2)}` : `آخر تحديث ${relativeTime(project.updated)}`}
+                          : project.ev ? evalSummary(project) : `آخر تحديث ${relativeTime(project.updated)}`}
                       </span>
                       {project.status === 'training' && <Progress value={pct} />}
                     </span>

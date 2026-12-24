@@ -202,6 +202,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   startProject: async (id) => {
     const project = get().projects.find((item) => item.id === id);
     if (!project) return;
+    if (project.cfg.resume && !project.hasModel) {
+      get().patchProject(id, { cfg: { ...project.cfg, resume: false } });
+      project.cfg.resume = false;
+    }
     const resuming = !!project.cfg.resume;
     const reset = resuming
       ? {
@@ -586,7 +590,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
         ...project,
         ev: {
           loss: Number(event.loss) || 0,
-          ppl: Number(event.ppl) || 0,
+          ppl: event.ppl != null ? Number(event.ppl) || 0 : 0,
+          ...(event.map50 != null ? { map50: Number(event.map50) } : {}),
+          ...(event.map50_95 != null ? { map50_95: Number(event.map50_95) } : {}),
           ...(event.accuracy != null ? { accuracy: Number(event.accuracy) } : {}),
           ...(event.precision != null ? { precision: Number(event.precision) } : {}),
           ...(event.recall != null ? { recall: Number(event.recall) } : {}),
@@ -609,7 +615,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         ...project,
         status: halted ? 'stopped' : 'ready', paused:false, cfg:{...project.cfg,continuous:false},
         hasModel: project.method !== 'none',
-        ev: project.ev || (project.loss.length ? { loss: project.loss[project.loss.length - 1], ppl: Math.exp(Math.min(project.loss[project.loss.length - 1], 20)) } : null),
+        ev: project.ev || (project.loss.length ? { loss: project.loss[project.loss.length - 1], ppl: ['image', 'audio', 'detect'].includes(project.method) ? 0 : Math.exp(Math.min(project.loss[project.loss.length - 1], 20)) } : null),
         teach,
         stop: false,
         updated: Date.now(),

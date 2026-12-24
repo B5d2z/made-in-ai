@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('madeinai', {
 
   envCheck: () => invoke('env:check'),
   envInstall: () => invoke('env:install'),
+  envInstallOptional: (packages) => invoke('env:installOptional', packages),
   onEnvLog: (callback) => subscribe('env:log', callback),
 
   hfSearch: (query, mode) => invoke('hf:search', query, mode),

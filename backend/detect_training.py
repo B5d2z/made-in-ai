@@ -493,6 +493,7 @@ def train(c, device, emit):
             }
             if metrics:
                 extra.update(metrics)
+            extra["epochs"] = epochs
             emit("progress", step=step, total=total, loss=pt["loss"], epoch=epoch + 1, phase="detect", **extra)
             manual = False
             if save_flag.exists():

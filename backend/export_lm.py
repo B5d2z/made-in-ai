@@ -47,7 +47,7 @@ def export_language_model(folder, dest, fmt="safetensors"):
         try:
             import onnx
         except ImportError as exc:
-            raise ValueError("تصدير ONNX يتطلب حزمة onnx. ثبّتها اختيارياً لهذا المشروع.") from exc
+            raise ValueError("تصدير ONNX يحتاج حزمة اختيارية غير مثبتة بعد.") from exc
         target = dest if dest.suffix == ".onnx" else dest / "model.onnx"
         torch.onnx.export(wrapped, dummy, str(target), input_names=["input_ids"], output_names=["logits"], opset_version=17, dynamic_axes={"input_ids": {0: "batch", 1: "tokens"}, "logits": {0: "batch", 1: "tokens"}})
         return {"path": str(target), "format": fmt, "bytes": target.stat().st_size}

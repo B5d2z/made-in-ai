@@ -6,13 +6,36 @@ const run = require('util').promisify(execFile);
 const local = 'http://127.0.0.1:11434/api/';
 
 async function ollamaRequest(endpoint, body) {
-  const response = await fetch(local + endpoint, {
-    ...(body ? { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } } : {}),
-    signal: AbortSignal.timeout(180000), redirect: 'error',
-  });
+  let response;
+  try {
+    response = await fetch(local + endpoint, {
+      ...(body ? { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } } : {}),
+      signal: AbortSignal.timeout(180000), redirect: 'error',
+    });
+  } catch (error) {
+    const code = error?.cause?.code || error?.code || '';
+    if (code === 'ECONNREFUSED' || /ECONNREFUSED|fetch failed/i.test(String(error))) {
+      throw Error('Ollama غير متصل. شغّله ثم أعد المحاولة.');
+    }
+    throw Error('تعذّر الاتصال بـ Ollama.');
+  }
   const data = await response.json();
   if (!response.ok || data.error) throw Error(data.error || 'Ollama unavailable');
   return data;
+}
+
+function pythonFailure(error, stderr) {
+  const text = String(error || '').trim();
+  if (text) return text;
+  const raw = String(stderr || '').trim();
+  if (!raw) return 'انتهى السكربت بخطأ';
+  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i];
+    if (/^(?:File "|~|\^+)|Traceback \(most recent call last\):/.test(line)) continue;
+    return line.replace(/^[A-Za-z_][\w.]*(?:Error|Exception):\s*/, '') || line;
+  }
+  return 'تعذّر إكمال العملية.';
 }
 
 async function hardware() {
@@ -50,7 +73,7 @@ function runTrainer(spawnPython, trainer, args, settings, token, target) {
     });
     child.stderr.on('data', (chunk) => { error += chunk.toString('utf8'); });
     child.on('error', reject);
-    child.on('close', (code) => code === 0 ? resolve(result) : reject(new Error(error.trim() || 'انتهى السكربت بخطأ')));
+    child.on('close', (code) => code === 0 ? resolve(result) : reject(new Error(pythonFailure(error && !/Traceback \(most recent call last\):/.test(error) ? error : '', error))));
   });
 }
 
@@ -86,11 +109,24 @@ module.exports = function registerStudio({ ipcMain, runs, spawnPython, TRAINER, 
       const jobs = [...runs.values()].map((child) => finishRun(child));
       for (const child of tasks) jobs.push(new Promise((resolve) => { child.once('close', resolve); child.kill(); }));
       await Promise.all([unload(), ...jobs]);
-      for (const model of loadedOllama) await ollamaRequest('generate', { model, keep_alive: 0 });
+      for (const model of loadedOllama) {
+        try { await ollamaRequest('generate', { model, keep_alive: 0 }); } catch {}
+      }
       loadedOllama.clear();
       return true;
     }
-    if (action === 'models') return ((await ollamaRequest('tags')).models || []).map((item) => item.name);
+    if (action === 'models') {
+      try { return ((await ollamaRequest('tags')).models || []).map((item) => item.name); }
+      catch { return []; }
+    }
+    if (action === 'optionalDeps') {
+      try {
+        const result = await runMedia(['optional-deps']);
+        return result || { onnx: false };
+      } catch {
+        return { onnx: false };
+      }
+    }
     if (action === 'ollama') {
       const model = payload.model;
       if (payload.unload) {

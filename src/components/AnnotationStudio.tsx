@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { FolderOpen, Plus, Save, Trash2, Undo2 } from 'lucide-react';
+import { FolderOpen, Plus, Save, Trash2, Undo2, X } from 'lucide-react';
 import { Button, Field, Input, Select, Tag } from './ui';
 import { api } from '../services/bridge';
 import { errorMessage } from '../shared/utils';
@@ -10,7 +10,7 @@ type ImageItem = { file: string; width: number; height: number; boxes: Box[] };
 
 const COLORS = ['#7cc4ff', '#4ade9c', '#f5c35a', '#ff7d7d', '#b7a6ff', '#e6e9f0'];
 
-export function AnnotationStudio({ folder, onFolder }: { folder: string; onFolder?: (folder: string) => void }) {
+export function AnnotationStudio({ folder, onFolder, onClose }: { folder: string; onFolder?: (folder: string) => void; onClose?: () => void }) {
   const [classes, setClasses] = useState<string[]>([]);
   const [images, setImages] = useState<ImageItem[]>([]);
   const [index, setIndex] = useState(0);
@@ -20,6 +20,7 @@ export function AnnotationStudio({ folder, onFolder }: { folder: string; onFolde
   const [preview, setPreview] = useState('');
   const [filter, setFilter] = useState<'all' | 'empty'>('all');
   const [query, setQuery] = useState('');
+  const [className, setClassName] = useState('');
   const [busy, setBusy] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
@@ -132,6 +133,7 @@ export function AnnotationStudio({ folder, onFolder }: { folder: string; onFolde
           const prev = history[history.length - 1];
           if (prev) { setImages(prev); setHistory((h) => h.slice(0, -1)); }
         }}>تراجع</Button>
+        {onClose && <Button icon={X} onClick={onClose}>إغلاق</Button>}
       </div>
       <div className="two-col">
         <Field label="الفئة الحالية" hint="اختر الفئة قبل رسم المربع. يمكن إضافة فئات جديدة دون تعديل الصور الأصلية.">
@@ -139,17 +141,36 @@ export function AnnotationStudio({ folder, onFolder }: { folder: string; onFolde
             {classes.map((name, i) => <option key={name} value={i}>{name}</option>)}
           </Select>
         </Field>
-        <Field label="إضافة فئة">
+        <Field label="إضافة فئة" hint="اكتب اسم الفئة ثم اضغط إضافة. الأسماء المكررة لا تُضاف.">
           <div className="block-row">
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="بحث في أسماء الملفات" />
+            <Input
+              value={className}
+              onChange={(e) => setClassName(e.target.value)}
+              placeholder="اسم الفئة"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const name = className.trim();
+                  if (!name || classes.includes(name)) return;
+                  setClasses((prev) => [...prev, name]);
+                  setClassName('');
+                  setCls(classes.length);
+                }
+              }}
+            />
             <Button icon={Plus} onClick={() => {
-              const name = `class_${classes.length + 1}`;
+              const name = className.trim();
+              if (!name) { toast('اكتب اسم الفئة أولاً.', 'info'); return; }
+              if (classes.includes(name)) { toast('هذه الفئة موجودة مسبقاً.', 'info'); return; }
               setClasses((prev) => [...prev, name]);
-            }}>فئة</Button>
+              setClassName('');
+              setCls(classes.length);
+            }}>إضافة</Button>
           </div>
         </Field>
       </div>
       <div className="row-actions">
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="بحث في أسماء الملفات" />
         <Button size="sm" variant={filter === 'all' ? 'primary' : 'ghost'} onClick={() => setFilter('all')}>كل الصور</Button>
         <Button size="sm" variant={filter === 'empty' ? 'primary' : 'ghost'} onClick={() => setFilter('empty')}>غير الموصوفة</Button>
         <Tag>{images.filter((item) => item.boxes.length === 0).length} بلا توصيف</Tag>

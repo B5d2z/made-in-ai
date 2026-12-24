@@ -166,6 +166,8 @@ export function MediaEvalPanel({ project }: { project: Project }) {
 
   const maxCell = report && Array.isArray(report.confusion_matrix) ? Math.max(1, ...report.confusion_matrix.flat()) : 1;
 
+  if (!isImage && !isAudio) return null;
+
   return (
     <div className="studio-stack">
       {report && (

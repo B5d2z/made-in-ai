@@ -260,7 +260,7 @@ export type Project = {
   phase: string;
   loss: number[];
   log: string[];
-  ev: { loss: number; ppl: number; accuracy?: number; precision?: number; recall?: number; f1?: number; per_class?: PerClassMetric[]; confusion_matrix?: number[][]; labels?: string[] } | null;
+  ev: { loss: number; ppl: number; accuracy?: number; precision?: number; recall?: number; f1?: number; map50?: number; map50_95?: number; per_class?: PerClassMetric[]; confusion_matrix?: number[][]; labels?: string[] } | null;
   metrics?: TrainMetrics;
   out: string | null;
   dir?: string;
@@ -437,6 +437,8 @@ export type TrainEvent = TrainMetrics & {
   precision?: number;
   recall?: number;
   f1?: number;
+  map50?: number;
+  map50_95?: number;
   per_class?: PerClassMetric[];
   confusion_matrix?: number[][];
   labels?: string[];
@@ -470,7 +472,7 @@ export type UpdateNews = { show: boolean; failed: boolean; features: Array<{ ar:
 
 export type Metrics = { used: number; ram: number; gpus: Array<{ index: string; name: string; load: number; total: number; used: number }> };
 export type MadeInAiApi = {
-  studio<T>(action: 'pause' | 'saveCheckpoint' | 'hardware' | 'release' | 'benchmark' | 'predict' | 'ollama' | 'models' | 'importModel' | 'mediaCaps' | 'inspectImageDataset' | 'inspectAudioDataset' | 'previewImageAug' | 'inspectAudioSample' | 'predictAudioB64' | 'readImageDataUrl' | 'readEvalReport' | 'readHistory' | 'inspectDetect' | 'loadDetect' | 'saveDetect' | 'convertDetect' | 'predictDetect' | 'predictDetectVideo' | 'exportDetect' | 'exportLm' | 'modelInfo' | 'versions' | 'restore' | 'notes' | 'saveNotes' | 'stopAndKeep' | 'share' | 'trainTokenizer' | 'encodeTokenizer', payload?: unknown): Promise<T>;
+  studio<T>(action: 'pause' | 'saveCheckpoint' | 'hardware' | 'release' | 'benchmark' | 'predict' | 'ollama' | 'models' | 'importModel' | 'mediaCaps' | 'inspectImageDataset' | 'inspectAudioDataset' | 'previewImageAug' | 'inspectAudioSample' | 'predictAudioB64' | 'readImageDataUrl' | 'readEvalReport' | 'readHistory' | 'inspectDetect' | 'loadDetect' | 'saveDetect' | 'convertDetect' | 'predictDetect' | 'predictDetectVideo' | 'exportDetect' | 'exportLm' | 'modelInfo' | 'versions' | 'restore' | 'notes' | 'saveNotes' | 'stopAndKeep' | 'share' | 'trainTokenizer' | 'encodeTokenizer' | 'optionalDeps', payload?: unknown): Promise<T>;
   localApi(action: 'start' | 'stop' | 'status', payload?: { port?: number }): Promise<{ running: boolean; port: number | null }>;
   updateStartup(): Promise<UpdateNews | null>;
   checkUpdate(): Promise<UpdateResult>;
@@ -498,6 +500,7 @@ export type MadeInAiApi = {
 
   envCheck(): Promise<EnvReport>;
   envInstall(): Promise<boolean>;
+  envInstallOptional(packages: string[]): Promise<boolean>;
   onEnvLog(callback: (message: string) => void): () => void;
 
   hfSearch(query: string, mode?: HfMode): Promise<HfModel[]>;

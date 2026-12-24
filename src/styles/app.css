@@ -1610,9 +1610,9 @@ p {
 
 .toast {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 9px;
-  max-width: 420px;
+  max-width: min(420px, calc(100vw - 36px));
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--line-2);
@@ -1621,6 +1621,37 @@ p {
   font-size: 0.88em;
   pointer-events: auto;
   animation: toastIn 0.2s ease;
+  overflow: hidden;
+}
+
+.toast-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.toast-detail {
+  margin-top: 6px;
+}
+
+.toast-detail summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.86em;
+}
+
+.toast-detail pre {
+  margin: 6px 0;
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.78em;
+  color: var(--silver-2);
+}
+
+.toast-copy {
+  font-size: 0.8em;
+  color: var(--info);
 }
 
 .toast > svg {
@@ -1641,9 +1672,10 @@ p {
 }
 
 .toast span {
-  flex: 1;
+  display: block;
   min-width: 0;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .toast button {

@@ -1352,8 +1352,7 @@ def download(repo, dest, filename=None):
             msg += " — النموذج يتطلب موافقة على صفحته وتوكن Hugging Face (الإعدادات > مزودو API)"
         emit("error", msg=msg); sys.exit(1)
 
-if __name__ == "__main__":
-    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+def _cli_main(cmd):
     if cmd == "check": check()
     elif cmd == "benchmark":
         import torch
@@ -1436,6 +1435,15 @@ if __name__ == "__main__":
         conf = float(sys.argv[4]) if len(sys.argv) > 4 else 0.25
         iou = float(sys.argv[5]) if len(sys.argv) > 5 else 0.45
         emit("result", result=predict_video(sys.argv[2], sys.argv[3], dev(), conf, iou))
+    elif cmd == "optional-deps":
+        present = {}
+        for name in ("onnx", "onnxscript", "safetensors"):
+            try:
+                __import__(name)
+                present[name] = True
+            except ImportError:
+                present[name] = False
+        emit("result", result=present)
     elif cmd == "export-lm":
         from export_lm import export_language_model
         emit("result", result=export_language_model(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else "safetensors"))
@@ -1467,3 +1475,13 @@ if __name__ == "__main__":
     elif cmd == "train": train(json.load(open(sys.argv[2], encoding="utf-8")))
     elif cmd == "serve": serve()
     elif cmd == "download": download(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    try:
+        _cli_main(cmd)
+    except SystemExit:
+        raise
+    except Exception as e:
+        emit("error", msg=str(e) or e.__class__.__name__)
+        sys.exit(1)

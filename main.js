@@ -186,7 +186,7 @@ ipcMain.handle('train:start', async (event, { id, modelId, name, cfg }) => {
   for (const file of data) {
     if (!fs.existsSync(file)) throw Error('ملف التدريب محذوف أو تغيّر مساره: ' + file);
   }
-  if (cfg.resume && !fs.existsSync(path.join(out, 'meta.json'))) throw Error('آخر نموذج محفوظ غير موجود: ' + out);
+  if (cfg.resume && !fs.existsSync(path.join(out, 'meta.json'))) cfg.resume = false;
   if (cfg.growFrom && !cfg.resume && !fs.existsSync(path.join(cfg.growFrom,'model.pt'))) throw Error('ملف النموذج الأصلي غير موجود');
   if (!cfg.resume) fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
@@ -297,6 +297,16 @@ ipcMain.handle('env:check', () => new Promise((resolve) => {
   });
 }));
 let envBusy = false;
+ipcMain.handle('env:installOptional', (_event, names) => new Promise((resolve) => {
+  if (envBusy || installing) return resolve(false);
+  const allowed = new Set(['onnx', 'onnxscript']);
+  const packages = (Array.isArray(names) ? names : []).map((name) => String(name)).filter((name) => allowed.has(name));
+  if (!packages.length) return resolve(false);
+  envBusy = true;
+  const child = spawnPython(['-m', 'pip', 'install', ...packages]);
+  child.on('error', () => { envBusy = false; resolve(false); });
+  child.on('close', (code) => { envBusy = false; resolve(code === 0); });
+}));
 ipcMain.handle('env:install', (event) => new Promise((resolve) => {
   if (envBusy || installing) return resolve(false);
   envBusy = true;

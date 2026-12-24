@@ -19,7 +19,9 @@ import { CheckpointPanel } from '../components/CheckpointPanel';
 import { BRAND, METHOD_LABEL, isLearnable } from '../shared/catalog';
 import type { Project } from '../shared/types';
 import { cx, formatDate, relativeTime } from '../shared/utils';
+import { isClassifierTask, isLanguageTask } from '../shared/taskMetrics';
 import { api } from '../services/bridge';
+import { useLibrary } from '../services/datasets';
 import { buildTeachTrainingConfig, ensureTeach, latestLoss, selectionForTraining } from '../services/training';
 import { flushConfig, useAppStore } from '../store/useAppStore';
 import { modelIdError } from '../services/modelIds';
@@ -123,8 +125,11 @@ export function ProjectDetail() {
   const exportProject = useAppStore((state) => state.exportProject);
   const setChatTrainingProject = useAppStore((state) => state.setChatTrainingProject);
   const logRef = useRef<HTMLPreElement>(null);
+  const library = useLibrary((state) => state.items);
+  const refreshLibrary = useLibrary((state) => state.refresh);
   const [trainOpen, setTrainOpen] = useState(false);
   const [tab, setTab] = useState<'overview' | 'settings' | 'training' | 'checkpoints' | 'data' | 'test' | 'logs'>('overview');
+  useEffect(() => { void refreshLibrary(); }, [refreshLibrary]);
 
   useEffect(() => {
     const element = logRef.current;
@@ -194,6 +199,7 @@ export function ProjectDetail() {
       confirmLabel: 'متابعة التدريب',
       danger: false,
       onConfirm: async () => {
+        if (!project.hasModel) { toast('لا توجد نقطة حفظ للاستئناف. ابدأ تدريباً جديداً.', 'info'); return; }
         patchProject(project.id, { cfg: { ...project.cfg, resume: true } });
         await startProject(project.id);
       },
@@ -278,12 +284,71 @@ export function ProjectDetail() {
           {tab === 'overview' && <TrainingPipeline project={project} />}
           {tab === 'overview' && training && !!cfg.continuous && <p className="hint">تدريب مستمر · اضغط إيقاف لحفظ النموذج</p>}
           {tab === 'overview' && !training && project.hasModel && project.out && project.method === 'scratch' && <Grow project={project} key={project.id}/>}
-          {tab === 'test' && ready && project.out && project.method === 'detect' && <DetectEvalPanel key={`detect-${project.id}`} project={project} />}
-          {tab === 'test' && ready && project.out && project.method !== 'detect' && <MediaEvalPanel key={`eval-${project.id}`} project={project} />}
-          {tab === 'checkpoints' && project.out && <CheckpointPanel project={project} />}
-          {tab === 'checkpoints' && ready && project.out && <ProjectTools key={project.id} project={project} />}
-          {tab === 'test' && project.hasModel && !training && project.out && !['image','audio','detect'].includes(project.method) && <BankTest key={`test-${project.id}`} project={project} />}
-          {(tab === 'training' || tab === 'overview' || tab === 'logs') && (<Card className={cx('train-card', training && 'is-training')}>
+          {tab === 'test' && (
+            !ready || !project.out ? (
+              <Card>
+                <EmptyState
+                  icon={FlaskConical}
+                  title="الاختبار غير متاح بعد"
+                  text="درّب النموذج أولاً حتى يمكن اختباره من هذا التبويب."
+                  action={!training && project.method !== 'none' ? <Button variant="primary" icon={GraduationCap} onClick={() => setTrainOpen(true)}>بدء التدريب</Button> : undefined}
+                />
+              </Card>
+            ) : project.method === 'detect' ? (
+              <DetectEvalPanel key={`detect-${project.id}`} project={project} />
+            ) : isClassifierTask(project.method) ? (
+              <MediaEvalPanel key={`eval-${project.id}`} project={project} />
+            ) : (
+              <>
+                <Card>
+                  <CardHead title="اختبار النموذج" icon={FlaskConical} hint="محادثة سريعة مع النموذج المدرَّب" />
+                  <p className="hint">افتح صفحة الاختبار لإرسال أسئلة ورؤية ردود النموذج، أو استخدم بنك أسئلة مستقل إن وُجد.</p>
+                  <div className="row-actions">
+                    <Button variant="primary" icon={FlaskConical} onClick={() => navigate(`/test?model=${project.id}`)}>فتح محادثة اختبار النموذج</Button>
+                  </div>
+                </Card>
+                {project.hasModel && !training && <BankTest key={`test-${project.id}`} project={project} />}
+              </>
+            )
+          )}
+          {tab === 'checkpoints' && (
+            project.out ? (
+              <>
+                <CheckpointPanel project={project} />
+                {ready && <ProjectTools key={project.id} project={project} />}
+              </>
+            ) : (
+              <Card>
+                <EmptyState
+                  icon={Layers}
+                  title="لا توجد نقاط حفظ بعد"
+                  text="درّب النموذج أولاً لإنشاء نقاط حفظ يمكن استعادتها لاحقاً."
+                  action={!training && project.method !== 'none' ? <Button variant="primary" icon={GraduationCap} onClick={() => setTrainOpen(true)}>بدء التدريب</Button> : undefined}
+                />
+              </Card>
+            )
+          )}
+          {tab === 'logs' && (
+            <Card>
+              <CardHead
+                title="سجل التدريب"
+                icon={ScrollText}
+                hint={project.log.length ? `${project.log.length} سطر` : undefined}
+                actions={project.log.length ? <Button variant="ghost" size="sm" icon={Copy} onClick={() => void copy(project.log.join('\n'), 'سجل التدريب')}>نسخ</Button> : undefined}
+              />
+              {project.log.length ? (
+                <pre className="train-log ltr" ref={logRef}>{project.log.join('\n')}</pre>
+              ) : (
+                <EmptyState
+                  icon={ScrollText}
+                  title="السجل فارغ"
+                  text="سيظهر سجل التدريب هنا بعد بدء التدريب."
+                  action={!training && project.method !== 'none' ? <Button variant="primary" icon={GraduationCap} onClick={() => setTrainOpen(true)}>بدء التدريب</Button> : undefined}
+                />
+              )}
+            </Card>
+          )}
+          {(tab === 'training' || tab === 'overview') && (<Card className={cx('train-card', training && 'is-training')}>
             <CardHead
               title={training && project.paused ? 'متوقف مؤقتاً' : training ? 'التدريب قيد التنفيذ' : ready ? (project.hasModel ? 'نتيجة التدريب' : 'حالة المشروع') : 'لوحة التدريب'}
               icon={Activity}
@@ -304,12 +369,22 @@ export function ProjectDetail() {
                 {project.ev ? (
                   <>
                     <div><small>Loss (تقييم)</small><b dir="ltr">{project.ev.loss.toFixed(4)}</b></div>
-                    <div><small>Perplexity</small><b dir="ltr">{project.ev.ppl.toFixed(2)}</b></div>
+                    {project.method === 'detect' ? (
+                      <div><small>mAP50</small><b dir="ltr">{project.ev.map50 != null ? project.ev.map50.toFixed(3) : '—'}</b></div>
+                    ) : isClassifierTask(project.method) ? (
+                      <div><small>الدقة</small><b dir="ltr">{project.ev.accuracy != null ? `${(project.ev.accuracy * 100).toFixed(1)}%` : '—'}</b></div>
+                    ) : (
+                      <div><small>Perplexity</small><b dir="ltr">{project.ev.ppl.toFixed(2)}</b></div>
+                    )}
                   </>
                 ) : (
                   <>
                     <div><small>Loss</small><b dir="ltr">{lastLoss != null ? lastLoss.toFixed(4) : '—'}</b></div>
-                    <div><small>Perplexity</small><b dir="ltr">{lastLoss != null ? Math.exp(Math.min(lastLoss, 20)).toFixed(2) : '—'}</b></div>
+                    {isLanguageTask(project.method) ? (
+                      <div><small>Perplexity</small><b dir="ltr">{lastLoss != null ? Math.exp(Math.min(lastLoss, 20)).toFixed(2) : '—'}</b></div>
+                    ) : (
+                      <div><small>{project.method === 'detect' ? 'mAP50' : 'الدقة'}</small><b dir="ltr">—</b></div>
+                    )}
                   </>
                 )}
                 <div><small>خطوات التدريب</small><b dir="ltr">{project.total || project.step || project.loss.length || '—'}</b></div>
@@ -343,7 +418,44 @@ export function ProjectDetail() {
             )}
           </Card>)}
 
-          {tab === 'data' && learnable && (
+          {tab === 'data' && (
+            <>
+            <Card>
+              <CardHead title="ملفات وبيانات المشروع" icon={FileJson} hint={`${(cfg.data || []).length + (cfg.datasetIds || []).length} مصدر`} />
+              {!(cfg.data || []).length && !(cfg.datasetIds || []).length && !(cfg.pairs || []).length ? (
+                <EmptyState
+                  icon={FileJson}
+                  title="لا توجد بيانات مرفقة"
+                  text={project.method === 'detect' ? 'أضف مجلد صور اكتشاف العناصر أو افتح محرر التوصيف ثم ابدأ التدريب.' : 'أضف بيانات تدريب من المكتبة أو مجلد الصور/الصوت ثم ابدأ التدريب.'}
+                  action={(
+                    <div className="row-actions">
+                      <Button variant="primary" onClick={() => navigate('/datasets')}>فتح مجموعات البيانات</Button>
+                      {project.method === 'detect' && <Button onClick={() => navigate('/datasets')}>فتح محرر توصيف العناصر</Button>}
+                    </div>
+                  )}
+                />
+              ) : (
+                <div className="kv-list">
+                  {(cfg.data || []).map((file) => (
+                    <div className="path-row" key={file}>
+                      <small>ملف أو مجلد</small>
+                      <div><code className="ltr" dir="ltr" title={file}>{file}</code></div>
+                    </div>
+                  ))}
+                  {(cfg.datasetIds || []).map((id) => {
+                    const item = library.find((entry) => entry.id === id);
+                    return <KeyValue key={id} label="مجموعة من المكتبة">{item ? `${item.name} · ${item.rows} سجل` : id}</KeyValue>;
+                  })}
+                  {(cfg.pairs || []).length > 0 && <KeyValue label="أزواج محفوظة">{String((cfg.pairs || []).length)}</KeyValue>}
+                  {project.method === 'detect' && (
+                    <div className="row-actions">
+                      <Button size="sm" onClick={() => navigate('/datasets')}>فتح محرر توصيف العناصر</Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </Card>
+            {learnable && (
             <Card className="detail-teach">
               <CardHead
                 title="التدريب بالمحادثة"
@@ -376,6 +488,8 @@ export function ProjectDetail() {
                 </>
               )}
             </Card>
+            )}
+            </>
           )}
         </div>
 
@@ -482,7 +596,7 @@ export function ProjectDetail() {
               <KeyValue label="أُنشئ">{formatDate(project.created, true)}</KeyValue>
               <KeyValue label="آخر تحديث">{relativeTime(project.updated)}</KeyValue>
             </div>
-            {(project.status === 'failed' || project.status === 'stopped') && project.out && (
+            {(project.status === 'failed' || project.status === 'stopped') && project.hasModel && project.out && (
               <Button size="sm" icon={CirclePlay} onClick={handleResume} className="resume-btn">متابعة من آخر نقطة (Resume)</Button>
             )}
           </Card>

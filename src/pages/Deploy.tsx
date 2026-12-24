@@ -95,6 +95,18 @@ export function Deploy() {
   const handleFormatExport = async (project: Project, format: 'safetensors' | 'onnx' | 'torchscript') => {
     if (!project.out) return;
     try {
+      if (format === 'onnx') {
+        const caps = await api.studio<{ onnx?: boolean }>('optionalDeps').catch(() => ({ onnx: false }));
+        if (!caps.onnx) {
+          toast('تصدير ONNX يحتاج حزمة اختيارية. يمكن تثبيتها الآن لهذا الجهاز ثم إعادة التصدير.', 'info');
+          const installed = await api.envInstallOptional(['onnx', 'onnxscript']);
+          if (!installed) {
+            toast('تعذّر تثبيت حزمة ONNX الاختيارية. ثبّتها لاحقاً ثم أعد المحاولة.', 'error');
+            return;
+          }
+          toast('تم تثبيت حزمة ONNX الاختيارية.', 'success');
+        }
+      }
       const dest = await api.pickDir();
       if (!dest) return;
       const result = await api.studio<{ path: string }>('exportLm', { dir: project.out, dest, format });
