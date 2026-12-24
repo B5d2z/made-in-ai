@@ -153,6 +153,10 @@ export type NewProjectForm = {
     dialect: string;
     audioPreprocess: AudioPreprocessConfig;
     audioAug: AudioAugConfig;
+    detectArch: string;
+    detectFormat: string;
+    conf: number;
+    iou: number;
   };
   controls: {
     earlyStoppingPatience: number;
@@ -211,6 +215,10 @@ export function initialNewProjectForm(projectType: ProjectType = 'text_llm'): Ne
       dialect: 'عام',
       audioPreprocess: defaultAudioPreprocess(),
       audioAug: defaultAudioAug(),
+      detectArch: 'tinydet',
+      detectFormat: 'native',
+      conf: 0.25,
+      iou: 0.45,
     },
     controls: {
       earlyStoppingPatience: 0,
@@ -252,6 +260,34 @@ export function buildProjectPayload(
     max_checkpoints: Math.max(1, form.controls.maxCheckpoints || 3),
     ...(form.controls.checkpointSteps > 0 ? { checkpoint_steps: form.controls.checkpointSteps } : {}),
   };
+  if (form.projectType === 'object_detection') {
+    const lr = Number.parseFloat(form.media.lr);
+    if (!Number.isFinite(lr) || lr <= 0) return { ok: false, error: 'معدل التعلم غير صالح. مثال صحيح: 0.001' };
+    const split = validateSplitRatios(form.media.valSplit, form.media.testSplit);
+    if (!split.valid) return { ok: false, error: 'نسبة التدريب يجب أن لا تقل عن 40٪ من البيانات.' };
+    const folder = form.media.folder.trim();
+    const draft = !folder;
+    const cfg: ProjectCfg = {
+      method: 'detect',
+      engine: form.engine,
+      arch: form.media.detectArch || 'tinydet',
+      init_mode: form.media.initMode,
+      detect_format: form.media.detectFormat || 'native',
+      epochs: Math.max(1, form.media.epochs),
+      batch: Math.max(1, form.media.batch),
+      size: Math.max(64, form.media.size),
+      lr,
+      val_split: split.val,
+      test_split: split.test,
+      conf: form.media.conf,
+      iou: form.media.iou,
+      ...(form.media.classNames.length ? { class_names: [...form.media.classNames] } : {}),
+      data: folder ? [folder] : [],
+      pairs: [],
+      ...controlFields,
+    };
+    return { ok: true, cfg, rag: defaultRag(), shouldRun: !draft, draft };
+  }
   if (form.projectType === 'image_classification' || form.projectType === 'audio_classification') {
     const isImg = form.projectType === 'image_classification';
     const kind = isImg ? 'image' : 'audio';

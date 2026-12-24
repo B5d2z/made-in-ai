@@ -109,6 +109,30 @@ module.exports = function registerStudio({ ipcMain, runs, spawnPython, TRAINER, 
       return entry;
     }
     if (action === 'predict') return runTrainer(spawnPython, TRAINER, ['classify', payload.dir, payload.input], settingsOf(), hfToken());
+    if (action === 'inspectDetect') return runMedia(['inspect-detect', payload.folder]);
+    if (action === 'loadDetect') return runMedia(['load-detect', payload.folder]);
+    if (action === 'saveDetect') {
+      const tmp = path.join(os.tmpdir(), `mia-detect-${Date.now()}.json`);
+      fs.writeFileSync(tmp, JSON.stringify({ classes: payload.classes || [], images: payload.images || [] }), 'utf8');
+      try {
+        return await runMedia(['save-detect', payload.folder, tmp]);
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+    }
+    if (action === 'convertDetect') return runMedia(['convert-detect', payload.folder, payload.dest, payload.format]);
+    if (action === 'predictDetect') return runMedia(['predict-detect', payload.dir, payload.file, String(payload.conf ?? 0.25), String(payload.iou ?? 0.45)]);
+    if (action === 'predictDetectVideo') return runMedia(['predict-detect-video', payload.dir, payload.file, String(payload.conf ?? 0.25), String(payload.iou ?? 0.45)]);
+    if (action === 'exportDetect') return runMedia(['export-detect', payload.dir, payload.dest, payload.format || 'torchscript']);
+    if (action === 'modelInfo') {
+      const tmp = path.join(os.tmpdir(), `mia-model-info-${Date.now()}.json`);
+      fs.writeFileSync(tmp, JSON.stringify({ cfg: payload.cfg || {}, out: payload.out || null }), 'utf8');
+      try {
+        return await runMedia(['model-info', tmp]);
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+    }
     if (action === 'notes') return readJson(noteFile(payload.dir)) || {};
     if (action === 'saveNotes') {
       const next = { ...(readJson(noteFile(payload.dir)) || {}), ...payload.patch };
@@ -133,7 +157,7 @@ module.exports = function registerStudio({ ipcMain, runs, spawnPython, TRAINER, 
     }
     if (action === 'restore') {
       unload();
-      const target = path.join(payload.dir, fs.existsSync(path.join(payload.dir, 'classifier.pt')) ? 'classifier.pt' : 'model.pt');
+      const target = path.join(payload.dir, fs.existsSync(path.join(payload.dir, 'detector.pt')) ? 'detector.pt' : (fs.existsSync(path.join(payload.dir, 'classifier.pt')) ? 'classifier.pt' : 'model.pt'));
       fs.copyFileSync(payload.file, target);
       return true;
     }

@@ -163,4 +163,19 @@ describe('phase 2 image and audio project payloads', () => {
     const wav = encodeMonoWavBase64(new Float32Array([0, 0.5, -0.5, 0]), 16000);
     expect(wav.startsWith('data:audio/wav;base64,')).toBe(true);
   });
+
+  it('builds an object detection payload from the unified project form', () => {
+    const form = initialNewProjectForm('object_detection');
+    form.name = 'Boxes';
+    form.media.folder = '/data/detect';
+    form.media.detectArch = 'tinydet';
+    form.media.size = 128;
+    const res = buildProjectPayload(form);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.cfg.method).toBe('detect');
+    expect(res.cfg.arch).toBe('tinydet');
+    expect(res.cfg.size).toBe(128);
+    expect(res.cfg.data).toEqual(['/data/detect']);
+  });
 });

@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Activity, AudioLines, Blocks, BookOpen, Box, Boxes, BrainCircuit, Flame, Gauge, Gem, GraduationCap, Image, Layers,
+  Activity, AudioLines, Blocks, BookOpen, Box, Boxes, BrainCircuit, Flame, Gauge, Gem, GraduationCap, Image, Layers, ScanSearch,
   Library, MessagesSquare, Monitor, PlusCircle, Route, Server, SlidersHorizontal, Smile, Sparkles, Waves,
   Wind, Zap,
 } from 'lucide-react';
@@ -162,27 +162,39 @@ export const PROJECT_TYPE_CARDS: ProjectTypeCard[] = [
     badge: 'WAV · FLAC · OGG',
     icon: AudioLines,
   },
+  {
+    id: 'object_detection',
+    category: 'image',
+    modalities: ['image'],
+    title: 'اكتشاف العناصر',
+    short: 'Object Detection',
+    description: 'اكتشاف عدة عناصر داخل الصورة مع مواقعها وتصنيفاتها ونسب الثقة، مع توصيف YOLO وCOCO وVOC.',
+    badge: 'مربعات · mAP',
+    icon: ScanSearch,
+  },
 ];
 
 export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = {
   text_llm: 'نموذج لغوي نصي',
   image_classification: 'تصنيف الصور',
   audio_classification: 'تصنيف الصوت',
+  object_detection: 'اكتشاف العناصر',
 };
 
 export function resolveProjectType(project: Pick<Project, 'projectType' | 'method'>): ProjectType {
-  if (project.projectType === 'image_classification' || project.projectType === 'audio_classification' || project.projectType === 'text_llm') {
+  if (project.projectType === 'image_classification' || project.projectType === 'audio_classification' || project.projectType === 'text_llm' || project.projectType === 'object_detection') {
     return project.projectType;
   }
   if (project.method === 'image') return 'image_classification';
   if (project.method === 'audio') return 'audio_classification';
+  if (project.method === 'detect') return 'object_detection';
   return 'text_llm';
 }
 
 export function projectCategoryOf(project: Pick<Project, 'projectType' | 'category' | 'method'>): ProjectCategory {
   if (project.category) return project.category;
   const pt = resolveProjectType(project);
-  if (pt === 'image_classification') return 'image';
+  if (pt === 'image_classification' || pt === 'object_detection') return 'image';
   if (pt === 'audio_classification') return 'audio';
   return 'text';
 }
@@ -222,7 +234,7 @@ export const METHOD_CARDS: MethodCard[] = [
 ];
 
 export const METHOD_LABEL: Record<string, string> = {
-  image: 'تصنيف الصور', audio: 'تصنيف الصوت',
+  image: 'تصنيف الصور', audio: 'تصنيف الصوت', detect: 'اكتشاف العناصر',
   scratch: 'من الصفر',
   lora: 'LoRA',
   qlora: 'QLoRA',
@@ -464,4 +476,22 @@ export const MEDIA_LOSS_OPTIONS = [
   { value: 'cross_entropy', label: 'Cross Entropy (قياسي)' },
   { value: 'label_smoothing', label: 'Label Smoothing (يقلل فرط التخصيص)' },
   { value: 'focal', label: 'Focal Loss (مناسب للفئات غير المتوازنة)' },
+];
+
+export const DETECT_ARCH_CARDS: MediaArchCard[] = [
+  {
+    id: 'tinydet',
+    title: 'TinyDet',
+    subtitle: 'خفيف للمعالج وذاكرة 4GB',
+    description: 'كاشف مدمج يعمل على المعالج أو بطاقة محدودة الذاكرة، مناسب للتدريب من الصفر.',
+    pretrained: false,
+  },
+  {
+    id: 'fasterrcnn_mobilenet',
+    title: 'Faster R-CNN MobileNet',
+    subtitle: 'torchvision · أدق وأثقل',
+    description: 'معمارية اكتشاف عناصر من torchvision تدعم التدريب من الصفر أو أوزاناً جاهزة عند توفر المكتبة.',
+    pretrained: true,
+    requiresTorchvision: true,
+  },
 ];

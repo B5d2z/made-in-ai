@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { DatasetPicker } from '../components/DatasetPicker';
 import { ImageTrainingConfig } from '../components/ImageTrainingConfig';
 import { AudioTrainingConfig } from '../components/AudioTrainingConfig';
+import { DetectionTrainingConfig } from '../components/DetectionTrainingConfig';
 import { Hardware } from '../components/Hardware';
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, CircleAlert, CircleCheck, FileJson, FolderOpen, Plus, Rocket, Save,
@@ -145,7 +146,7 @@ export function NewProject() {
   const [form, setForm] = useState<NewProjectForm>(() => {
     const params = new URLSearchParams(location.search);
     const pt = params.get('type');
-    if (pt === 'image_classification' || pt === 'audio_classification' || pt === 'text_llm') {
+    if (pt === 'image_classification' || pt === 'audio_classification' || pt === 'text_llm' || pt === 'object_detection') {
       return initialNewProjectForm(pt);
     }
     return initialNewProjectForm('text_llm');
@@ -183,6 +184,7 @@ export function NewProject() {
     void api.studio<MediaCapabilities>('mediaCaps').then((c) => { if (active) setMediaCaps(c); }).catch(() => {});
     return () => { active = false; };
   }, []);
+  const isDetect = form.projectType === 'object_detection';
   const isMedia = form.projectType === 'image_classification' || form.projectType === 'audio_classification';
   const isImage = form.projectType === 'image_classification';
   const typeCard = PROJECT_TYPE_CARDS.find((item) => item.id === form.projectType) || PROJECT_TYPE_CARDS[0];
@@ -198,7 +200,7 @@ export function NewProject() {
   const payload = useMemo(() => buildProjectPayload(form, generated), [form, generated]);
   const usableList = useMemo(() => usableProviders(providers), [providers]);
   const docCount = form.ragDocs.length;
-  const needsDocsInStep3 = !isMedia && form.method === 'rag';
+  const needsDocsInStep3 = !isMedia && !isDetect && form.method === 'rag';
   const scratchEstimate = useMemo(() => estimateScratch(form.scratch.layers, form.scratch.hidden, form.scratch.ctx, form.scratch.batch), [form.scratch]);
 
   const setMethod = (method: NewProjectForm['method']) => {
@@ -263,7 +265,7 @@ export function NewProject() {
   };
 
   const validateStep1 = (): string | null => {
-    if (isMedia) {
+    if (isMedia || isDetect) {
       const lr = Number.parseFloat(form.media.lr);
       if (!Number.isFinite(lr) || lr <= 0) return 'معدل التعلم غير صالح. مثال صحيح: 0.001';
       return null;
@@ -490,7 +492,7 @@ export function NewProject() {
                   />
                 </Field>
 
-                {!isMedia ? (
+                {!isMedia && !isDetect ? (
                   <>
                 <div className="field">
                   <span className="label">طريقة البناء</span>
@@ -535,7 +537,9 @@ export function NewProject() {
                   <div className="info-strip">
                     <Sparkles size={15} />
                     <span>
-                      {isImage
+                      {isDetect
+                        ? 'يدرّب هذا المشروع نموذج اكتشاف عناصر يحدد مواقع الأشياء داخل الصورة. جهّز صوراً مع توصيف المربعات من محرر التوصيف.'
+                        : isImage
                         ? 'يدرّب هذا المشروع مصنّف صور محلياً بـ PyTorch من الصفر. جهّز مجلداً رئيسياً يحتوي على مجلد فرعي لكل فئة باسمها، وستظهر نتائجه وتقييماته داخل صفحة المشروع.'
                         : 'يدرّب هذا المشروع مصنّفاً صوتياً محلياً عبر الطيف الترددي (STFT). جهّز مجلداً رئيسياً يحتوي على مجلد فرعي لكل فئة صوتية باسمها.'}
                     </span>
@@ -547,11 +551,13 @@ export function NewProject() {
             {step === 1 && (
               <div className="wizard-pane">
                 <div className="pane-head">
-                  <h2>{isMedia ? <typeCard.icon size={18} /> : <MethodIcon size={18} />} إعدادات {isMedia ? typeCard.title : methodCard?.title}</h2>
-                  <p>{isMedia ? typeCard.description : methodCard?.description}</p>
+                  <h2>{isMedia || isDetect ? <typeCard.icon size={18} /> : <MethodIcon size={18} />} إعدادات {isMedia || isDetect ? typeCard.title : methodCard?.title}</h2>
+                  <p>{isMedia || isDetect ? typeCard.description : methodCard?.description}</p>
                 </div>
 
-                {isMedia ? (
+                {isDetect ? (
+                  <DetectionTrainingConfig step={1} form={form} patchMedia={patchMedia} patchControls={patchControls} />
+                ) : isMedia ? (
                   <>
                     {isImage ? (
                       <ImageTrainingConfig
@@ -895,7 +901,9 @@ export function NewProject() {
                   </div>
                 )}
 
-                {isMedia ? (
+                {isDetect ? (
+                  <DetectionTrainingConfig step={2} form={form} patchMedia={patchMedia} patchControls={patchControls} />
+                ) : isMedia ? (
                   isImage ? (
                     <ImageTrainingConfig
                       step={2}
@@ -939,7 +947,7 @@ export function NewProject() {
                       <div><span>معرّف النموذج</span><b dir="ltr" className="mono">{modelId}</b></div>
                       {form.description.trim() && <div><span>الوصف</span><b>{form.description.trim()}</b></div>}
                       <div><span>نوع المشروع</span><b>{typeCard.title} — {typeCard.short}</b></div>
-                      {!isMedia && <div><span>الطريقة</span><b>{methodCard?.title} — {methodCard?.short}</b></div>}
+                      {!isMedia && !isDetect && <div><span>الطريقة</span><b>{methodCard?.title} — {methodCard?.short}</b></div>}
                       {payload.ok && <div><span>نوع التدريب</span><b>{METHOD_LABEL[String(payload.cfg.method)] || payload.cfg.method}</b></div>}
                     </div>
                   </div>
@@ -956,7 +964,7 @@ export function NewProject() {
                       {form.method === 'distill' && form.distill.mode === 'api' && (
                         <div><span>أمثلة المعلّم</span><b>{generated.length} مثال (سؤال/جواب)</b></div>
                       )}
-                      <div><span>بيانات التدريب</span><b>{isMedia ? (form.media.folder ? 'مجلد محدد' : 'غير محدد') : `${form.datasetIds.length} مجموعة`}</b></div>
+                      <div><span>بيانات التدريب</span><b>{isMedia || isDetect ? (form.media.folder ? 'مجلد محدد' : 'غير محدد') : `${form.datasetIds.length} مجموعة`}</b></div>
                     </div>
                   </div>
                 </div>

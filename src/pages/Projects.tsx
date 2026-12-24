@@ -193,6 +193,7 @@ export function Projects() {
                         <div><small>الحالة</small><b className="metric-text">{statusText(project)}</b></div>
                       )}
                       <div><small>أمثلة المحادثة</small><b><span dir="ltr">{pairsCount}</span>{freshCount > 0 && <em className="fresh-dot"> · {freshCount} جديد</em>}</b></div>
+                      {project.metrics?.params != null && <div><small>المعاملات</small><b dir="ltr">{project.metrics.params >= 1e6 ? `${(project.metrics.params / 1e6).toFixed(2)}M` : project.metrics.params}</b></div>}
                     </div>
                   )}
                 </button>
@@ -206,7 +207,7 @@ export function Projects() {
                   )}
                   {ready && project.hasModel && (
                     <>
-                      <Button size="sm" variant="ghost" icon={FlaskConical} onClick={() => navigate((['image', 'audio'].includes(project.method) ? '/projects/' : '/test?model=') + project.id)}>اختبار</Button>
+                      <Button size="sm" variant="ghost" icon={FlaskConical} onClick={() => navigate((['image', 'audio', 'detect'].includes(project.method) ? '/projects/' : '/test?model=') + project.id)}>اختبار</Button>
                       <Button size="sm" variant="ghost" icon={Rocket} onClick={() => void exportProject(project.id)} title="تصدير النموذج">تصدير</Button>
                     </>
                   )}
