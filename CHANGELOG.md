@@ -1,5 +1,35 @@
 # سجل التغييرات / Changelog
 
+## 0.9.0
+
+### العربية
+
+- اكتشاف العناصر في الصور مع التوصيف والتدريب والاختبار والتصدير.
+- تبويبات لصفحة المشروع وإعدادات النموذج مع عدد المعاملات وحجم الملفات والذاكرة التقديرية.
+- عدد المعاملات التقديرية على بطاقات المشاريع، ومسار التدريب في نظرة المشروع، ومقارنة نموذجين في صفحة التقييم.
+- حفظ إصدارات مجموعات البيانات، وفحص تسرب بيانات الاختبار، واستوديو توصيف المربعات.
+- مختبر لتقدير المعمارية وتدريب مُرمِّز محلي، وواجهة توليد محلية على هذا الجهاز فقط.
+- تعلم معزز بنمط GRPO أو PPO مع مكافآت قواعد أو نموذج مكافأة من أزواج التفضيل.
+- مركز إشعارات داخل التطبيق لتوفر تحديث أو تثبيته ولاكتمال التدريب أو فشله.
+- تصدير النماذج اللغوية بصيغ SafeTensors وTorchScript وONNX.
+- نافذة «ما الجديد؟» أوضح مع رقم الإصدار والتمرير وزر إغلاق.
+
+المستخدمون الحاليون يحدّثون من **تحديثات التطبيق** في الشريط الجانبي أو من **الإعدادات ← عام**. التثبيت الجديد على ويندوز يتم عبر مثبّت الإصدار 0.9.0.
+
+### English
+
+- Object detection in images, with annotation, training, testing, and export.
+- Project tabs and model settings with parameter counts, file size, and estimated memory.
+- Estimated parameter counts on project cards, a training pipeline on the project overview, and a two-model comparison on Evaluation.
+- Dataset versions, a test-leakage check, and a bounding-box annotation studio.
+- A lab for architecture estimates and local tokenizer training, plus a generation API that stays on this computer.
+- Reinforcement learning with GRPO or PPO, using rule rewards or a reward model from preference pairs.
+- An in-app notification center for available or installed updates and for finished or failed training.
+- Language-model export to SafeTensors, TorchScript, and ONNX.
+- A clearer What’s new window with the version, scrolling, and a close button.
+
+Existing users update from **App updates** in the sidebar or **Settings → General**. New Windows installs use the 0.9.0 installer.
+
 ## 0.8.0
 
 ### العربية

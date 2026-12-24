@@ -1,5 +1,42 @@
 [
   {
+    "version": "0.9.0",
+    "features": [
+      {
+        "ar": "اكتشف العناصر داخل الصور، ودرّب النموذج واختبره ثم صدّره.",
+        "en": "Detect objects in images, then train, test, and export the model."
+      },
+      {
+        "ar": "شاهد عدد المعاملات التقديرية ومسار التدريب، وقارن نموذجين في التقييم.",
+        "en": "See estimated parameter counts and the training pipeline, and compare two models."
+      },
+      {
+        "ar": "احفظ إصدارات مجموعات البيانات وافحص تسرب بيانات الاختبار.",
+        "en": "Save dataset versions and check for test-data leakage."
+      },
+      {
+        "ar": "قدّر حجم النموذج ودرّب مُرمِّزاً محلياً من المختبر.",
+        "en": "Estimate model size and train a local tokenizer in the lab."
+      },
+      {
+        "ar": "حسّن نموذجاً مدرَّباً بالتعلم المعزز ومكافآت واضحة.",
+        "en": "Improve a trained model with reinforcement learning and clear rewards."
+      },
+      {
+        "ar": "تابع التحديثات واكتمال التدريب من مركز الإشعارات داخل التطبيق.",
+        "en": "Follow updates and finished training from the in-app notification center."
+      },
+      {
+        "ar": "صدّر النموذج اللغوي بصيغ SafeTensors أو TorchScript أو ONNX.",
+        "en": "Export a language model as SafeTensors, TorchScript, or ONNX."
+      },
+      {
+        "ar": "نافذة «ما الجديد؟» تعرض رقم الإصدار وتسمح بالتمرير والإغلاق.",
+        "en": "The What’s new window shows the version and can scroll and close."
+      }
+    ]
+  },
+  {
     "version": "0.8.0",
     "features": [
       {
