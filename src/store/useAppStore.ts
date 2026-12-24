@@ -568,6 +568,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
         ...(live.vram != null ? { vram: live.vram } : {}),
         ...(live.gpu_temp != null ? { gpu_temp: live.gpu_temp } : {}),
         ...(live.gpu_power != null ? { gpu_power: live.gpu_power } : {}),
+        ...(live.reward != null ? { reward: live.reward } : {}),
+        ...(live.kl != null ? { kl: live.kl } : {}),
+        ...(live.policy_loss != null ? { policy_loss: live.policy_loss } : {}),
+        ...(live.response_length != null ? { response_length: live.response_length } : {}),
       };
       const series = [...prevSeries, point].slice(-1500);
       next.metrics = {

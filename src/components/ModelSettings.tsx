@@ -45,7 +45,7 @@ const EDITABLE_BEFORE_TRAIN = new Set([
   'min_duration', 'max_duration', 'seconds', 'optimizer', 'loss_fn', 'val_split', 'test_split',
   'grad_accum', 'mixed_precision', 'early_stopping_patience', 'early_stopping_min_delta',
   'max_checkpoints', 'checkpoint_steps', 'gradient_checkpointing', 'conf', 'iou', 'temp', 'kl',
-  'lr_scheduler', 'warmup_steps',
+  'lr_scheduler', 'warmup_steps', 'group_size', 'max_new', 'temperature', 'rl_algo',
 ]);
 
 const STRUCTURAL = new Set(['arch', 'layers', 'hidden', 'heads', 'base', 'teacher', 'student', 'method', 'init_mode']);

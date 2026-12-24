@@ -169,6 +169,7 @@ export function NewProject() {
   const patchFt = (value: Partial<NewProjectForm['finetune']>) => setForm((current) => ({ ...current, finetune: { ...current.finetune, ...value } }));
   const patchScratch = (value: Partial<NewProjectForm['scratch']>) => setForm((current) => ({ ...current, scratch: { ...current.scratch, ...value } }));
   const patchDistill = (value: Partial<NewProjectForm['distill']>) => setForm((current) => ({ ...current, distill: { ...current.distill, ...value } }));
+  const patchRl = (value: Partial<NewProjectForm['rl']>) => setForm((current) => ({ ...current, rl: { ...current.rl, ...value } }));
   const patchRag = (value: Partial<NewProjectForm['rag']>) => setForm((current) => ({ ...current, rag: { ...current.rag, ...value } }));
   const patchMedia = (value: Partial<NewProjectForm['media']>) => setForm((current) => ({ ...current, media: { ...current.media, ...value } }));
   const patchControls = (value: Partial<NewProjectForm['controls']>) => setForm((current) => ({ ...current, controls: { ...current.controls, ...value } }));
@@ -290,6 +291,11 @@ export function NewProject() {
       }
     }
     if (form.method === 'rag' && !form.rag.base.trim()) return 'حدّد النموذج الأساسي الذي سيعمل معه RAG.';
+    if (form.method === 'rl') {
+      if (!form.rl.base.trim()) return 'حدّد النموذج المدرَّب الذي سيُحسَّن بالتعلم المعزز.';
+      const lr = Number.parseFloat(form.rl.lr);
+      if (!Number.isFinite(lr) || lr <= 0) return 'معدل التعلم غير صالح. مثال صحيح: 1e-5';
+    }
     return null;
   };
 
@@ -393,6 +399,13 @@ export function NewProject() {
       lines.push({ label: 'المعمارية', value: `${form.scratch.layers} طبقات · ${form.scratch.hidden} خفية · ${form.scratch.heads} رؤوس` });
       lines.push({ label: 'السياق', value: `${form.scratch.ctx} رمز` });
       lines.push({ label: 'المعاملات (تقديري)', value: `${scratchEstimate.paramsLabel} · ~${scratchEstimate.memoryGB} GB` });
+    } else if (!isMedia && !isDetect && form.method === 'rl') {
+      const rl = form.rl;
+      lines.push({ label: 'الخوارزمية', value: rl.algo === 'ppo' ? 'PPO' : 'GRPO' });
+      if (rl.base.trim()) lines.push({ label: 'النموذج المدرَّب', value: rl.base.trim() });
+      lines.push({ label: 'المجموعة · الرموز', value: `${rl.groupSize} · ${rl.maxNew}` });
+      lines.push({ label: 'KL', value: String(rl.kl) });
+      lines.push({ label: 'معدل التعلم', value: rl.lr || '—' });
     } else if (!isMedia && !isDetect && form.method === 'distill') {
       const dist = form.distill;
       lines.push({ label: 'نمط التقطير', value: dist.mode === 'local' ? 'محلي' : 'عبر API' });
@@ -854,6 +867,134 @@ export function NewProject() {
                   </>
                 )}
 
+                {form.method === 'rl' && (
+                  <>
+                    <div className="block-row">
+                      <span className="label">الخوارزمية</span>
+                      <Segmented
+                        value={form.rl.algo}
+                        onChange={(value) => patchRl({ algo: value })}
+                        options={[
+                          { value: 'grpo', label: 'GRPO' },
+                          { value: 'ppo', label: 'PPO' },
+                        ]}
+                      />
+                    </div>
+                    <p className="hint">
+                      {form.rl.algo === 'ppo'
+                        ? 'PPO يحدّث السياسة بنسبة مقصوصة ويقدّر قيمة الحالة، مع عقوبة KL مقابل النموذج المرجعي.'
+                        : 'GRPO يولّد عدة إجابات لنفس المطالبة ويقارن مكافآتها داخل المجموعة دون نموذج قيمة منفصل.'}
+                    </p>
+                    <div className="block-row">
+                      <span className="label">نوع النموذج المدرَّب</span>
+                      <Segmented
+                        value={form.rl.baseKind}
+                        onChange={(value) => patchRl({ baseKind: value })}
+                        options={[
+                          { value: 'hf', label: 'نموذج جاهز / LoRA' },
+                          { value: 'scratch', label: 'نموذج من الصفر' },
+                        ]}
+                      />
+                    </div>
+                    {form.rl.baseKind === 'hf' ? (
+                      <ModelSourceField label="النموذج الأساسي" value={form.rl.base} onChange={(value) => patchRl({ base: value })} mode="lora" hint="نموذج Hugging Face أو مجلد محلي. يُحفظ نسخة مرجعية مجمّدة لحساب KL." />
+                    ) : (
+                      <Field label="مجلد نموذج من الصفر" hint="اختر مجلد المشروع الذي يحتوي model.pt بعد تدريب سابق.">
+                        <div className="block-row">
+                          <Input dir="ltr" className="mono" value={form.rl.base} onChange={(event) => patchRl({ base: event.target.value })} placeholder="مسار مجلد النموذج" />
+                          <Button onClick={async () => { const dir = await api.pickDir(); if (dir) patchRl({ base: dir }); }}>اختيار المجلد</Button>
+                        </div>
+                      </Field>
+                    )}
+                    <div className="two-col">
+                      <Field label="معدل التعلم"><Input dir="ltr" value={form.rl.lr} onChange={(event) => patchRl({ lr: event.target.value })} /></Field>
+                      <Slider label="الدورات (Epochs)" value={form.rl.epochs} min={1} max={20} unit="دورة" onChange={(value) => patchRl({ epochs: value })} />
+                      <Slider label="حجم المجموعة" value={form.rl.groupSize} min={2} max={8} onChange={(value) => patchRl({ groupSize: value })} hint="عدد الإجابات المولَّدة لكل مطالبة." />
+                      <Slider label="أقصى رموز للإجابة" value={form.rl.maxNew} min={8} max={128} onChange={(value) => patchRl({ maxNew: value })} />
+                      <Slider label="حرارة التوليد" value={form.rl.temperature} min={0.2} max={1.5} step={0.1} format={(value) => value.toFixed(1)} onChange={(value) => patchRl({ temperature: value })} />
+                      <Slider label="معامل KL" value={form.rl.kl} min={0} max={0.5} step={0.01} format={(value) => value.toFixed(2)} onChange={(value) => patchRl({ kl: value })} hint="كلما زاد قلّ ابتعاد النموذج عن النسخة المرجعية." />
+                    </div>
+                    {form.rl.baseKind === 'hf' && (
+                      <div className="two-col">
+                        <Slider label="LoRA Rank" value={form.rl.rank} min={4} max={64} step={4} onChange={(value) => patchRl({ rank: value, alpha: value * 2 })} />
+                        <Slider label="LoRA Alpha" value={form.rl.alpha} min={4} max={128} step={4} onChange={(value) => patchRl({ alpha: value })} />
+                      </div>
+                    )}
+                    <div className="extra-block">
+                      <div className="extra-head">
+                        <div>
+                          <b>مكافآت القواعد</b>
+                          <span>تُحسب من نص الإجابة فقط: الطول، كلمة مطلوبة، تعبير نمطي، تطابق تام، أو بادئة/لاحقة.</span>
+                        </div>
+                        <Switch checked={form.rl.ruleLength} onChange={(value) => patchRl({ ruleLength: value })} label="مكافأة الطول" />
+                      </div>
+                      <div className="extra-body">
+                        {form.rl.ruleLength && (
+                          <div className="two-col">
+                            <Slider label="أدنى طول" value={form.rl.minLen} min={0} max={200} onChange={(value) => patchRl({ minLen: value })} />
+                            <Slider label="أقصى طول" value={form.rl.maxLen} min={8} max={800} onChange={(value) => patchRl({ maxLen: value })} />
+                          </div>
+                        )}
+                        <div className="two-col">
+                          <Field label="كلمة مطلوبة"><Input value={form.rl.ruleKeyword} onChange={(event) => patchRl({ ruleKeyword: event.target.value })} /></Field>
+                          <Field label="تعبير نمطي"><Input dir="ltr" value={form.rl.ruleRegex} onChange={(event) => patchRl({ ruleRegex: event.target.value })} /></Field>
+                          <Field label="تطابق تام"><Input value={form.rl.ruleExact} onChange={(event) => patchRl({ ruleExact: event.target.value })} /></Field>
+                          <Field label="بادئة التنسيق"><Input value={form.rl.rulePrefix} onChange={(event) => patchRl({ rulePrefix: event.target.value })} /></Field>
+                          <Field label="لاحقة التنسيق"><Input value={form.rl.ruleSuffix} onChange={(event) => patchRl({ ruleSuffix: event.target.value })} /></Field>
+                        </div>
+                      </div>
+                    </div>
+                    <Field label="نموذج مكافأة جاهز (اختياري)" hint="مجلد نموذج تصنيف تسلسل محلي. إن تُرك فارغاً يمكن تدريب نموذج مكافأة من أزواج التفضيل.">
+                      <div className="block-row">
+                        <Input dir="ltr" className="mono" value={form.rl.rewardModel} onChange={(event) => patchRl({ rewardModel: event.target.value })} />
+                        <Button onClick={async () => { const dir = await api.pickDir(); if (dir) patchRl({ rewardModel: dir }); }}>اختيار المجلد</Button>
+                      </div>
+                    </Field>
+                    <div className="extra-block">
+                      <div className="extra-head">
+                        <div>
+                          <b>نموذج مكافأة من أزواج التفضيل</b>
+                          <span>نفس صيغة DPO: مطالبة، إجابة مفضّلة، وإجابة مرفوضة. يُدرَّب نموذج مكافأة محلي قبل بدء GRPO أو PPO.</span>
+                        </div>
+                        <Switch
+                          checked={form.dpoEnabled}
+                          onChange={(value) => setForm((current) => ({
+                            ...current,
+                            dpoEnabled: value,
+                            dpoPairs: value && current.dpoPairs.length === 0 ? [{ prompt: '', chosen: '', rejected: '' }] : current.dpoPairs,
+                          }))}
+                          label="تفعيل أزواج التفضيل"
+                        />
+                      </div>
+                      {form.dpoEnabled && (
+                        <div className="extra-body">
+                          <div className="dpo-list">
+                            {form.dpoPairs.map((pair, index) => (
+                              <div className="dpo-item" key={index}>
+                                <div className="dpo-top">
+                                  <span>زوج {index + 1}</span>
+                                  <button type="button" className="icon-btn" onClick={() => patch('dpoPairs', form.dpoPairs.filter((_, i) => i !== index))} title="حذف الزوج"><Trash2 size={13} /></button>
+                                </div>
+                                <Textarea rows={2} placeholder="السؤال / الموجّه (Prompt)" value={pair.prompt} onChange={(event) => toggleDpoPair(index, 'prompt', event.target.value)} />
+                                <div className="two-col">
+                                  <Textarea rows={2} placeholder="الإجابة المفضّلة (Chosen)" value={pair.chosen} onChange={(event) => toggleDpoPair(index, 'chosen', event.target.value)} />
+                                  <Textarea rows={2} placeholder="الإجابة المرفوضة (Rejected)" value={pair.rejected} onChange={(event) => toggleDpoPair(index, 'rejected', event.target.value)} />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                          <Button size="sm" icon={Plus} onClick={() => patch('dpoPairs', [...form.dpoPairs, { prompt: '', chosen: '', rejected: '' }])}>إضافة زوج تفضيل</Button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="info-strip">
+                      <Sparkles size={15} />
+                      <span>التعلم المعزز يبدأ من نموذج مدرَّب مسبقاً. أضف مطالبات في الخطوة التالية، ثم اختبر الناتج من صفحة اختبار النموذج أو الدردشة المحلية.</span>
+                    </div>
+                    <PersonaEditor persona={form.persona} onChange={patchPersona} />
+                  </>
+                )}
+
                 {form.method === 'rag' && (
                   <>
                     <ModelSourceField label="النموذج الأساسي" value={form.rag.base} onChange={(value) => patchRag({ base: value })} mode="infer" hint="نموذج جاهز من Hugging Face أو مجلد محلي؛ لا يتم تدريبه، بل يُربط بملفات معرفتك (تضيفها في الخطوة التالية)." />
@@ -1022,7 +1163,7 @@ export function NewProject() {
               <Button variant="primary" iconEnd={ArrowLeft} onClick={goNext}>التالي</Button>
             ) : (
               <>
-                {form.method === 'finetune' || form.method === 'scratch' ? (
+                {form.method === 'finetune' || form.method === 'scratch' || form.method === 'rl' ? (
                   <Button variant="ghost" icon={Save} onClick={() => void createProject(true)} disabled={creating || (payload.ok && !payload.draft)} title="متاح عندما لا توجد ملفات بيانات">حفظ كمسودة</Button>
                 ) : null}
                 <Button
@@ -1069,6 +1210,8 @@ export function NewProject() {
                 ? 'يمكنك البدء بنموذج صغير مثل Qwen/Qwen2.5-0.5B-Instruct أو 1.5B لتجربة سريعة على جهازك، ثم الانتقال لنموذج أكبر لاحقاً.'
                 : form.method === 'scratch'
                   ? 'النماذج الصغيرة (6 طبقات · 256 بعداً) تتدرّب في دقائق على المعالج وتصلح للتجربة والتعلّم.'
+                  : form.method === 'rl'
+                    ? 'ابدأ بنموذج صغير مدرَّب ومكافأة واضحة مثل كلمة مطلوبة أو طول محدد، ثم راقب متوسط المكافأة وKL أثناء التدريب.'
                   : form.method === 'distill'
                     ? 'أمثلة المعلّم عالية الجودة أهم من كثرتها؛ ابدأ بـ 40-60 مثالاً متنوعاً وراجعها في تبويب «الأمثلة» بعد الإنشاء.'
                     : 'RAG لا يعدّل أوزان النموذج؛ إذا أردت أن يتعلم النموذج أسلوب الإجابة نفسه فاختر Fine-tuning وأضف RAG كإضافة.'}

@@ -163,6 +163,10 @@ export function TrainMonitor({ project }: { project: Project }) {
     ...(m?.ram ? [['RAM', formatBytes(m.ram)] as [string, string]] : []),
     ...(m?.gpu_temp != null ? [['حرارة GPU', `${m.gpu_temp}°C`] as [string, string]] : []),
     ...(m?.gpu_power != null ? [['طاقة GPU', `${m.gpu_power}W`] as [string, string]] : []),
+    ...(m?.reward != null ? [['متوسط المكافأة', m.reward.toFixed(4)] as [string, string]] : []),
+    ...(m?.kl != null ? [['KL', m.kl.toFixed(4)] as [string, string]] : []),
+    ...(m?.policy_loss != null ? [['خسارة السياسة', m.policy_loss.toFixed(4)] as [string, string]] : []),
+    ...(m?.response_length != null ? [['طول الإجابة', m.response_length.toFixed(1)] as [string, string]] : []),
   ];
 
   return (

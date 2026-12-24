@@ -102,7 +102,7 @@ def _load_saved(c, out):
     out = Path(out) if out else None
     if not out or not out.is_dir():
         return None
-    if method == "scratch" and (out / "model.pt").is_file():
+    if method in ("scratch", "rl") and (out / "model.pt").is_file():
         ck = torch.load(out / "model.pt", map_location="cpu", weights_only=False)
         from trainer import make_gpt
         model = make_gpt()(*ck["cfg"])
@@ -252,7 +252,7 @@ def inspect_project_model(c, out=None):
     vocab = None
     ctx = c.get("ctx")
     tokenizer = None
-    if method == "scratch":
+    if method == "scratch" or (method == "rl" and c.get("rl_base") == "scratch"):
         params, trainable, rows = _scratch_estimate(c)
         vocab = 256
         tokenizer = "byte-level"

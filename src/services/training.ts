@@ -115,6 +115,29 @@ export type NewProjectForm = {
     epochs: number;
   };
   rag: { base: string; topk: number; size: number };
+  rl: {
+    algo: 'grpo' | 'ppo';
+    baseKind: 'hf' | 'scratch';
+    base: string;
+    rewardModel: string;
+    epochs: number;
+    lr: string;
+    groupSize: number;
+    maxNew: number;
+    temperature: number;
+    kl: number;
+    lora: boolean;
+    rank: number;
+    alpha: number;
+    ruleLength: boolean;
+    minLen: number;
+    maxLen: number;
+    ruleKeyword: string;
+    ruleRegex: string;
+    ruleExact: string;
+    rulePrefix: string;
+    ruleSuffix: string;
+  };
   persona: { enabled: boolean; dialect: string; traits: string[]; formality: number; humor: number };
   data: string[];
   datasetIds: string[];
@@ -177,6 +200,11 @@ export function initialNewProjectForm(projectType: ProjectType = 'text_llm'): Ne
     scratch: { layers: 6, hidden: 256, heads: 4, ctx: 256, batch: 8, epochs: 10 },
     distill: { batch: 2, mode: 'local', teacher: '', student: '', teacherProviderId: '', teacherModel: '', topic: '', count: 60, temp: 4, kl: 70, epochs: 2 },
     rag: { base: '', topk: 5, size: 512 },
+    rl: {
+      algo: 'grpo', baseKind: 'hf', base: '', rewardModel: '', epochs: 1, lr: '1e-5', groupSize: 4, maxNew: 32,
+      temperature: 0.8, kl: 0.05, lora: true, rank: 8, alpha: 16, ruleLength: true, minLen: 8, maxLen: 240,
+      ruleKeyword: '', ruleRegex: '', ruleExact: '', rulePrefix: '', ruleSuffix: '',
+    },
     persona: { enabled: false, dialect: 'خليجي', traits: ['ودود', 'مختصر'], formality: 35, humor: 60 },
     data: [],
     datasetIds: [],
@@ -407,6 +435,40 @@ export function buildProjectPayload(
       layers: s.layers, hidden: s.hidden, heads, ctx: s.ctx,
       epochs: s.epochs, lr: 3e-4, batch: s.batch,
       data: [...form.data], datasetIds: [...form.datasetIds], pairs: [],
+      ...controlFields,
+      ...(system ? { system } : {}),
+    };
+    return { ok: true, cfg, rag, shouldRun: !draft, draft };
+  }
+
+  if (form.method === 'rl') {
+    const rl = form.rl;
+    const base = rl.base.trim();
+    if (!base) return { ok: false, error: 'حدّد النموذج المدرَّب الذي سيُحسَّن بالتعلم المعزز.' };
+    const lr = Number.parseFloat(rl.lr);
+    if (!Number.isFinite(lr) || lr <= 0) return { ok: false, error: 'معدل التعلم غير صالح. مثال صحيح: 1e-5' };
+    const rules: Array<Record<string, unknown>> = [];
+    if (rl.ruleLength) rules.push({ type: 'length', min: rl.minLen, max: rl.maxLen, weight: 1 });
+    if (rl.ruleKeyword.trim()) rules.push({ type: 'keyword', value: rl.ruleKeyword.trim(), weight: 1 });
+    if (rl.ruleRegex.trim()) rules.push({ type: 'regex', value: rl.ruleRegex.trim(), weight: 1 });
+    if (rl.ruleExact.trim()) rules.push({ type: 'exact', value: rl.ruleExact.trim(), weight: 1 });
+    if (rl.rulePrefix.trim() || rl.ruleSuffix.trim()) rules.push({ type: 'format', prefix: rl.rulePrefix.trim(), suffix: rl.ruleSuffix.trim(), weight: 1 });
+    const pairs = form.dpoEnabled
+      ? form.dpoPairs.filter((pair) => pair.prompt.trim() && pair.chosen.trim() && pair.rejected.trim())
+      : [];
+    if (!rules.length && !pairs.length && !rl.rewardModel.trim()) {
+      return { ok: false, error: 'فعّل مكافأة قاعدة واحدة على الأقل، أو أضف أزواج تفضيل، أو حدّد نموذج مكافأة.' };
+    }
+    const draft = form.data.length + form.datasetIds.length === 0 && pairs.length === 0;
+    const cfg: ProjectCfg = {
+      method: 'rl', engine: form.engine, ctx: form.context,
+      rl_algo: rl.algo, rl_base: rl.baseKind, base,
+      reward_model: rl.rewardModel.trim(), reward_rules: rules,
+      epochs: rl.epochs, batch: rl.groupSize, lr, group_size: rl.groupSize, max_new: rl.maxNew,
+      temperature: rl.temperature, kl: rl.kl, lora: rl.baseKind === 'hf' ? rl.lora : false,
+      rank: rl.rank, alpha: rl.alpha,
+      data: [...form.data], datasetIds: [...form.datasetIds],
+      pairs: pairs.map((pair) => ({ prompt: pair.prompt.trim(), chosen: pair.chosen.trim(), rejected: pair.rejected.trim() })),
       ...controlFields,
       ...(system ? { system } : {}),
     };

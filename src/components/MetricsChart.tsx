@@ -6,7 +6,7 @@ import { buildSeriesFromProject, seriesToCsv, sliceSeries, type WindowPreset } f
 import { cx } from '../shared/utils';
 import { Button, Input, Switch } from './ui';
 
-export type ChartView = 'loss' | 'lr' | 'speed' | 'resources';
+export type ChartView = 'loss' | 'lr' | 'speed' | 'resources' | 'rl';
 
 function downloadFile(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -25,6 +25,7 @@ function formatVal(value: number, mode: ChartView, secondary = false): string {
   if (mode === 'resources') return formatBytes(value);
   if (mode === 'speed' && secondary) return `${(value * 100).toFixed(1)}%`;
   if (mode === 'speed') return value >= 100 ? Math.round(value).toString() : value.toFixed(2);
+  if (mode === 'rl') return value.toFixed(3);
   return value.toFixed(4);
 }
 
@@ -41,6 +42,7 @@ export function MetricsChart({ project }: { project: Project }) {
   const hasLr = useMemo(() => fullSeries.some((p) => p.lr != null), [fullSeries]);
   const hasSpeed = useMemo(() => fullSeries.some((p) => p.tps != null || p.sps != null || p.val_acc != null), [fullSeries]);
   const hasResources = useMemo(() => fullSeries.some((p) => p.ram != null || p.vram != null), [fullSeries]);
+  const hasRl = useMemo(() => fullSeries.some((p) => p.reward != null || p.kl != null), [fullSeries]);
 
   const parsedStart = customStart.trim() ? Number(customStart) : null;
   const parsedEnd = customEnd.trim() ? Number(customEnd) : null;
@@ -95,18 +97,21 @@ export function MetricsChart({ project }: { project: Project }) {
     view === 'loss' ? 'خسارة التدريب'
     : view === 'lr' ? 'معدل التعلم'
     : view === 'speed' ? (fullSeries.some((p) => p.tps != null) ? 'السرعة (توكن/ث)' : 'السرعة (عينة/ث)')
+    : view === 'rl' ? 'متوسط المكافأة'
     : (fullSeries.some((p) => p.vram != null) ? 'VRAM' : 'RAM');
 
   const secondaryLabel =
     view === 'loss' && overlayVal && hasVal ? 'خسارة التحقق'
     : view === 'speed' && fullSeries.some((p) => p.val_acc != null) ? 'دقة التحقق'
     : view === 'resources' && fullSeries.some((p) => p.vram != null) && fullSeries.some((p) => p.ram != null) ? 'RAM'
+    : view === 'rl' && fullSeries.some((p) => p.kl != null) ? 'KL'
     : null;
 
   const getPrimary = (p: TrainPoint): number | null => {
     if (view === 'loss') return p.loss;
     if (view === 'lr') return p.lr ?? null;
     if (view === 'speed') return p.tps ?? p.sps ?? null;
+    if (view === 'rl') return p.reward ?? null;
     return p.vram ?? p.ram ?? null;
   };
 
@@ -114,6 +119,7 @@ export function MetricsChart({ project }: { project: Project }) {
     if (view === 'loss' && overlayVal) return p.val_loss ?? null;
     if (view === 'speed') return p.val_acc ?? null;
     if (view === 'resources' && p.vram != null) return p.ram ?? null;
+    if (view === 'rl') return p.kl ?? null;
     return null;
   };
 
@@ -182,6 +188,7 @@ export function MetricsChart({ project }: { project: Project }) {
           {hasLr && <button type="button" className={cx('mc-tab', view === 'lr' && 'on')} onClick={() => setView('lr')}>معدل التعلم</button>}
           {hasSpeed && <button type="button" className={cx('mc-tab', view === 'speed' && 'on')} onClick={() => setView('speed')}>السرعة والدقة</button>}
           {hasResources && <button type="button" className={cx('mc-tab', view === 'resources' && 'on')} onClick={() => setView('resources')}>الموارد</button>}
+          {hasRl && <button type="button" className={cx('mc-tab', view === 'rl' && 'on')} onClick={() => setView('rl')}>المكافأة وKL</button>}
         </div>
 
         <div className="mc-controls">
