@@ -6,4 +6,4 @@ psutil
 pillow
 soundfile
 torchvision
-pyarrow>=15
+pyarrow>=27.0.0
