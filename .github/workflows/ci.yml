@@ -30,6 +30,9 @@ jobs:
       - name: Updater tests
         run: node --test tools/test-updates.cjs
 
+      - name: Desktop bridge tests
+        run: node --test tools/test-studio.cjs
+
       - name: Build renderer
         run: npm run build
 

@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.9.1",
+    "features": [
+      {
+        "ar": "عادت الدردشة المحلية ومراقبة الجهاز وإيقاف التدريب مؤقتاً وحفظ نقاط التحقق للعمل.",
+        "en": "Local chat, device monitoring, pause training, and checkpoint save work again."
+      },
+      {
+        "ar": "تحسينات في الاستقرار والأمان.",
+        "en": "Stability and security improvements."
+      }
+    ]
+  },
+  {
     "version": "0.9.0",
     "features": [
       {

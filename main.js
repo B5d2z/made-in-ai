@@ -198,6 +198,7 @@ ipcMain.handle('train:start', async (event, { id, modelId, name, cfg }) => {
   const stopPath = path.join(out,'.stop');
   fs.rmSync(stopPath,{force:true});
   const child = spawnPython([TRAINER, 'train', configFile], hfToken() ? { HF_TOKEN: hfToken() } : {});
+  child.out = out;
   child.stopPath = stopPath;
   child.pausePath = path.join(out, '.paused');
   child.savePath = path.join(out, '.save');
@@ -527,7 +528,10 @@ ipcMain.handle('localApi', async (_event, action, payload = {}) => {
   if (action === 'start') {
     if (localApiProcess) return { running: true, port: localApiProcess.port };
     const port = Math.max(1024, Math.min(65535, Number(payload.port) || 8765));
-    const child = spawnPython([TRAINER, 'local-api', String(port)], hfToken() ? { HF_TOKEN: hfToken() } : {});
+    const child = spawnPython([TRAINER, 'local-api', String(port)], {
+      ...(hfToken() ? { HF_TOKEN: hfToken() } : {}),
+      MIA_ALLOWED_ROOTS: [workspace(), userFile('models')].join(path.delimiter),
+    });
     child.port = port;
     localApiProcess = child;
     child.on('close', () => { if (localApiProcess === child) localApiProcess = null; });

@@ -1457,6 +1457,10 @@ if __name__ == "__main__":
         from local_api import serve_local_api
         port = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
         def generate(directory, text, payload):
+            roots = [os.path.realpath(item) for item in os.environ.get("MIA_ALLOWED_ROOTS", "").split(os.pathsep) if item]
+            resolved = os.path.realpath(directory)
+            if roots and not any(resolved == root or resolved.startswith(root + os.sep) for root in roots):
+                raise ValueError("model folder is outside the workspace")
             state = load_model(directory, not os.path.isfile(os.path.join(directory, "model.pt")))
             return answer(state, {"text": text, "max": int(payload.get("max") or 80), "temperature": float(payload.get("temperature") or 0.7)})
         serve_local_api(generate, "127.0.0.1", port)
