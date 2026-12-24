@@ -516,6 +516,25 @@ const library = require('./electron/datasets')({
   ipcMain, dialog, BrowserWindow, spawnPython, script: path.join(BK, 'datalib.py'), workspace, hfToken,
 });
 require('./electron/studio')({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun });
+let localApiProcess = null;
+ipcMain.handle('localApi', async (_event, action, payload = {}) => {
+  if (action === 'status') return { running: !!localApiProcess, port: localApiProcess?.port || null };
+  if (action === 'stop') {
+    if (localApiProcess) localApiProcess.kill();
+    localApiProcess = null;
+    return { running: false, port: null };
+  }
+  if (action === 'start') {
+    if (localApiProcess) return { running: true, port: localApiProcess.port };
+    const port = Math.max(1024, Math.min(65535, Number(payload.port) || 8765));
+    const child = spawnPython([TRAINER, 'local-api', String(port)], hfToken() ? { HF_TOKEN: hfToken() } : {});
+    child.port = port;
+    localApiProcess = child;
+    child.on('close', () => { if (localApiProcess === child) localApiProcess = null; });
+    return { running: true, port };
+  }
+  throw new Error('إجراء غير معروف');
+});
 const updates = require('./electron/updates');
 const canUpdate = !app.isPackaged && process.platform === 'win32';
 let offer = null;

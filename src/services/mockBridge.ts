@@ -180,6 +180,9 @@ export function createMockBridge(): MadeInAiApi {
     },
 
     async pickFiles() { return []; },
+    async localApi(action: 'start' | 'stop' | 'status') {
+      return { running: action === 'start', port: action === 'stop' ? null : 8765 };
+    },
     pathFor(file) { return `preview://${file.name}`; },
 
     async startTrain({ id, name, cfg }) {

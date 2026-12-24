@@ -11,6 +11,7 @@ const subscribe = (channel, callback) => {
 
 contextBridge.exposeInMainWorld('madeinai', {
   studio: (action, payload) => invoke('studio:run', action, payload),
+  localApi: (action, payload) => invoke('localApi', action, payload),
   updateStartup: () => invoke('updates:startup'),
   checkUpdate: () => invoke('updates:check'),
   installUpdate: (sha) => invoke('updates:install', sha),

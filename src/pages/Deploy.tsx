@@ -3,9 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import {
   Boxes, Check, CircleAlert, CircleCheck, Copy, FileJson, FlaskConical, FolderOpen, Info, PlusCircle, Rocket, Terminal,
 } from 'lucide-react';
-import { Button, Card, CardHead, EmptyState, MethodBadge, Tag } from '../components/ui';
+import { Button, Card, CardHead, EmptyState, Field, Input, MethodBadge, Tag } from '../components/ui';
 import type { Project } from '../shared/types';
-import { cx, relativeTime } from '../shared/utils';
+import { cx, errorMessage, relativeTime } from '../shared/utils';
 import { api } from '../services/bridge';
 import { useAppStore } from '../store/useAppStore';
 import { toast } from '../store/useUiStore';
@@ -65,6 +65,8 @@ export function Deploy() {
   );
 
   const [selectedId, setSelectedId] = useState(() => usable[0]?.id || '');
+  const [apiPort, setApiPort] = useState(8765);
+  const [apiRunning, setApiRunning] = useState(false);
   useEffect(() => {
     if (!usable.length) { if (selectedId) setSelectedId(''); return; }
     if (!usable.some((project) => project.id === selectedId)) setSelectedId(usable[0].id);
@@ -183,6 +185,29 @@ export function Deploy() {
           </div>
 
           <aside className="deploy-side">
+            <Card>
+              <CardHead title="واجهة API محلية" icon={Terminal} hint="127.0.0.1 فقط" />
+              <p className="hint">شغّل خادماً محلياً يستقبل POST /generate مع text وdir. لا يستمع على الشبكة الخارجية.</p>
+              <Field label="المنفذ"><Input type="number" min={1024} max={65535} value={apiPort} onChange={(e) => setApiPort(Number(e.target.value) || 8765)} /></Field>
+              <div className="row-actions">
+                <Button variant="primary" disabled={apiRunning} onClick={async () => {
+                  try {
+                    const status = await api.localApi('start', { port: apiPort });
+                    setApiRunning(status.running);
+                    toast(`واجهة API تعمل على المنفذ ${status.port}.`, 'success');
+                  } catch (error) {
+                    toast(errorMessage(error), 'error');
+                  }
+                }}>تشغيل</Button>
+                <Button disabled={!apiRunning} onClick={async () => {
+                  const status = await api.localApi('stop');
+                  setApiRunning(status.running);
+                }}>إيقاف</Button>
+              </div>
+              {selected?.out && (
+                <pre className="deploy-code ltr"><code>{`curl -s http://127.0.0.1:${apiPort}/generate -H "Content-Type: application/json" -d "{\\"dir\\":\\"${selected.out}\\",\\"text\\":\\"Hello\\"}"`}</code></pre>
+              )}
+            </Card>
             <Card>
               <CardHead title="كيف يعمل التصدير؟" icon={Rocket} />
               <ol className="deploy-steps">
