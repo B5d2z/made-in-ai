@@ -187,4 +187,4 @@ The first `npm run setup` downloads the desktop runtime from GitHub Releases thr
 
 ## Rights
 
-Copyright © 2026 MADE IN AI. All rights reserved. The repository does not grant an open-source license. Third-party models, datasets, and dependencies retain their own licenses.
+Copyright © 2026 MADE IN AI. All rights reserved. MADE IN AI is **source-available**: the source code is published for viewing and reference only, under the terms in [LICENSE](LICENSE). Using the official app is free for personal, non-commercial use under the [End-User License Agreement](EULA.md). Commercial use, licensing, or acquisition requires written permission. Third-party models, datasets, and dependencies retain their own licenses.
