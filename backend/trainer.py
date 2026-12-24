@@ -27,25 +27,29 @@ def norm(o):
     if not isinstance(o, dict):
         return None
     g = lambda *ks: next((o[k] for k in ks if o.get(k)), None)
-    if isinstance(o.get("messages"), list):
-        u = [m.get("content", "") for m in o["messages"] if m.get("role") == "user"]
-        a = [m.get("content", "") for m in o["messages"] if m.get("role") == "assistant"]
-        if u and a:
-            return {"prompt": u[-1], "response": a[-1]}
+    turns = o.get("messages") if isinstance(o.get("messages"), list) else o.get("conversations")
+    if isinstance(turns, list):
+        clean = []
+        for m in turns:
+            role = datalib.ROLES.get(str(m.get("role") or m.get("from") or "").lower()) if isinstance(m, dict) else None
+            content = str(m.get("content") or m.get("value") or "") if role else ""
+            if role and content:
+                clean.append({"role": role, "content": content})
+        if {"user", "assistant"} <= {m["role"] for m in clean}:
+            return {"messages": clean}
     p, r = g("prompt", "instruction", "question", "input"), g("response", "output", "answer", "completion")
-    d = {}
-    if p and r:
-        d = {"prompt": str(p), "response": str(r)}
-    elif g("text"):
-        d = {"text": str(g("text"))}
     ch, rj = g("chosen"), g("rejected")
     if p and ch and rj:
-        d.update({"prompt": str(p), "chosen": str(ch), "rejected": str(rj)})
-    return d or None
+        return {"prompt": str(p), "chosen": str(ch), "rejected": str(rj)}
+    if p and r:
+        return {"prompt": str(p), "response": str(r)}
+    text = g("text", "content", "article", "body")
+    return {"text": str(text)} if text else None
 
 class Rows:
     def __init__(self, c):
-        self.files, self.where, self.offset, self.pref, self.sft = [], array("H"), array("q"), array("q"), array("q")
+        self.files, self.where, self.offset, self.pref = [], array("H"), array("q"), array("q")
+        self.raw, self.sft = array("q"), array("q")
         excluded = set()
         for p in c.get("exclude", []):
             with open(p, encoding="utf-8") as f:
@@ -87,7 +91,8 @@ class Rows:
                     row = None
                 if not row:
                     continue
-                if excluded and clean_key(row.get("prompt", "")) in excluded:
+                asked = [m["content"] for m in row.get("messages", []) if m["role"] == "user"] or [row.get("prompt", "")]
+                if excluded and any(clean_key(q) in excluded for q in asked):
                     skipped += 1
                     continue
                 index = len(self.offset)
@@ -95,7 +100,9 @@ class Rows:
                 self.offset.append(start)
                 if "chosen" in row:
                     self.pref.append(index)
-                if "text" in row or "response" in row:
+                if "text" in row:
+                    self.raw.append(index)
+                if "response" in row or "messages" in row:
                     self.sft.append(index)
         if skipped:
             emit("log", msg=f"Skipped {skipped} rows that match test questions")
@@ -134,10 +141,76 @@ def data(c):
 def pfx(system, p):
     return (system + "\n\n" if system else "") + "### المستخدم:\n" + p + "\n### المساعد:\n"
 
-def sft_texts(c, suffix=""):
+def render(row, system):
+    if "text" in row:
+        return row["text"]
+    if "messages" not in row:
+        return pfx(system, row["prompt"]) + row["response"]
+    system = "\n".join([system] + [m["content"] for m in row["messages"] if m["role"] == "system"]).strip()
+    out = system + "\n\n" if system else ""
+    for m in row["messages"]:
+        if m["role"] == "user":
+            out += "### المستخدم:\n" + m["content"] + "\n"
+        elif m["role"] == "assistant":
+            out += "### المساعد:\n" + m["content"] + "\n"
+    return out.rstrip("\n")
+
+def texts_of(c, indices, suffix=""):
     s = c.get("system", "")
+    return View(data(c), indices, lambda r: render(r, s) + suffix)
+
+def stages(c):
     rows = data(c)
-    return View(rows, rows.sft, lambda r: (r["text"] if "text" in r else pfx(s, r["prompt"]) + r["response"]) + suffix)
+    parts = [("pretrain", rows.raw), ("sft", rows.sft)]
+    parts = [(name, ids) for name, ids in parts if len(ids)]
+    if len(parts) == 2 and not c.get("staged"):
+        return [("sft", rows.raw + rows.sft)]
+    return parts
+
+class Chunks:
+    def __init__(self, c, tok, texts, length):
+        self.texts, self.row, self.start, self.end = texts, array("q"), array("q"), array("q")
+        self.eos = tok.eos_token or ""
+        source, limit = texts.source, max(8, length - 2)
+        split_rows = 0
+        for i in range(len(texts)):
+            if i % 500 == 0 and stopping(c):
+                break
+            row = source[texts.indices[i]]
+            text = texts[i]
+            if "text" not in row or len(text.encode("utf-8")) <= limit:
+                self.add(i, 0, -1)
+                continue
+            if getattr(tok, "is_fast", False):
+                offsets = tok(text, add_special_tokens=False, return_offsets_mapping=True)["offset_mapping"]
+                pieces = [(offsets[k][0], offsets[min(k + limit, len(offsets)) - 1][1]) for k in range(0, len(offsets), limit)]
+            else:
+                size = max(4, limit // 2)
+                pieces = [(k, k + size) for k in range(0, len(text), size)]
+            split_rows += len(pieces) > 1
+            for n, (a, b) in enumerate(pieces):
+                self.add(i, a, -1 if n == len(pieces) - 1 else b)
+        if split_rows:
+            emit("log", msg=f"Split {split_rows} long texts into {len(self.row)} training pieces")
+
+    def add(self, row, start, end):
+        self.row.append(row)
+        self.start.append(start)
+        self.end.append(end)
+
+    def __len__(self):
+        return len(self.row)
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return [self[j] for j in range(*i.indices(len(self)))]
+        text = self.texts[self.row[i]]
+        if self.end[i] >= 0:
+            return text[self.start[i]:self.end[i]]
+        return text[self.start[i]:] + self.eos
+
+    def __iter__(self):
+        return (self[i] for i in range(len(self)))
 
 def split(texts):
     order = array("q", range(len(texts)))
@@ -149,8 +222,9 @@ class Meter:
     def __init__(self, c):
         self.c, self.start, self.last, self.tokens, self.paused = c, time.time(), 0, 0, 0
         self.saved = time.time()
+        self.shown, self.text = 0, ""
 
-    def report(self, step, total, loss, epoch, phase, tokens, validate=None, force=False, done=None):
+    def report(self, step, total, loss, epoch, phase, tokens, validate=None, force=False, done=None, sample=None):
         self.tokens += tokens
         every = max(1, min(total // 20, 500))
         val = validate() if validate and (step % every == 0 or step == total) else None
@@ -161,6 +235,10 @@ class Meter:
         elapsed = max(0.001, now - self.start - self.paused)
         extra = {"tokens": self.tokens, "tps": round(self.tokens / elapsed, 1), "elapsed": round(elapsed),
                  "eta": round(elapsed / (done or step) * max(0, total - step)), "epochs": int(self.c.get("epochs", 1))}
+        if sample and now - self.shown >= 2:
+            self.shown, self.text = now, sample()[:600]
+        if self.text:
+            extra["sample"] = self.text
         if val is not None:
             extra.update(val_loss=round(val, 4), ppl=round(math.exp(min(val, 20)), 2))
         try:
@@ -291,20 +369,41 @@ def expand(model, ck, dims):
                 layer.weight.zero_()
                 layer.bias.zero_()
 
+def record_at(corpus, start):
+    chunk = bytes(corpus[max(0, start - 600):start + 1800]).decode("utf-8", "ignore")
+    mark = "### المستخدم:"
+    at = chunk.find(mark)
+    if at < 0:
+        parts = chunk.split("\n\n")
+        return (parts[1] if len(parts) > 2 else parts[-1]).strip()
+    end = chunk.find(mark, at + len(mark))
+    return chunk[at:end if end > 0 else len(chunk)].strip()
+
+def decoded(tok, enc):
+    return tok.decode(enc["input_ids"][0][:400], skip_special_tokens=True).strip()
+
 def train_scratch(c):
     import torch
     GPT = make_gpt()
     import numpy as np
-    texts = sft_texts(c)
-    if not len(texts):
+    parts = stages(c)
+    if not parts:
         raise ValueError("لا توجد بيانات تدريب صالحة")
-    corpus = os.path.join(c["out"], ".cache", "corpus.bin")
-    with open(corpus, "wb") as f:
-        for i, text in enumerate(texts):
-            f.write((("\n\n" if i else "") + text).encode("utf-8"))
-            if i % 2000 == 0 and stopping(c):
-                return
-    ids = np.memmap(corpus, dtype=np.uint8, mode="r")
+    train_file, eval_file = [os.path.join(c["out"], ".cache", n) for n in ("corpus.bin", "eval.bin")]
+    bounds, position = [], 0
+    with open(train_file, "wb") as f, open(eval_file, "wb") as held:
+        for name, indices in parts:
+            began = position
+            for i, text in enumerate(texts_of(c, indices)):
+                chunk = (text + "\n\n").encode("utf-8")
+                if i % 10 == 9:
+                    held.write(chunk)
+                else:
+                    position += f.write(chunk)
+                if i % 2000 == 0 and stopping(c):
+                    return
+            bounds.append((name, began, position))
+    ids = np.memmap(train_file, dtype=np.uint8, mode="r")
     L, H, ctx, nh = int(c["layers"]), int(c["hidden"]), sequence_length(c), max(1, int(c["heads"]))
     while H % nh:
         nh -= 1
@@ -322,10 +421,9 @@ def train_scratch(c):
         raise ValueError("الذاكرة المتاحة لا تكفي للتقدير الأولي. قلّل طول السياق أو الدفعة أو أبعاد النموذج.")
     if len(ids) < ctx * 2 + 2:
         ids = np.tile(np.asarray(ids), (ctx * 2 + 2) // len(ids) + 1)
-    cut = int(len(ids) * 0.9)
-    tr, ev = ids[:cut], ids[cut:]
-    if len(ev) < ctx + 2:
-        ev = tr
+        bounds = [(bounds[0][0], 0, len(ids))]
+    tr = ids
+    ev = np.memmap(eval_file, dtype=np.uint8, mode="r") if os.path.getsize(eval_file) >= ctx + 2 else tr
     m = GPT(L, H, nh, ctx).to(d)
     if ck:
         m.load_state_dict(ck["sd"])
@@ -334,11 +432,26 @@ def train_scratch(c):
         expand(m, parent, [L, H, nh, ctx])
         del parent
     update = optimizer_step(c, m.parameters(), float(c.get("lr", 3e-4)))
-    windows = max(1, (len(tr) - 1) // ctx)
-    per = max(30, math.ceil(windows / bs)); total = per * int(c["epochs"])
-    stride = max(1, int(windows * 0.6180339887))
-    while math.gcd(stride, windows) != 1:
-        stride += 1
+    limit = max(1, (len(tr) - 1) // ctx)
+    plan = []
+    for name, began, ended in bounds:
+        first_window = min(limit - 1, began // ctx)
+        count = max(1, min(limit, ended // ctx) - first_window)
+        stride = max(1, int(count * 0.6180339887))
+        while math.gcd(stride, count) != 1:
+            stride += 1
+        plan.append((name, first_window, count, stride, max(30, math.ceil(count / bs))))
+    epochs = int(c["epochs"])
+    per = sum(p[4] for p in plan); total = per * epochs
+
+    def schedule(number):
+        cycle, rest = divmod(number - 1, total)
+        for name, first_window, count, stride, steps in plan:
+            if rest < steps * epochs:
+                epoch, q = divmod(rest, steps)
+                offset = q * bs
+                return name, epoch + 1 + cycle * epochs, [(first_window + (offset + i) % count * stride % count) * ctx for i in range(bs)]
+            rest -= steps * epochs
 
     def batch(src, s=None):
         if s is None:
@@ -362,11 +475,11 @@ def train_scratch(c):
         return value
     while step < total or c.get("continuous"):
         step += 1
-        offset = (step - 1) % per * bs
-        x, y = batch(tr, [(offset + i) % windows * stride % windows * ctx for i in range(bs)])
+        name, epoch, starts = schedule(step)
+        x, y = batch(tr, starts)
         _, loss = m(x, y)
         update(loss)
-        meter.report(step, total, loss.item(), (step - 1) // per + 1, "scratch", x.numel(), validate, done=step - first)
+        meter.report(step, total, loss.item(), epoch, "pretrain" if name == "pretrain" else "scratch", x.numel(), validate, done=step - first, sample=lambda: record_at(tr, starts[0]))
         if stopping(c):
             break
         if meter.checkpoint_due() or (c.get("continuous") and step % per == 0):
@@ -435,14 +548,14 @@ def mean_loss(model, tok, ev, d, c, limit):
             ls.append(model(**enc, labels=lab).loss.item())
     return sum(ls) / len(ls)
 
-def sft_loop(model, tok, texts, c, d):
+def sft_loop(model, tok, texts, c, d, phase="sft"):
     import torch
     ps = [p for p in model.parameters() if p.requires_grad]
     update = optimizer_step(c, ps, float(c["lr"]))
-    tr, ev = split(texts)
+    length = sequence_length(c, model)
+    tr, ev = split(Chunks(c, tok, texts, length))
     bs, epochs = int(c.get("batch", 4)), int(c["epochs"])
     per = math.ceil(len(tr) / bs); total = per * epochs; step = 0
-    length = sequence_length(c, model)
     model.train()
     meter = Meter(c)
     def validate():
@@ -453,7 +566,7 @@ def sft_loop(model, tok, texts, c, d):
         for enc, lab in batches(tok, tr, bs, length, d):
             loss = model(**enc, labels=lab).loss
             update(loss); step += 1
-            meter.report(step, total, loss.item(), e + 1, "sft", int(enc["attention_mask"].sum()), validate, stopping(c))
+            meter.report(step, total, loss.item(), e + 1, phase, int(enc["attention_mask"].sum()), validate, stopping(c), sample=lambda: decoded(tok, enc))
             if stopping(c): return ev
             if meter.checkpoint_due():
                 save_checkpoint(c, model, tok, {"kind": "hf", "base": c["base"]})
@@ -489,7 +602,7 @@ def dpo_loop(model, tok, pref, c, d):
                 rc, rr = logp(model, tok, P, C, d, length), logp(model, tok, P, R, d, length)
             loss = -F.logsigmoid(beta * ((pc - rc) - (pr - rr))).mean()
             update(loss); step += 1
-            meter.report(step, total, loss.item(), 1, "dpo", sum(len(tok(p)["input_ids"]) for p in P), force=stopping(c))
+            meter.report(step, total, loss.item(), 1, "dpo", sum(len(tok(p)["input_ids"]) for p in P), force=stopping(c), sample=lambda: P[0] + C[0])
             if stopping(c): return
 
 def train_hf(c):
@@ -512,10 +625,14 @@ def train_hf(c):
             model.enable_input_require_grads()
     ev = []
     if m_ != "dpo":
-        texts = sft_texts(c, tok.eos_token or "")
-        if not len(texts):
+        parts = stages(c)
+        if not parts and not len(data(c).pref):
             raise ValueError("لا توجد بيانات تدريب صالحة")
-        ev = sft_loop(model, tok, texts, c, d)
+        for name, indices in parts:
+            emit("log", msg=f"Stage {name}: {len(indices)} records")
+            ev = sft_loop(model, tok, texts_of(c, indices), c, d, name)
+            if stopping(c):
+                break
     pref = View(data(c), data(c).pref)
     if pref and not stopping(c) and m_ in ("lora", "qlora", "dpo"):
         dpo_loop(model, tok, pref, c, d)
@@ -529,10 +646,11 @@ def train_distill(c):
     import torch, torch.nn.functional as F
     tok, st, d = hf_load(c["out"] if c.get("resume") else c["student"])
     _, te, _ = hf_load(c["teacher"]); te.eval()
-    texts = sft_texts(c, tok.eos_token or "")
-    if not len(texts):
+    rows = data(c)
+    if not len(rows.raw) + len(rows.sft):
         raise ValueError("لا توجد بيانات تدريب صالحة")
-    tr, ev = split(texts)
+    texts = texts_of(c, rows.raw + rows.sft)
+    tr, ev = split(Chunks(c, tok, texts, sequence_length(c, st, te)))
     ps = [p for p in st.parameters() if p.requires_grad]
     update = optimizer_step(c, ps, float(c["lr"]))
     bs, epochs, T, a = int(c.get("batch", 2)), int(c["epochs"]), float(c["temp"]), float(c["kl"])
@@ -551,7 +669,7 @@ def train_distill(c):
             kl = (F.kl_div(F.log_softmax(sl.float() / T, -1), F.softmax(tl.float() / T, -1), reduction="none") * mk).sum() / mk.sum() * T * T
             loss = a * kl + (1 - a) * out.loss
             update(loss); step += 1
-            meter.report(step, total, loss.item(), e + 1, "distill", int(enc["attention_mask"].sum()), force=stopping(c))
+            meter.report(step, total, loss.item(), e + 1, "distill", int(enc["attention_mask"].sum()), force=stopping(c), sample=lambda: decoded(tok, enc))
             if meter.checkpoint_due():
                 save_checkpoint(c, st, tok, {"kind": "hf", "base": c["student"]})
             if stopping(c): break

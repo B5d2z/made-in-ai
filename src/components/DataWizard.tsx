@@ -6,6 +6,7 @@ import type { DatasetMeta, DatasetProgress, HfDatasetInfo, ImportResult, Templat
 import { formatNumber } from '../shared/utils';
 import { useAppStore } from '../store/useAppStore';
 import { toast } from '../store/useUiStore';
+import { CleanReportView } from './CleanReport';
 import { ProviderModelFields } from './ModelMenu';
 import { Button, Field, Input, Modal, Progress, Segmented, Select, Stepper, Switch, Textarea } from './ui';
 
@@ -122,8 +123,8 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
   const [sample, setSample] = useState<Sample | null>(null);
   const [useTemplate, setUseTemplate] = useState(!!converter);
   const [template, setTemplate] = useState<Template>({ prompt: '', response: '', defaults: {} });
-  const [dedupe, setDedupe] = useState(false);
-  const [dropEmpty, setDropEmpty] = useState(true);
+  const [limit, setLimit] = useState('');
+  const [added, setAdded] = useState<DatasetMeta | null>(null);
   const [text, setText] = useState('');
   const [format, setFormat] = useState('jsonl');
   const [repo, setRepo] = useState('');
@@ -141,7 +142,7 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
   const stop = useRef(false);
 
   const step = !kind ? 0 : !source ? 1 : 2;
-  const base = () => ({ kind, name: name.trim() || info?.repo || paths[0]?.split(/[\\/]/).pop() || 'dataset', dedupe, dropEmpty, ...(useTemplate ? { template } : {}) });
+  const base = () => ({ kind, name: name.trim() || info?.repo || paths[0]?.split(/[\\/]/).pop() || 'dataset', limit: Number(limit) || 0, ...(useTemplate ? { template } : {}) });
 
   const finish = async (dataset: DatasetMeta) => {
     await useLibrary.getState().refresh();
@@ -150,7 +151,7 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
     onClose();
   };
   const work = async (task: () => Promise<void>) => {
-    setBusy(true); setReport(null); setPaused(false); setProgress(null);
+    setBusy(true); setAdded(null); setReport(null); setPaused(false); setProgress(null);
     try { await task(); }
     catch (error) { toast(problem(error), 'error'); }
     finally { setBusy(false); }
@@ -160,14 +161,18 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
     const result = await runJob<ImportResult>(command, { ...base(), ...extra }, setProgress, job.current);
     if (result.cancelled) return;
     setProgress(null);
-    if (result.ok && result.dataset) await finish(result.dataset);
-    else setReport(result);
+    setReport(result);
+    if (result.ok && result.dataset) {
+      await useLibrary.getState().refresh();
+      setAdded(result.dataset);
+      onDone?.(result.dataset);
+    }
   });
   const hfArgs = { repo: info?.repo, config, split };
-  const submit = (skipInvalid = false) => {
-    if (source === 'file') return runImport('import', { paths, skipInvalid, source: 'file', origin: paths.join(' | ') });
-    if (source === 'text') return runImport('import', { text, format, skipInvalid });
-    if (source === 'hf') return runImport('hf-import', { ...hfArgs, skipInvalid });
+  const submit = () => {
+    if (source === 'file') return runImport('import', { paths, source: 'file', origin: paths.join(' | ') });
+    if (source === 'text') return runImport('import', { text, format });
+    if (source === 'hf') return runImport('hf-import', { ...hfArgs });
   };
   const halt = async (discard: boolean) => {
     stop.current = true;
@@ -245,13 +250,14 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
 
   return (
     <Modal open title="إضافة بيانات" icon={Database} width={720} onClose={close} footer={<>
-      {step > 0 && !busy && <Button variant="ghost" onClick={back}>السابق</Button>}
+      {added && <Button variant="primary" onClick={onClose}>تم</Button>}
+      {step > 0 && !busy && !added && <Button variant="ghost" onClick={back}>السابق</Button>}
       {busy && source === 'hf' && progress?.phase === 'download' && <Button icon={Pause} onClick={() => void halt(false)}>إيقاف مؤقت</Button>}
       {busy && <Button icon={X} onClick={() => void halt(true)}>إلغاء العملية</Button>}
       {paused && !busy && <Button variant="primary" icon={Play} onClick={() => void submit()}>استئناف التحميل</Button>}
       {step === 2 && !paused && source === 'ai' && <Button variant="primary" loading={busy} disabled={!ai.providerId || !ai.model || !ai.topic.trim()} onClick={() => void generate()}>توليد وحفظ</Button>}
       {step === 2 && source === 'manual' && <Button variant="primary" loading={busy} disabled={!manual.length} onClick={() => void saveManual()}>حفظ في المكتبة</Button>}
-      {step === 2 && !paused && (source === 'file' || source === 'text' || source === 'hf') && <Button variant="primary" loading={busy} disabled={!ready || (useTemplate && !template.prompt)} onClick={() => void submit()}>استيراد إلى المكتبة</Button>}
+      {step === 2 && !added && !paused && (source === 'file' || source === 'text' || source === 'hf') && <Button variant="primary" loading={busy} disabled={!ready || (useTemplate && !template.prompt)} onClick={() => void submit()}>استيراد إلى المكتبة</Button>}
     </>}>
       <Stepper steps={['نوع البيانات', 'المصدر', 'التفاصيل']} current={step} />
       {step === 0 && (
@@ -273,7 +279,7 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
       )}
       {step === 2 && (
         <div className="wz-body">
-          <div className="wz-body" hidden={running}>
+          <div className="wz-body" hidden={running || !!added}>
           {source === 'manual' && <Segmented value={kind!} onChange={(v) => { setKind(v); setManual([]); }} options={[{ value: 'train', label: 'تدريب' }, { value: 'bank', label: 'بنك أسئلة' }, { value: 'test', label: 'بنك اختبار' }]} />}
           <Field label="الاسم"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="بنك أسئلة النحو والصرف" /></Field>
           {source === 'file' && <>
@@ -312,11 +318,11 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
           </>}
           {(source === 'file' || source === 'hf') && sample && <SampleTable data={sample} />}
           {(source === 'file' || source === 'hf' || source === 'text') && <>
-            <div className="wz-options">
+            {source !== 'text' && <Field label="حد أقصى للسجلات (اختياري)" hint="مفيد للمجموعات الضخمة: يُنزَّل ويُستورد ما يكفي فقط. اتركه فارغاً لكل البيانات.">
+              <Input type="number" min={1} value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="500000" />
+            </Field>}
             <div className="wz-toggle"><Switch checked={useTemplate} onChange={setUseTemplate} label="تحويل بالقوالب" /><span>تحويل الأعمدة بقالب (Dataset Converter)</span></div>
-            <div className="wz-toggle"><Switch checked={dedupe} onChange={setDedupe} label="إزالة التكرارات" /><span>إزالة التكرارات</span></div>
-            {useTemplate && <div className="wz-toggle"><Switch checked={dropEmpty} onChange={setDropEmpty} label="إزالة السجلات الفارغة" /><span>إزالة السجلات الفارغة</span></div>}
-            </div>
+            <p className="hint">يُنظَّف كل ملف تلقائياً: تُحذف السجلات المكررة والفارغة والتالفة في نسخة جديدة، ويبقى ملفك الأصلي كما هو.</p>
             {useTemplate && <TemplateEditor kind={kind!} columns={columns} value={template} onChange={setTemplate} paths={source === 'file' ? paths : []} />}
           </>}
           {source === 'ai' && <>
@@ -342,13 +348,7 @@ export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardP
               </span>
             </div>
           )}
-          {report && (
-            <div className="alert alert-warning wz-report">
-              <b>{`صالح: ${report.valid} · غير صالح: ${report.invalid}`}</b>
-              <ul>{report.errors.map((e, i) => <li key={i} dir="auto">{`${e.file} — السطر ${e.line}: ${problem(e.message)}`}</li>)}</ul>
-              {report.valid > 0 && <Button size="sm" onClick={() => void submit(true)}>تجاوز السجلات غير الصالحة واستيراد الباقي</Button>}
-            </div>
-          )}
+          {report?.report && <CleanReportView report={report.report} />}
         </div>
       )}
     </Modal>

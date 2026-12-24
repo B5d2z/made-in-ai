@@ -36,6 +36,7 @@ export type ProjectCfg = {
   data: string[];
   datasetIds?: string[];
   skipPrevious?: boolean;
+  staged?: boolean;
   pairs: Array<Record<string, unknown>>;
   epochs?: number;
   batch?: number;
@@ -189,20 +190,24 @@ export type EnvReport = { ok: boolean; torch?: string; device?: string; gpu?: st
 
 export type TrainMetrics = {
   val_loss?: number; ppl?: number; epoch?: number; epochs?: number; tokens?: number; tps?: number; elapsed?: number; eta?: number;
-  ram?: number; ram_total?: number; vram?: number; vram_total?: number; history?: number[];
+  ram?: number; ram_total?: number; vram?: number; vram_total?: number; history?: number[]; sample?: string;
 };
 
 export type DatasetMeta = {
   id: string; name: string; kind: 'train' | 'bank' | 'test'; source: string; origin?: string; path: string;
-  rows: number; size: number; invalid: number; duplicates: number; status: 'verified' | 'warnings'; created: number;
+  rows: number; size: number; invalid: number; duplicates: number; status: 'verified' | 'warnings' | 'cleaned'; created: number;
+  category?: DatasetCategory; allowed?: DatasetCategory[]; language?: string; tokens?: number; sizeBefore?: number; report?: CleanReport | null;
+};
+export type DatasetCategory = 'raw' | 'instruction' | 'preference' | 'conversation' | 'unknown';
+export type CleanReport = {
+  before: number; after: number; sizeBefore: number; sizeAfter?: number; rejection: string | null;
+  reasons: Array<{ code: string; count: number; label: string; fix: string }>;
+  errors: Array<{ file: string; line: number; message: string }>; duplicateLines: number[];
 };
 export type DatasetProgress = { job: string; phase?: string; percent?: number; rows?: number; bytes?: number; total?: number; speed?: number; eta?: number };
 export type DatasetRow = { row: number; record: Record<string, string>; truncated?: boolean };
 export type Template = { name?: string; prompt: string; response: string; defaults?: Record<string, string> };
-export type ImportResult = {
-  ok?: boolean; cancelled?: boolean; dataset?: DatasetMeta; valid: number; invalid: number;
-  errors: Array<{ file: string; line: number; message: string }>;
-};
+export type ImportResult = { ok?: boolean; cancelled?: boolean; dataset?: DatasetMeta; report?: CleanReport };
 export type HfDatasetInfo = {
   repo: string; license: string; description: string; gated: boolean;
   configs: Array<{ name: string; splits: Array<{ name: string; rows: number | null; files: number; size: number }> }>;

@@ -21,8 +21,8 @@ module.exports = ({ ipcMain, dialog, BrowserWindow, spawnPython, script, workspa
   }
   const clean = job => fs.promises.rm(path.join(root(), '.tmp-' + job), { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
 
-  const commands = new Set(['inspect', 'preview', 'import', 'page', 'sample', 'edit', 'dedupe', 'merge', 'create', 'export', 'hf-info', 'hf-preview', 'hf-import']);
-  const mutating = new Set(['edit', 'dedupe']);
+  const commands = new Set(['inspect', 'preview', 'import', 'page', 'sample', 'edit', 'dedupe', 'merge', 'create', 'export', 'classify', 'category', 'hf-info', 'hf-preview', 'hf-import']);
+  const mutating = new Set(['edit', 'dedupe', 'classify', 'category']);
   function run(sender, { command, args = {}, job }) {
     if (!commands.has(command)) throw Error('Unknown action');
     if (!/^[\w-]{6,60}$/.test(job || '') || jobs.has(job)) throw Error('Invalid job');
@@ -117,11 +117,16 @@ module.exports = ({ ipcMain, dialog, BrowserWindow, spawnPython, script, workspa
     busy: () => jobs.size > 0,
     killAll: () => jobs.forEach(j => j.child.kill()),
     newJob: () => crypto.randomUUID(),
-    async resolveTraining(ids) {
+    async resolveTraining(ids, method, dpoEnabled) {
       const chosen = [];
       for (const id of ids.filter(value => /^ds-[a-f0-9]{12}$/.test(value))) {
         const meta = await readMeta(id).catch(() => { throw Error('مجموعة بيانات مرتبطة بالمشروع غير موجودة في المكتبة: ' + id); });
         if (meta.kind !== 'train') throw Error('لا يمكن التدريب على بنوك الأسئلة مباشرة: ' + meta.name);
+        const category = meta.category || 'unknown';
+        const allowed = category === 'preference'
+          ? method === 'dpo' || (dpoEnabled && ['lora', 'qlora', 'full'].includes(method))
+          : category !== 'unknown' && ['scratch', 'lora', 'qlora', 'full', 'distill'].includes(method);
+        if (!allowed) throw Error(`تصنيف البيانات لا يتوافق مع طريقة التدريب: ${meta.name} (${category} / ${method})`);
         chosen.push(meta.path);
       }
       const exclude = (await list()).filter(m => m.kind === 'test').map(m => m.path);

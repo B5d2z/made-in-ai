@@ -9,12 +9,12 @@ import {
   Activity, BookOpen, CircleAlert, CircleCheck, CirclePlay, Copy, FileJson, FlaskConical, FolderOpen, GraduationCap,
   Info, Layers, MessagesSquare, Pencil, Rocket, ScrollText, Square, Trash2, TriangleAlert, type LucideIcon,
 } from 'lucide-react';
-import { BackLink, Button, Card, CardHead, EmptyState, Field, Input, KeyValue, LossChart, MethodBadge, Modal, Progress, StatusBadge, Tag } from '../components/ui';
+import { BackLink, Button, Card, CardHead, EmptyState, Field, Input, KeyValue, LossChart, MethodBadge, Modal, StatusBadge, Tag } from '../components/ui';
 import { BRAND, METHOD_LABEL, isLearnable } from '../shared/catalog';
 import type { Project } from '../shared/types';
 import { cx, formatDate, relativeTime } from '../shared/utils';
 import { api } from '../services/bridge';
-import { buildTeachTrainingConfig, ensureTeach, latestLoss, progressPercent, selectionForTraining } from '../services/training';
+import { buildTeachTrainingConfig, ensureTeach, latestLoss, selectionForTraining } from '../services/training';
 import { flushConfig, useAppStore } from '../store/useAppStore';
 import { modelIdError } from '../services/modelIds';
 import { askConfirm, toast } from '../store/useUiStore';
@@ -146,13 +146,12 @@ export function ProjectDetail() {
   const training = project.status === 'training';
   const ready = project.status === 'ready';
   const learnable = isLearnable(project.method);
-  const pct = progressPercent(project);
   const lastLoss = latestLoss(project);
   const cfg = project.cfg;
   const baseValue = typeof cfg.base === 'string' ? cfg.base : '';
   const canStart = hasTrainingSource(project, freshPairs.length);
   const steps = `الخطوة ${project.step}${project.total ? ` / ${project.total}` : ''}`;
-  const logTail = project.log.slice(-80);
+  const logTail = project.log.slice(-25);
 
   const openChat = () => {
     setChatTrainingProject(project.id);
@@ -251,9 +250,8 @@ export function ProjectDetail() {
 
       <div className="detail-layout">
         <div className="detail-main">
-          {training && <Hardware />}
           {training && !!cfg.continuous && <p className="hint">تدريب مستمر · اضغط إيقاف لحفظ النموذج</p>}
-          {!training && project.hasModel && project.out && project.method!=='none' && <Grow project={project} key={project.id}/>}
+          {!training && project.hasModel && project.out && project.method === 'scratch' && <Grow project={project} key={project.id}/>}
           {ready && project.out && <ProjectTools key={project.id} project={project} />}
           {project.hasModel && !training && project.out && !['image','audio'].includes(project.method) && <BankTest key={`test-${project.id}`} project={project} />}
           <Card className={cx('train-card', training && 'is-training')}>
@@ -267,10 +265,7 @@ export function ProjectDetail() {
             {!training && project.metrics && <TrainMonitor project={project} />}
             {training && (
               <>
-                <div className="train-progress-row">
-                  <Progress value={pct} />
-                  <b dir="ltr">{pct}%</b>
-                </div>
+                <Hardware />
                 <TrainMonitor project={project} />
               </>
             )}
@@ -302,7 +297,7 @@ export function ProjectDetail() {
 
             {!training && !project.metrics && project.loss.length > 1 && <LossChart values={project.loss.slice(-240)} height={132} />}
 
-            {(training || !ready) && project.log.length > 0 && (
+            {!training && !ready && project.log.length > 0 && (
               <>
                 <div className="log-head">
                   <span><ScrollText size={13} /> سجل التدريب (آخر {logTail.length} سطر)</span>
@@ -311,7 +306,7 @@ export function ProjectDetail() {
                 <pre className="train-log ltr" ref={logRef}>{logTail.join('\n')}</pre>
               </>
             )}
-            {ready && project.log.length > 0 && (
+            {(ready || training) && project.log.length > 0 && (
               <details className="log-details">
                 <summary><ScrollText size={13} /> عرض سجل التدريب ({project.log.length} سطر)</summary>
                 <pre className="train-log ltr">{logTail.join('\n')}</pre>
@@ -376,7 +371,14 @@ export function ProjectDetail() {
                 </>
               ) : null}
               {project.method === 'scratch' && (
-                <KeyValue label="المعمارية" mono>{`${cfg.layers ?? '—'} طبقات · ${cfg.hidden ?? '—'} · ${cfg.heads ?? '—'} رؤوس`}</KeyValue>
+                <>
+                  <KeyValue label="الطبقات">{String(cfg.layers ?? '—')}</KeyValue>
+                  <KeyValue label="البعد الخفي">{String(cfg.hidden ?? '—')}</KeyValue>
+                  <KeyValue label="الرؤوس">{String(cfg.heads ?? '—')}</KeyValue>
+                  <KeyValue label="طول السياق">{String(cfg.ctx ?? '—')}</KeyValue>
+                  <KeyValue label="عدد الدورات">{String(cfg.epochs ?? '—')}</KeyValue>
+                  <KeyValue label="حجم الدفعة">{String(cfg.batch ?? '—')}</KeyValue>
+                </>
               )}
               {!cfg.skipPrevious && (cfg.data || []).length > 0 && <KeyValue label="ملفات البيانات">{`${(cfg.data || []).length} ملف`}</KeyValue>}
               {(cfg.datasetIds || []).length > 0 && <KeyValue label="مجموعات من المكتبة">{(cfg.datasetIds || []).length}</KeyValue>}
@@ -416,7 +418,7 @@ export function ProjectDetail() {
             {project.out ? (
               <div className="path-row">
                 <small>مجلد النموذج</small>
-                <div><code className="ltr" title={project.out}>{project.out}</code></div>
+                <div><code className="ltr" dir="ltr" title={project.out}>{project.out}</code></div>
                 <div className="row-actions">
                   <Button size="sm" icon={FolderOpen} onClick={() => void api.libOpen(project.dir || project.out || '')}>فتح المجلد</Button>
                   <Button size="sm" variant="ghost" icon={Copy} onClick={() => void copy(project.out || '', 'مسار النموذج')}>نسخ</Button>

@@ -15,6 +15,7 @@ export const useLibrary = create<Library>((set, get) => ({
     try {
       const items = await api.datasets<DatasetMeta[]>('list');
       set({ items, loaded: true, ok: true });
+      void classifyPending(items);
       return items;
     } catch (error) {
       set({ loaded: true, ok: false });
@@ -89,4 +90,36 @@ export function parseGenerated(reply: string): Array<Record<string, unknown>> {
     } catch {}
   }
   return rows;
+}
+
+export const CATEGORY_LABEL: Record<string, string> = {
+  raw: 'نص خام', instruction: 'تعليمات', conversation: 'محادثات متعددة', preference: 'تفضيلات', unknown: 'غير معروف',
+};
+export const LANGUAGE_LABEL: Record<string, string> = { ar: 'العربية', en: 'الإنجليزية', mixed: 'مختلطة', other: 'أخرى' };
+export const METHOD_LABEL: Record<string, string> = {
+  pretrain: 'Pre-training', continued: 'Continued Pre-training', sft: 'SFT', dpo: 'DPO', distill: 'التقطير',
+};
+
+export function trainingKinds(category = 'unknown'): string[] {
+  if (category === 'raw') return ['pretrain', 'continued', 'distill'];
+  if (category === 'instruction' || category === 'conversation') return ['sft', 'distill'];
+  return category === 'preference' ? ['dpo'] : [];
+}
+
+export function compatible(category = 'unknown', method = ''): boolean {
+  if (category === 'preference') return ['dpo', 'lora', 'qlora', 'full'].includes(method);
+  if (category === 'unknown') return false;
+  return method !== 'dpo';
+}
+
+let classifying = false;
+async function classifyPending(items: DatasetMeta[]) {
+  const pending = items.filter((item) => item.kind === 'train' && !item.category);
+  if (classifying || !pending.length) return;
+  classifying = true;
+  try {
+    for (const item of pending) await runJob('classify', { id: item.id });
+    await useLibrary.getState().refresh();
+  } catch (error) { toast(problem(error), 'error'); }
+  finally { classifying = false; }
 }

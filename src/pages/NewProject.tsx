@@ -769,7 +769,7 @@ export function NewProject() {
                         <span>اختر مجموعة أو أكثر من المكتبة. بدون بيانات يمكن حفظ المشروع كمسودة.</span>
                       </div>
                     </div>
-                    <DatasetPicker value={form.datasetIds} onChange={(ids) => patch('datasetIds', ids)} />
+                    <DatasetPicker value={form.datasetIds} onChange={(ids) => patch('datasetIds', ids)} method={form.method === 'finetune' ? form.finetune.type : form.method} />
                   </div>
                 )}
 

@@ -1,7 +1,8 @@
+import { Logo } from '../components/Brand';
 import { Hardware } from '../components/Hardware';
 import { useEffect, useRef, useState } from 'react';
-import { ImagePlus, ArrowUp, Bot, Download, FolderOpen, HardDrive, Plus, Power, SlidersHorizontal } from 'lucide-react';
-import { Button, Card, Field, Select, Slider, Spinner, Textarea } from '../components/ui';
+import { ArrowUp, Download, FolderOpen, Plus, Power, SlidersHorizontal } from 'lucide-react';
+import { Button, Field, Modal, Select, Slider, Spinner } from '../components/ui';
 import { api } from '../services/bridge';
 import { errorMessage, formatBytes } from '../shared/utils';
 import type { LibraryItem, LlmChatPayload } from '../shared/types';
@@ -24,6 +25,7 @@ export function LocalChat() {
   const [max, setMax] = useState(256);
   const [temperature, setTemperature] = useState(0.7);
   const log = useRef<HTMLDivElement>(null);
+  const [panel, setPanel] = useState<'' | 'models' | 'settings'>('');
   const refresh = async () => {
     try {
       const data = await api.libList();
@@ -100,86 +102,88 @@ export function LocalChat() {
     } finally { setBusy(''); }
   };
 
+  const install = (run: () => void) => () => { setPanel(''); run(); };
+  const composer = (
+    <div className="lc-composer">
+      {image && <button type="button" className="lc-chip" onClick={() => setImage('')}>× {title(image)}</button>}
+      <textarea dir="auto" rows={2} disabled={!active || !!busy} value={draft}
+        placeholder={active ? 'اكتب رسالتك…' : 'اختر نموذجاً أولاً'}
+        onChange={event => setDraft(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            void send();
+          }
+        }} />
+      <div className="lc-tools">
+        <button type="button" className="lc-round" aria-label="إرفاق صورة" title="إرفاق صورة" disabled={!active || !!busy} onClick={async () => {
+          const [file] = await api.pickFiles(['jpg','jpeg','png','webp']);
+          if (file) setImage(file);
+        }}><Plus size={18} /></button>
+        <button type="button" className="lc-pill" onClick={() => setPanel('settings')}><SlidersHorizontal size={15} />إعدادات التوليد</button>
+        <span className="lc-space" />
+        <div className="lc-model">
+        <Select aria-label="النماذج المنزّلة" value={active} disabled={!!busy} onChange={e => e.target.value === 'add' ? setPanel('models') : void load(e.target.value)}>
+          <option value="" disabled>اختر نموذجاً</option>
+          {ollama.map(m => <option key={m} value={'ollama:' + m}>{m} · Ollama</option>)}
+          {active && !active.startsWith('ollama:') && !models.some(m => m.path === active) && <option value={active}>{title(active)}</option>}
+          {models.map(m => <option value={m.path} key={m.path}>{title(m.path)} · {formatBytes(m.size)}</option>)}
+          <option value="add">إضافة نموذج…</option>
+        </Select>
+        </div>
+        <button type="button" className="lc-send" aria-label="إرسال" title="إرسال" disabled={!active || !!busy || !draft.trim()} onClick={() => void send()}><ArrowUp size={18} /></button>
+      </div>
+    </div>
+  );
+  const empty = !messages.length && !busy;
+
   return (
-    <div className="page-inner local-chat">
-      <div className="page-head">
-        <div>
-          <h1>دردشة محلية</h1>
-          <p className="sub">جرّب نموذجاً على جهازك دون تدريب. تبقى المحادثة في هذه الجلسة.</p>
-        </div>
-        <div className="profile-actions">
-          <Button disabled={!!busy} onClick={() => void gguf()}>GGUF · Ollama</Button>
-          <Button icon={FolderOpen} disabled={!!busy} onClick={() => void folder()}>مجلد محلي</Button>
-          <Button variant="primary" icon={Download} disabled={!!busy} onClick={() => open({
-            mode: 'chat', title: 'تثبيت نموذج من Hugging Face',
-            onPick: path => { void refresh(); void load(path); },
-          })}>Hugging Face</Button>
-        </div>
+    <div className={'page-inner local-chat' + (empty ? ' lc-empty' : '')}>
+      <div className="lc-bar">
+        <strong>دردشة محلية</strong>
+        <span className="lc-space" />
+        {active && <button type="button" className="lc-pill" disabled={!!busy} onClick={() => void load('')}><Power size={15} />إيقاف النموذج</button>}
+        {!!messages.length && <button type="button" className="lc-pill" disabled={!!busy} onClick={() => { setMessages([]); setError(''); setDraft(''); }}><Plus size={15} />محادثة جديدة</button>}
+        <button type="button" className="lc-pill" disabled={!!busy} onClick={() => setPanel('models')}><Download size={15} />إضافة نموذج</button>
       </div>
-      <div className="local-layout">
-        <Card className="local-session">
-          <div className="block-row">
-            <strong dir="auto">{active ? title(active) : 'اختر نموذجاً للبدء'}</strong>
-            <Button size="sm" icon={Plus} disabled={!!busy || !messages.length} onClick={() => { setMessages([]); setError(''); setDraft(''); }}>محادثة جديدة</Button>
+      <div ref={log} role="log" className="lc-log">
+        {empty ? (
+          <div className="lc-welcome">
+            <Logo size={56} />
+            <h1>كيف أقدر أساعدك؟</h1>
+            <p>{active ? title(active) : 'اختر نموذجاً من القائمة أسفل المربع، أو أضف واحداً.'}</p>
           </div>
-          <div ref={log} role="log" className="local-log">
-            {!messages.length && !busy && (
-              <div className="local-welcome">
-                <Bot size={36} />
-                <h2>{active ? 'النموذج جاهز' : 'ابدأ بنموذج جاهز'}</h2>
-                <p>{active ? 'اكتب رسالتك لاختبار النموذج.' : 'ثبّت نموذج Chat أو Instruct من Hugging Face أو افتح مجلد Transformers محلياً.'}</p>
-              </div>
-            )}
-            {messages.map((message, index) => (
-              <div key={index} className={'local-turn ' + message.role}>
-                <small>{message.role === 'user' ? 'أنت' : title(active)}</small>
-                <p dir="auto">{message.content}</p>
-              </div>
-            ))}
-            {busy && <div className="profile-actions"><Spinner size={16} /> {busy}</div>}
+        ) : messages.map((message, index) => (
+          <div key={index} className={'local-turn ' + message.role}>
+            <small>{message.role === 'user' ? 'أنت' : title(active)}</small>
+            <p dir="auto">{message.content}</p>
           </div>
-          {error && <div className="alert alert-danger" role="alert">{error}</div>}
-          {image && <Button size="sm" onClick={() => setImage('')}>× {title(image)}</Button>}
-          <div className="local-input">
-            <Button icon={ImagePlus} aria-label="إرفاق صورة" title="إرفاق صورة" disabled={!active || !!busy} onClick={async () => {
-              const [file] = await api.pickFiles(['jpg','jpeg','png','webp']);
-              if (file) setImage(file);
-            }} />
-            <Textarea dir="auto" rows={2} disabled={!active || !!busy} value={draft} placeholder="اكتب رسالة…"
-              onChange={event => setDraft(event.target.value)}
-              onKeyDown={event => {
-                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  void send();
-                }
-              }} />
-            <Button variant="primary" icon={ArrowUp} disabled={!active || !!busy || !draft.trim()} onClick={() => void send()}>إرسال</Button>
-          </div>
-        </Card>
-        <Card className="local-controls">
-          <strong><HardDrive size={16} /> النماذج المنزّلة</strong>
-          <Select aria-label="النماذج المنزّلة" value={active} disabled={!!busy} onChange={e => void load(e.target.value)}>
-            <option value="" disabled>اختر نموذجاً للبدء</option>
-            {ollama.map(m => <option key={m} value={'ollama:' + m}>{m} · Ollama</option>)}
-            {active && !active.startsWith('ollama:') && !models.some(m => m.path === active) && <option value={active}>{title(active)}</option>}
-            {models.map(m => <option value={m.path} key={m.path}>{title(m.path)} · {formatBytes(m.size)}</option>)}
+        ))}
+        {busy && <div className="profile-actions lc-busy"><Spinner size={16} /> {busy}</div>}
+      </div>
+      <div className="lc-dock">
+        {error && <div className="alert alert-danger" role="alert">{error}</div>}
+        {composer}
+      </div>
+      <Modal open={panel === 'models'} title="إضافة نموذج" icon={Download} width={460} onClose={() => setPanel('')}>
+        <div className="lc-options">
+          <Button variant="primary" onClick={install(() => open({ mode: 'chat', title: 'تثبيت نموذج من Hugging Face', onPick: path => { void refresh(); void load(path); } }))}>Hugging Face</Button>
+          <Button icon={FolderOpen} onClick={install(() => void folder())}>مجلد محلي</Button>
+          <Button onClick={install(() => void gguf())}>GGUF · Ollama</Button>
+          <Button onClick={install(() => open({ mode: 'gguf', title: 'GGUF · Hugging Face', onPick: file => void gguf(file) }))}>تنزيل GGUF</Button>
+          <Button onClick={install(() => open({ mode: 'vision', title: 'نماذج الرؤية', onPick: path => { void refresh(); void load(path); } }))}>نماذج الرؤية</Button>
+        </div>
+      </Modal>
+      <Modal open={panel === 'settings'} title="إعدادات التوليد" icon={SlidersHorizontal} width={460} onClose={() => setPanel('')}>
+        <Field label="طول السياق (Context)" hint="يُطبّق حد النموذج إذا كان أقل من القيمة المختارة.">
+          <Select value={ctx} onChange={e => { const v = Number(e.target.value); setCtx(v); setMax(Math.min(max, v / 2)); }}>
+            {[512,1024,2048,4096,8192,16384,32768].map(n => <option key={n} value={n}>{n}</option>)}
           </Select>
-          <Button size="sm" icon={Power} disabled={!active || !!busy} onClick={() => void load('')}>إيقاف النموذج</Button>
-          <div className="profile-actions">
-            <Button size="sm" disabled={!!busy} onClick={() => open({ mode:'gguf', title:'GGUF · Hugging Face', onPick: file => void gguf(file) })}>تنزيل GGUF</Button>
-            <Button size="sm" disabled={!!busy} onClick={() => open({ mode:'vision', title:'نماذج الرؤية', onPick: path => { void refresh(); void load(path); } })}>نماذج الرؤية</Button>
-          </div>
-          <Hardware />
-          <strong><SlidersHorizontal size={16} /> إعدادات التوليد</strong>
-          <Field label="طول السياق (Context)" hint="يُطبّق حد النموذج إذا كان أقل من القيمة المختارة.">
-            <Select value={ctx} onChange={e => { const v = Number(e.target.value); setCtx(v); setMax(Math.min(max, v / 2)); }}>
-              {[512,1024,2048,4096,8192,16384,32768].map(n => <option key={n} value={n}>{n}</option>)}
-            </Select>
-          </Field>
-          <Slider label="طول الرد" min={16} max={Math.min(ctx / 2, 4096)} step={16} value={max} onChange={setMax} />
-          <Slider label="درجة العشوائية" min={0} max={2} step={0.1} value={temperature} onChange={setTemperature} />
-        </Card>
-      </div>
+        </Field>
+        <Slider label="طول الرد" min={16} max={Math.min(ctx / 2, 4096)} step={16} value={max} onChange={setMax} />
+        <Slider label="درجة العشوائية" min={0} max={2} step={0.1} value={temperature} onChange={setTemperature} />
+        <Hardware />
+      </Modal>
     </div>
   );
 }

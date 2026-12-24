@@ -7,6 +7,10 @@ import { Button, Field, Modal, Spinner, Textarea } from './ui';
 
 const FIELD_LABEL: Record<string, string> = { prompt: 'السؤال', response: 'الإجابة', question: 'السؤال', answer: 'الإجابة', category: 'التصنيف', text: 'النص', chosen: 'الإجابة المفضلة', rejected: 'الإجابة المرفوضة' };
 
+const asText = (value: unknown): string => Array.isArray(value)
+  ? value.map((turn: { role: string; content: string }) => `${turn.role}: ${turn.content}`).join(' | ')
+  : String(value);
+
 type Page = { items: DatasetRow[]; next: number | null; total: number };
 
 export function DatasetViewer({ dataset, onClose }: { dataset: DatasetMeta; onClose: () => void }) {
@@ -28,6 +32,15 @@ export function DatasetViewer({ dataset, onClose }: { dataset: DatasetMeta; onCl
     return () => { live = false; };
   }, [dataset.id, cursor, search, version]);
 
+  const restore = (record: Record<string, unknown>) => {
+    if (typeof record.messages !== 'string') return record;
+    try { return { ...record, messages: JSON.parse(record.messages) }; }
+    catch { toast('صيغة المحادثة غير صالحة.', 'error'); return null; }
+  };
+  const save = () => {
+    const record = restore(edit!.record);
+    if (record) void change(edit!.row === null ? { add: [record] } : { set: { [edit!.row!]: record } });
+  };
   const change = async (args: Record<string, unknown>) => {
     setBusy(true);
     try {
@@ -51,11 +64,11 @@ export function DatasetViewer({ dataset, onClose }: { dataset: DatasetMeta; onCl
       <Modal open title={edit.row === null ? 'سجل جديد' : `سجل رقم ${edit.row + 1}`} icon={Pencil} onClose={() => setEdit(null)} footer={<>
         {edit.row !== null && <Button variant="danger" icon={Trash2} loading={busy} onClick={() => void change({ set: { [edit.row!]: null } })}>حذف</Button>}
         <Button onClick={() => setEdit(null)}>رجوع</Button>
-        <Button variant="primary" loading={busy} onClick={() => void change(edit.row === null ? { add: [edit.record] } : { set: { [edit.row]: edit.record } })}>حفظ</Button>
+        <Button variant="primary" loading={busy} onClick={save}>حفظ</Button>
       </>}>
         {Object.keys(edit.record).map((key) => (
           <Field key={key} label={FIELD_LABEL[key] || key}>
-            <Textarea rows={3} dir="auto" value={String(edit.record[key])} onChange={(e) => setEdit({ ...edit, record: { ...edit.record, [key]: e.target.value } })} />
+            <Textarea rows={3} dir="auto" value={typeof edit.record[key] === 'string' ? edit.record[key] : JSON.stringify(edit.record[key], null, 1)} onChange={(e) => setEdit({ ...edit, record: { ...edit.record, [key]: e.target.value } })} />
           </Field>
         ))}
       </Modal>
@@ -83,7 +96,7 @@ export function DatasetViewer({ dataset, onClose }: { dataset: DatasetMeta; onCl
               else setEdit({ row: item.row, record: item.record });
             }}>
               <small>{item.row + 1}</small>
-              <span dir="auto">{Object.values(item.record).join(' — ').slice(0, 220)}</span>
+              <span dir="auto">{Object.values(item.record).map(asText).join(' — ').slice(0, 220)}</span>
             </button>
           ))}
           {!page.items.length && <p className="hint">{page.next == null ? 'لا توجد نتائج.' : 'لا نتائج في هذا الجزء. اضغط التالي لمتابعة البحث.'}</p>}

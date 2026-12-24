@@ -179,7 +179,7 @@ ipcMain.handle('train:start', async (event, { id, modelId, name, cfg }) => {
   const dir = path.join(workspace(), 'Projects', `${slug}-${id}`);
   const out = path.join(dir, 'model');
   if (runs.has(id)) throw Error('التدريب يعمل بالفعل');
-  const linked = await library.resolveTraining(cfg.datasetIds || []);
+  const linked = await library.resolveTraining(cfg.datasetIds || [], cfg.method, cfg.dpoEnabled);
   if (runs.has(id)) throw Error('التدريب يعمل بالفعل');
   const data = [...(cfg.skipPrevious ? [] : cfg.data || []), ...linked.paths];
   const pairs = cfg.skipPrevious ? [] : cfg.pairs || [];

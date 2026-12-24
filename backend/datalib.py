@@ -1,5 +1,6 @@
 import csv, hashlib, json, os, random, re, shutil, sqlite3, struct, sys, time, uuid
 import urllib.error, urllib.parse, urllib.request
+from dataclean import ARABIC, LATIN, ROLES, CATEGORIES, Damaged, category_of, clean, decode, language_of, strings
 
 HUB = os.environ.get("MIA_HF_ENDPOINT", "https://huggingface.co").rstrip("/")
 VIEWER = os.environ.get("MIA_HF_VIEWER", "https://datasets-server.huggingface.co").rstrip("/")
@@ -37,7 +38,7 @@ def read_jsonl(path):
                 yield number, None, "السطر أكبر من الحد المسموح", done
                 continue
             try:
-                text = raw.decode("utf-8-sig").strip()
+                text = decode(raw)[0].strip()
                 if not text:
                     continue
                 yield number, json.loads(text), None, done
@@ -48,7 +49,14 @@ def read_jsonl(path):
 
 def read_json(path):
     decoder = json.JSONDecoder()
-    with open(path, "r", encoding="utf-8-sig") as f:
+    with open(path, "rb") as probe:
+        head_bytes = probe.read(1 << 20)
+    try:
+        head_bytes.decode("utf-8-sig")
+        encoding = "utf-8-sig"
+    except UnicodeDecodeError as e:
+        encoding = "utf-8-sig" if e.start > len(head_bytes) - 4 else "cp1256"
+    with open(path, "r", encoding=encoding, errors="replace") as f:
         buf, pos, consumed, line, eof = f.read(1 << 20), 0, 0, 1, False
         start = buf.find("[")
         head = buf.lstrip()[:1]
@@ -99,7 +107,10 @@ def read_csv(path):
     def lines(f):
         for raw in f:
             done[0] += len(raw)
-            yield raw.decode("utf-8-sig", "replace")
+            try:
+                yield decode(raw)[0]
+            except UnicodeDecodeError:
+                yield raw.decode("utf-8", "replace")
 
     with open(path, "rb") as f:
         reader = csv.DictReader(lines(f))
@@ -129,7 +140,10 @@ def read_txt(path, kind):
         for raw in f:
             number += 1
             done += len(raw)
-            text = raw.decode("utf-8-sig", "replace").strip()
+            try:
+                text = decode(raw)[0].strip()
+            except UnicodeDecodeError:
+                text = raw.decode("utf-8", "replace").strip()
             if kind == "train":
                 if text:
                     first = first or number
@@ -172,7 +186,7 @@ def text_of(value):
         return ""
     if isinstance(value, (dict, list)):
         return json.dumps(value, ensure_ascii=False, default=str) if value else ""
-    return str(value).strip()
+    return str(value).strip(" \t\r\n")
 
 def pick(o, *keys):
     for key in keys:
@@ -181,40 +195,74 @@ def pick(o, *keys):
             return value
     return ""
 
+EMPTY = "سجل فارغ"
+
+def turns_of(items):
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            return None
+        role = ROLES.get(str(item.get("role") or item.get("from") or "").lower())
+        content = clean(text_of(item.get("content") if item.get("content") is not None else item.get("value")))
+        if not role:
+            return None
+        if content:
+            out.append({"role": role, "content": content})
+    return out
+
 def normalize(o, kind):
-    if isinstance(o, str) and kind != "train":
-        o = {"question": o}
+    if isinstance(o, str):
+        o = {"text" if kind == "train" else "question": o}
     if not isinstance(o, dict):
         return None, "السجل ليس كائناً"
-    if isinstance(o.get("messages"), list):
-        turns = [m for m in o["messages"] if isinstance(m, dict)]
-        o = {"prompt": next((m.get("content") for m in reversed(turns) if m.get("role") == "user"), ""),
-             "response": next((m.get("content") for m in reversed(turns) if m.get("role") == "assistant"), "")}
-    if kind != "train":
-        q = pick(o, "question", "prompt", "instruction", "input", "text")
-        if not q:
-            return None, "لا يوجد سؤال (question)"
-        out = {"question": q}
-        answer = pick(o, "answer", "response", "output", "completion")
-        category = pick(o, "category", "topic")
-        if answer:
-            out["answer"] = answer
-        if category:
-            out["category"] = category
-        return out, None
-    p = pick(o, "prompt", "instruction", "question", "input")
-    r = pick(o, "response", "output", "answer", "completion")
-    chosen, rejected = pick(o, "chosen"), pick(o, "rejected")
-    if p and chosen and rejected:
-        out = {"prompt": p, "chosen": chosen, "rejected": rejected}
-        if r:
-            out["response"] = r
-        return out, None
-    if p and r:
-        return {"prompt": p, "response": r}, None
-    if pick(o, "text"):
-        return {"text": pick(o, "text")}, None
-    return None, "الحقول المطلوبة مفقودة (prompt/response أو text)"
+    o = {str(k).strip().lower(): v for k, v in o.items()}
+    if not any(text_of(v) for v in o.values()):
+        return None, EMPTY
+    try:
+        items = o.get("messages") if isinstance(o.get("messages"), list) else o.get("conversations")
+        if isinstance(items, list):
+            turns = turns_of(items)
+            roles = {t["role"] for t in turns or []}
+            if not {"user", "assistant"} <= roles:
+                return None, "محادثة ناقصة: يلزم دور user ودور assistant"
+            if kind == "train":
+                return {"messages": turns}, None
+            o = {"question": next(t["content"] for t in turns if t["role"] == "user"),
+                 "answer": next(t["content"] for t in turns if t["role"] == "assistant")}
+        def take(*keys):
+            return clean(pick(o, *keys))
+        if kind != "train":
+            q = take("question", "prompt", "instruction", "input", "text")
+            if not q:
+                return None, "لا يوجد سؤال (question)"
+            out = {"question": q}
+            answer, category = take("answer", "response", "output", "completion"), take("category", "topic")
+            if answer:
+                out["answer"] = answer
+            if category:
+                out["category"] = category
+            return out, None
+        p = take("prompt", "instruction", "question")
+        extra = take("input")
+        p = p + "\n\n" + extra if p and extra else p or extra
+        r = take("response", "output", "answer", "completion")
+        chosen, rejected = take("chosen"), take("rejected")
+        if "chosen" in o or "rejected" in o:
+            if not (p and chosen and rejected) or chosen == rejected:
+                return None, "بيانات تفضيل ناقصة: يلزم prompt و chosen و rejected مختلفة"
+            return {"prompt": p, "chosen": chosen, "rejected": rejected}, None
+        if p and r:
+            return {"prompt": p, "response": r}, None
+        text = take("text", "content", "article", "body")
+        if text:
+            return {"text": text}, None
+        if p or r:
+            return None, "سؤال بلا إجابة أو إجابة بلا سؤال"
+        if any(k in o for k in ("text", "content", "article", "body", "prompt", "response", "question", "answer")):
+            return None, EMPTY
+        return None, "أعمدة غير معروفة: " + "، ".join(list(o)[:6])
+    except Damaged as e:
+        return None, str(e)
 
 FIELD = re.compile(r"\{([^{}\n]+)\}")
 
@@ -246,7 +294,7 @@ def apply_template(row, template, kind):
 
 def key_of(record):
     joined = "\x1f".join(" ".join(str(record.get(k, "")).split()).casefold()
-                         for k in ("prompt", "question", "response", "answer", "text", "chosen", "rejected"))
+                         for k in ("prompt", "question", "response", "answer", "text", "chosen", "rejected", "messages"))
     return hashlib.blake2b(joined.encode("utf-8"), digest_size=16).digest()
 
 
@@ -264,6 +312,18 @@ def save_json(path, value):
         json.dump(value, f, ensure_ascii=False)
     os.replace(path + ".tmp", path)
 
+def allowed_categories(classes, rows):
+    if not rows:
+        return []
+    out = []
+    if classes["preference"] == rows:
+        out.append("preference")
+    if classes["preference"] == 0:
+        out.append("raw")
+        if classes["raw"] == 0:
+            out += ["instruction", "conversation"]
+    return out
+
 class Writer:
 
     def __init__(self, root, job, dedupe=False):
@@ -273,6 +333,10 @@ class Writer:
         self.data = open(os.path.join(self.tmp, "data.jsonl"), "wb")
         self.index = open(os.path.join(self.tmp, "index.bin"), "wb")
         self.rows = self.size = self.duplicates = 0
+        self.classes = dict.fromkeys(CATEGORIES, 0)
+        self.arabic = self.latin = self.tokens = 0
+        self.repeated = []
+        self.line = None
         self.db = None
         if dedupe:
             self.db = sqlite3.connect(os.path.join(self.tmp, "seen.db"))
@@ -283,12 +347,41 @@ class Writer:
     def add(self, record):
         if self.db and not self.db.execute("INSERT OR IGNORE INTO seen VALUES(?)", (key_of(record),)).rowcount:
             self.duplicates += 1
+            if len(self.repeated) < 10 and self.line:
+                self.repeated.append(self.line)
             return
+        self.count(record)
         line = (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8", "replace")
         self.index.write(struct.pack("<q", self.size))
         self.data.write(line)
         self.size += len(line)
         self.rows += 1
+
+    def count(self, record):
+        kind = category_of(record)
+        if kind:
+            self.classes[kind] += 1
+        for text in strings(record):
+            self.tokens += max(1, len(text) // 3)
+            if self.rows % 20 == 0:
+                sample = text[:2000]
+                self.arabic += len(ARABIC.findall(sample))
+                self.latin += len(LATIN.findall(sample))
+
+    def stats(self, meta):
+        if meta.get("kind") != "train":
+            return {"language": language_of(self.arabic, self.latin), "tokens": self.tokens}
+        present = {k for k, v in self.classes.items() if v}
+        if present and present <= {"instruction", "conversation"}:
+            category = "conversation" if self.classes["conversation"] >= self.classes["instruction"] else "instruction"
+        elif len(present) == 1:
+            category = next(iter(present))
+        else:
+            category = "unknown"
+        if meta.get("manual") and meta.get("category") in allowed_categories(self.classes, self.rows):
+            category = meta["category"]
+        return {"category": category, "classes": self.classes, "allowed": allowed_categories(self.classes, self.rows),
+                "language": language_of(self.arabic, self.latin), "tokens": self.tokens}
 
     def close(self):
         self.data.close()
@@ -296,11 +389,12 @@ class Writer:
         if self.db:
             self.db.close()
             os.remove(os.path.join(self.tmp, "seen.db"))
+            self.db = None
 
     def publish(self, meta, dataset_id=None):
         self.close()
         dataset_id = dataset_id or "ds-" + uuid.uuid4().hex[:12]
-        meta = {**meta, "id": dataset_id, "rows": self.rows, "size": self.size, "updated": int(time.time() * 1000)}
+        meta = {**meta, **self.stats(meta), "id": dataset_id, "rows": self.rows, "size": self.size, "updated": int(time.time() * 1000)}
         save_json(os.path.join(self.tmp, "meta.json"), meta)
         target = folder(self.root, dataset_id)
         if os.path.exists(target):
@@ -316,33 +410,56 @@ class Writer:
         self.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-def process(paths, kind, template, drop_empty, sink, keep_going=True):
+REASONS = {
+    "empty": ("سجلات فارغة", "احذف الأسطر الفارغة أو املأ الحقول المطلوبة."),
+    "duplicate": ("سجلات مكررة", "لا حاجة لإجراء: أُبقيت نسخة واحدة."),
+    "damaged": ("سجلات تالفة (JSON أو ترميز)", "احفظ الملف بترميز UTF-8 وتأكد أن كل سطر كائن JSON مكتمل."),
+    "structure": ("بنية غير مكتملة", "استخدم الأعمدة prompt/response أو text أو messages، أو فعّل تحويل الأعمدة بقالب."),
+    "mismatch": ("تصنيف مختلف عن بقية الملف", "افصل كل نوع من البيانات في ملف مستقل."),
+}
+
+def reason_of(message):
+    if message in (EMPTY, "سجل فارغ بعد تطبيق القالب"):
+        return "empty"
+    if message.startswith(("JSON", "ترميز", "النص يحتوي", "السطر أكبر", "CSV", "نهاية", "الملف ليس")):
+        return "damaged"
+    return "structure"
+
+def process(paths, kind, template, sink, limit=0, at=None):
     total = sum(os.path.getsize(p) for p in paths) or 1
-    before = valid = invalid = empty = 0
+    before = valid = seen = 0
+    excluded = dict.fromkeys(REASONS, 0)
     errors, progress = [], Throttle()
     for path in paths:
         for line, value, error, consumed in records(path, kind):
             record = None
+            seen += 1
             if not error:
-                if template:
-                    record, error = apply_template(value, template, kind)
-                    if error and drop_empty:
-                        empty += 1
-                        continue
-                else:
-                    record, error = normalize(value, kind)
+                try:
+                    if template:
+                        record, error = apply_template(value, template, kind)
+                        if record:
+                            record, error = normalize(record, kind)
+                    else:
+                        record, error = normalize(value, kind)
+                except Damaged as e:
+                    error = str(e)
             if error:
-                invalid += 1
-                if len(errors) < MAX_ERRORS:
+                reason = reason_of(error)
+                excluded[reason] += 1
+                if reason != "empty" and len(errors) < MAX_ERRORS:
                     errors.append({"file": os.path.basename(path), "line": line, "message": error})
             else:
                 valid += 1
+                if at:
+                    at(line)
                 sink(record)
-            progress(percent=round(min(99.0, 100 * (before + consumed) / total), 1), rows=valid, invalid=invalid)
-            if not keep_going and len(errors) >= MAX_ERRORS:
-                return {"valid": valid, "invalid": invalid, "empty": empty, "errors": errors, "truncated": True}
+            progress(percent=round(min(99.0, 100 * (before + consumed) / total), 1), rows=valid,
+                     invalid=excluded["damaged"] + excluded["structure"])
+            if limit and valid >= limit:
+                return {"before": seen, "valid": valid, "excluded": excluded, "errors": errors}
         before += os.path.getsize(path)
-    return {"valid": valid, "invalid": invalid, "empty": empty, "errors": errors, "truncated": False}
+    return {"before": seen, "valid": valid, "excluded": excluded, "errors": errors}
 
 def cmd_inspect(a):
     columns, sample = [], []
@@ -379,22 +496,57 @@ def cmd_import(a):
                 f.write(a.pop("text"))
             return cmd_import({**a, "paths": [path], "source": a.get("source", "text")})
     kind = a.get("kind", "train")
-    skip = bool(a.get("skipInvalid"))
-    writer = Writer(a["root"], a["job"], a.get("dedupe", False))
+    writer = Writer(a["root"], a["job"], dedupe=True)
     try:
-        report = process(a["paths"], kind, a.get("template"), a.get("dropEmpty", False), writer.add)
-        if report["invalid"] and not skip:
-            writer.discard()
-            return {"ok": False, **report}
+        def at(line):
+            writer.line = line
+        report = process(a["paths"], kind, a.get("template"), writer.add, int(a.get("limit") or 0), at)
+        excluded = report["excluded"]
+        excluded["duplicate"] = writer.duplicates
+        broken = excluded["damaged"] + excluded["structure"]
+        considered = report["before"] - excluded["empty"]
+        meta = {"name": a["name"], "kind": kind, "source": a.get("source", "file"), "origin": a.get("origin", "")}
+        rejection = None
         if not writer.rows:
+            rejection = "لا يوجد أي سجل صالح بعد التنظيف"
+        elif broken > considered / 2:
+            rejection = "أكثر من نصف السجلات تالف أو غير مفهوم البنية"
+
+        removed = 0
+        if not rejection and kind == "train" and writer.stats(meta)["category"] == "unknown":
+            groups = {"raw": ("raw",), "preference": ("preference",), "conversation": ("instruction", "conversation")}
+            name, keep = max(groups.items(), key=lambda g: sum(writer.classes[c] for c in g[1]))
+            if sum(writer.classes[c] for c in keep) * 2 <= writer.rows:
+                rejection = "تعذّر تحديد تصنيف البيانات لأنها خليط من أنواع مختلفة"
+            else:
+                writer.close()
+                filtered = Writer(a["root"], a["job"] + "-f")
+                with open(os.path.join(writer.tmp, "data.jsonl"), "rb") as f:
+                    for line in f:
+                        record = json.loads(line)
+                        if category_of(record) in keep:
+                            filtered.add(record)
+                        else:
+                            removed += 1
+                filtered.duplicates = writer.duplicates
+                writer.discard()
+                writer = filtered
+        excluded["mismatch"] = removed
+        summary = {
+            "before": report["before"], "after": 0 if rejection else writer.rows, "excluded": excluded,
+            "sizeBefore": sum(os.path.getsize(p) for p in a["paths"]), "errors": report["errors"],
+            "duplicateLines": writer.repeated,
+            "reasons": [{"code": k, "count": v, "label": REASONS[k][0], "fix": REASONS[k][1]} for k, v in excluded.items() if v],
+            "rejection": rejection,
+        }
+        if rejection:
             writer.discard()
-            return {"ok": False, **report}
-        meta = writer.publish({
-            "name": a["name"], "kind": kind, "source": a.get("source", "file"), "origin": a.get("origin", ""),
-            "created": int(time.time() * 1000), "invalid": report["invalid"], "duplicates": writer.duplicates,
-            "status": "warnings" if report["invalid"] else "verified",
-        })
-        return {"ok": True, "dataset": meta, **report}
+            return {"ok": False, "report": summary}
+        summary["sizeAfter"] = writer.size
+        meta = writer.publish({**meta, "created": int(time.time() * 1000), "sizeBefore": summary["sizeBefore"],
+                               "invalid": report["before"] - writer.rows, "duplicates": writer.duplicates,
+                               "status": "cleaned" if report["before"] != writer.rows else "verified", "report": summary})
+        return {"ok": True, "dataset": meta, "report": summary}
     except BaseException:
         writer.discard()
         raise
@@ -436,7 +588,7 @@ def cmd_sample(a):
         writer = Writer(a["root"], a["job"])
         for item in out:
             writer.add(item["record"])
-        return {"dataset": writer.publish({**meta, "name": a["name"], "source": "sample", "created": int(time.time() * 1000)})}
+        return {"dataset": writer.publish({**meta, "report": None, "name": a["name"], "source": "sample", "created": int(time.time() * 1000)})}
     return {"items": out}
 
 def rewrite(a, sources, meta, dataset_id=None, dedupe=False, change=None, extra=()):
@@ -472,11 +624,38 @@ def cmd_edit(a):
     added = [checked(r) for r in a.get("add") or []]
     return {"dataset": rewrite(a, [a["id"]], meta, a["id"], change=change, extra=added)}
 
+def cmd_classify(a):
+    meta = load_meta(a["root"], a["id"])
+    writer = Writer.__new__(Writer)
+    writer.classes = dict.fromkeys(CATEGORIES, 0)
+    writer.arabic = writer.latin = writer.tokens = writer.rows = 0
+    total, done, progress = os.path.getsize(data_path(a["root"], a["id"])) or 1, 0, Throttle()
+    with open(data_path(a["root"], a["id"]), "rb") as f:
+        for line in f:
+            done += len(line)
+            writer.count(json.loads(line))
+            writer.rows += 1
+            progress(percent=round(100 * done / total, 1))
+    meta.update(writer.stats(meta))
+    save_json(os.path.join(folder(a["root"], a["id"]), "meta.json"), meta)
+    return {"dataset": meta}
+
+def cmd_category(a):
+    meta = load_meta(a["root"], a["id"])
+    if a["category"] not in meta.get("allowed", []):
+        raise ValueError("بنية السجلات لا تسمح بهذا التصنيف")
+    meta.update(category=a["category"], manual=True)
+    save_json(os.path.join(folder(a["root"], a["id"]), "meta.json"), meta)
+    return {"dataset": meta}
+
 def cmd_dedupe(a):
     return {"dataset": rewrite(a, [a["id"]], load_meta(a["root"], a["id"]), a["id"], dedupe=True)}
 
 def cmd_merge(a):
     metas = [load_meta(a["root"], i) for i in a["ids"]]
+    groups = {("conversation" if m.get("category") == "instruction" else m.get("category")) for m in metas if m["kind"] == "train"}
+    if len(groups) > 1:
+        raise ValueError("لا يمكن دمج تصنيفات غير متوافقة")
     kinds = {m["kind"] for m in metas}
     if len(kinds) != 1:
         raise ValueError("لا يمكن دمج أنواع مختلفة (تدريب / أسئلة / اختبار)")
@@ -629,6 +808,13 @@ def download_file(item, target, progress):
         raise ValueError("انقطع التنزيل قبل اكتماله. أعد المحاولة للاستئناف.")
     os.replace(part, target)
 
+def count_rows(path):
+    if path.lower().endswith(".parquet"):
+        import pyarrow.parquet as pq
+        return pq.ParquetFile(path).metadata.num_rows
+    with open(path, "rb") as f:
+        return sum(chunk.count(b"\n") for chunk in iter(lambda: f.read(1 << 20), b""))
+
 def hf_download(a):
     repo = repo_id(a["repo"])
     files = hf_files(repo).get(a["config"], {}).get(a["split"])
@@ -636,7 +822,7 @@ def hf_download(a):
         raise ValueError("لا توجد ملفات مدعومة لهذا Config / Split")
     cache = os.path.join(a["cache"], repo.replace("/", "--"))
     total = sum(f["size"] for f in files)
-    if total and shutil.disk_usage(os.path.dirname(a["cache"])).free < total * 2:
+    if total and not a.get("limit") and shutil.disk_usage(os.path.dirname(a["cache"])).free < total * 2:
         raise ValueError("لا توجد مساحة كافية على القرص")
     state = {"done": 0, "fresh": 0, "start": time.time()}
     throttle = Throttle()
@@ -650,12 +836,16 @@ def hf_download(a):
                  percent=round(min(99.0, 100 * state["done"] / total), 1) if total else None,
                  eta=round((total - state["done"]) / speed) if total and speed else None)
 
-    paths = []
+    paths, counted, limit = [], 0, int(a.get("limit") or 0)
     for item in files:
         parts = [p for p in item["name"].split("/") if p not in ("", ".", "..")]
         target = os.path.join(cache, *[re.sub(r'[<>:"\\|?*]', "_", p) for p in parts])
         download_file(item, target, progress)
         paths.append(target)
+        if limit:
+            counted += count_rows(target)
+            if counted >= limit * 1.1:
+                break
     return paths
 
 def cmd_hf_preview(a):

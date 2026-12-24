@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bot, CopyMinus, Database, Download, Eye, Merge, Pencil, PlusCircle, Search, Shuffle, Trash2, Wand2 } from 'lucide-react';
+import { Bot, ClipboardList, CopyMinus, Database, Download, Eye, Merge, Pencil, PlusCircle, Search, Shuffle, Trash2, Wand2 } from 'lucide-react';
 import { DataWizard, type WizardProps } from '../components/DataWizard';
+import { DatasetDetails } from '../components/DatasetDetails';
 import { DatasetViewer } from '../components/DatasetViewer';
 import { GenerateFromBank } from '../components/GenerateFromBank';
 import { Button, Card, EmptyState, Field, Input, Modal, Progress, Segmented, Tag } from '../components/ui';
 import { api } from '../services/bridge';
-import { KIND_LABEL, SOURCE_LABEL, formatBytes, runJob, useLibrary, problem } from '../services/datasets';
+import { CATEGORY_LABEL, KIND_LABEL, LANGUAGE_LABEL, METHOD_LABEL, SOURCE_LABEL, trainingKinds, formatBytes, runJob, useLibrary, problem } from '../services/datasets';
 import type { DatasetMeta, ImportResult } from '../shared/types';
 import { formatDate, formatNumber } from '../shared/utils';
 import { useAppStore } from '../store/useAppStore';
@@ -19,7 +20,7 @@ async function adoptLegacy() {
   try {
     for (const report of [...useAppStore.getState().datasets]) {
       try {
-        const result = await runJob<ImportResult>('import', { paths: [report.path], kind: 'train', name: report.name, skipInvalid: true, origin: report.path });
+        const result = await runJob<ImportResult>('import', { paths: [report.path], kind: 'train', name: report.name, origin: report.path });
         const index = useAppStore.getState().datasets.findIndex((d) => d.path === report.path);
         if (result.ok && index >= 0) useAppStore.getState().removeDataset(index);
         await useLibrary.getState().refresh();
@@ -31,9 +32,10 @@ async function adoptLegacy() {
 export function Datasets() {
   const navigate = useNavigate();
   const { items, loaded, refresh } = useLibrary();
-  const [filter, setFilter] = useState<'all' | DatasetMeta['kind']>('all');
+  const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [wizard, setWizard] = useState<Omit<WizardProps, 'onClose'> | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
   const [viewing, setViewing] = useState<DatasetMeta | null>(null);
   const [generating, setGenerating] = useState<DatasetMeta | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -42,7 +44,7 @@ export function Datasets() {
 
   useEffect(() => { void refresh().then(adoptLegacy); }, [refresh]);
 
-  const shown = useMemo(() => items.filter((item) => (filter === 'all' || item.kind === filter)
+  const shown = useMemo(() => items.filter((item) => (filter === 'all' || (filter === 'bank' || filter === 'test' ? item.kind === filter : item.kind === 'train' && (item.category || 'unknown') === filter))
     && item.name.toLowerCase().includes(query.trim().toLowerCase())), [items, filter, query]);
 
   const act = async (label: string, work: (progress: (p: { percent?: number }) => void) => Promise<unknown>) => {
@@ -83,9 +85,10 @@ export function Datasets() {
         </div>
       </div>
 
-      <div className="row-actions wz-wrap">
+      <div className="row-actions wz-wrap ds-filters">
         <Segmented value={filter} onChange={setFilter} options={[
-          { value: 'all', label: 'الكل' }, { value: 'train', label: 'بيانات التدريب' },
+          { value: 'all', label: 'الكل' }, { value: 'raw', label: 'نص خام' }, { value: 'instruction', label: 'تعليمات' },
+          { value: 'conversation', label: 'محادثات' }, { value: 'preference', label: 'تفضيلات' }, { value: 'unknown', label: 'غير معروف' },
           { value: 'bank', label: 'بنوك الأسئلة' }, { value: 'test', label: 'بنوك الاختبار' },
         ]} />
         <div className="search-box ds-search">
@@ -112,12 +115,15 @@ export function Datasets() {
                 <div className="lib-main">
                   <div className="lib-title">
                     <b title={item.name}><bdi>{item.name}</bdi></b>
-                    <Tag tone="silver">{KIND_LABEL[item.kind]}</Tag>
-                    <Tag tone={item.status === 'verified' ? 'success' : 'warning'}>{item.status === 'verified' ? 'تم التحقق' : `تجاوز ${item.invalid} سجل`}</Tag>
+                    <Tag tone="silver">{item.kind === 'train' ? CATEGORY_LABEL[item.category || 'unknown'] : KIND_LABEL[item.kind]}</Tag>
+                    <Tag tone={item.status === 'warnings' ? 'warning' : 'success'}>{item.status === 'cleaned' ? `نُظّفت · استُبعد ${formatNumber(item.invalid)}` : 'تم التحقق'}</Tag>
                   </div>
                   <span className="wz-meta">
                     <bdi>{`${formatNumber(item.rows)} ${item.kind === 'train' ? 'سجل' : 'سؤال'}`}</bdi>
-                    <bdi>{formatBytes(item.size)}</bdi>
+                    <bdi>{item.sizeBefore && item.sizeBefore !== item.size ? `${formatBytes(item.sizeBefore)} ← ${formatBytes(item.size)}` : formatBytes(item.size)}</bdi>
+                    {!!item.tokens && <bdi>{`≈ ${formatNumber(item.tokens)} توكن`}</bdi>}
+                    {item.language && <bdi>{LANGUAGE_LABEL[item.language]}</bdi>}
+                    {item.kind === 'train' && <bdi>{trainingKinds(item.category).map((k) => METHOD_LABEL[k]).join(' · ')}</bdi>}
                     <bdi>{SOURCE_LABEL[item.source] || item.source}</bdi>
                     <bdi>{formatDate(item.created)}</bdi>
                   </span>
@@ -125,6 +131,7 @@ export function Datasets() {
                 <div className="lib-actions">
                   {item.kind === 'train' && <Button size="sm" variant="primary" icon={PlusCircle} onClick={() => navigate('/new', { state: { datasetId: item.id } })}>استخدام في مشروع</Button>}
                   {item.kind === 'bank' && <Button size="sm" variant="primary" icon={Bot} onClick={() => setGenerating(item)}>توليد بيانات تدريب</Button>}
+                  <Button size="sm" variant="ghost" icon={ClipboardList} aria-label="التفاصيل والتقرير" title="التفاصيل والتقرير" onClick={() => setDetail(item.id)} />
                   <Button size="sm" variant="ghost" icon={Eye} aria-label="عرض وتعديل" title="عرض وتعديل" onClick={() => setViewing(item)} />
                   {item.kind !== 'train' && <Button size="sm" variant="ghost" icon={Shuffle} aria-label="اختيار عدد" title="اختيار عدد" onClick={() => pickSample(item)} />}
                   <Button size="sm" variant="ghost" icon={CopyMinus} aria-label="إزالة التكرارات" title="إزالة التكرارات" onClick={() => void act('إزالة التكرارات', (p) => runJob('dedupe', { id: item.id }, p))} />
@@ -139,6 +146,7 @@ export function Datasets() {
         </Card>
       )}
 
+      {detail && items.some((d) => d.id === detail) && <DatasetDetails dataset={items.find((d) => d.id === detail)!} onClose={() => setDetail(null)} />}
       {wizard && <DataWizard {...wizard} onClose={() => setWizard(null)} />}
       {viewing && <DatasetViewer dataset={items.find((d) => d.id === viewing.id) || viewing} onClose={() => setViewing(null)} />}
       {generating && <GenerateFromBank bank={generating} onClose={() => setGenerating(null)} />}

@@ -81,6 +81,7 @@ export function Hardware({ settings = false }: { settings?: boolean }) {
       <Field label="صوت أثناء التدريب">
         <div className="input-action">
           <Select value={sound} onChange={e => update({ trainingSound: e.target.value, pulse: e.target.value !== 'off' })}>
+            <option value="monitor">جهاز المراقبة الطبي</option>
             <option value="mellow">نغمة دافئة</option>
             <option value="drop">قطرة ماء</option>
             <option value="duet">رنين مزدوج</option>

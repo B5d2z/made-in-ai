@@ -18,7 +18,7 @@ export function playCue(name = 'chime') {
 }
 
 export function trainingSound(settings: { pulse?: boolean; trainingSound?: string }) {
-  return settings.trainingSound ?? (settings.pulse === false ? 'off' : 'mellow');
+  return settings.trainingSound ?? 'off';
 }
 
 export function playTrainingSound(name: string, repeat = false) {
@@ -40,6 +40,7 @@ export function playTrainingSound(name: string, repeat = false) {
     };
     switch (name) {
       case 'pulse': note(720, 620, .14); break;
+      case 'monitor': note(988, 988, .13); break;
       case 'drop': note(375, 840, .17); break;
       case 'duet': note(330, 330, .22); note(495, 495, .28, .16); break;
       default: note(294, 277, .48);
@@ -50,7 +51,7 @@ export function playTrainingSound(name: string, repeat = false) {
     window.setTimeout(() => void audio.close(), 600);
     return;
   }
-  const timer = window.setInterval(tick, 1800);
+  const timer = window.setInterval(tick, name === 'monitor' ? 1000 : 1800);
   return () => {
     window.clearInterval(timer);
     void audio.close();
