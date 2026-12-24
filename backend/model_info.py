@@ -155,8 +155,47 @@ def _load_saved(c, out):
         }
     config_path = out / "config.json"
     adapter_path = out / "adapter_config.json"
-    if config_path.is_file() or adapter_path.is_file() or any(out.glob("*.safetensors")):
+    if adapter_path.is_file():
+        adapter = _inspect_hf(out, c) or {
+            "params": 0, "trainable_params": 0, "adapter_params": 0, "layers": [],
+            "vocab": None, "ctx": c.get("ctx"), "tokenizer": None,
+        }
+        base = _base_folder(c, adapter_path)
+        base_info = _inspect_hf(Path(base), {**c, "method": "full"}) if base else None
+        adapter_params = int(adapter.get("adapter_params") or adapter.get("params") or 0)
+        base_params = int((base_info or {}).get("params") or 0)
+        layers = []
+        if base_info:
+            for row in base_info.get("layers") or []:
+                layers.append({**row, "trainable": False})
+        layers.extend(adapter.get("layers") or [])
+        return {
+            "source": "checkpoint",
+            "estimated": not bool(base_info),
+            "params": base_params + adapter_params if base_params else adapter_params,
+            "trainable_params": adapter_params,
+            "adapter_params": adapter_params,
+            "layers": layers[:400],
+            "vocab": (base_info or adapter).get("vocab"),
+            "ctx": (base_info or adapter).get("ctx") or c.get("ctx"),
+            "tokenizer": (base_info or adapter).get("tokenizer"),
+        }
+    if config_path.is_file() or any(out.glob("*.safetensors")):
         return _inspect_hf(out, c)
+    return None
+
+
+def _base_folder(c, adapter_path):
+    candidates = [c.get("base"), c.get("student")]
+    try:
+        meta = json.loads(Path(adapter_path).read_text(encoding="utf-8"))
+        candidates.append(meta.get("base_model_name_or_path"))
+    except Exception:
+        pass
+    for item in candidates:
+        path = str(item or "").strip()
+        if path and os.path.isdir(path):
+            return path
     return None
 
 
@@ -278,9 +317,10 @@ def inspect_project_model(c, out=None):
                 rows = []
         else:
             rows = []
-        if method in ("lora", "qlora", "dpo"):
+        if method in ("lora", "qlora", "dpo") or (method == "rl" and c.get("lora", True) and c.get("rl_base") != "scratch"):
             adapter = _lora_estimate(params or 1_000_000, c.get("rank", 16))
             trainable = adapter
+            params = int(params or 0) + adapter
         else:
             trainable = params
     return {

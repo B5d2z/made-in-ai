@@ -126,6 +126,10 @@ The self-test trains a tiny model in a temporary directory, reloads it, and gene
 
 A LoRA export contains adapter weights. Keep the matching base model available. Models trained from scratch use the application's own architecture and can be opened through [the Python trainer](backend/trainer.py).
 
+### Local generation API
+
+On **Deploy & export**, start the local API. It listens only on `127.0.0.1`. Send `POST /generate` with JSON `{ "dir": "<model folder>", "text": "Hello" }`. `GET /health` reports whether the server is running. The API does not accept connections from other computers.
+
 ### Dataset examples
 
 Store one JSON object per line in a `.jsonl` file. These examples show the supported record shapes. Use a consistent format and enough examples for your task.
