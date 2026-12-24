@@ -1,5 +1,38 @@
 [
   {
+    "version": "0.9.2",
+    "features": [
+      {
+        "ar": "إعادة محاولة التدريب بعد الفشل أصبحت أوضح ولا تتوقف إذا لم تُحفظ نقطة تحقق بعد.",
+        "en": "Retrying training after a failure is clearer and no longer stops when no checkpoint was saved yet."
+      },
+      {
+        "ar": "يمكن إضافة أسماء فئات مخصصة في محرر توصيف العناصر.",
+        "en": "You can add custom class names in the annotation studio."
+      },
+      {
+        "ar": "تبويبات المشروع تعرض المحتوى أو خطوة تالية واضحة بدل الصفحة الفارغة.",
+        "en": "Project tabs show useful content or a clear next step instead of a blank page."
+      },
+      {
+        "ar": "مقاييس التدريب تناسب نوع المشروع، ورسائل الخطأ أوضح.",
+        "en": "Training metrics match the project type, and error messages are clearer."
+      },
+      {
+        "ar": "تصدير ONNX يوضح الحزمة الاختيارية ويمكن تثبيتها عند الطلب.",
+        "en": "ONNX export explains the optional package and can install it on request."
+      },
+      {
+        "ar": "إعدادات النموذج أوضح، وطرق البناء تظهر قبل الخيارات الإضافية.",
+        "en": "Model settings are easier to read, and build methods appear before optional fields."
+      },
+      {
+        "ar": "تحسينات في الاستقرار والأمان.",
+        "en": "Stability and security improvements."
+      }
+    ]
+  },
+  {
     "version": "0.9.1",
     "features": [
       {

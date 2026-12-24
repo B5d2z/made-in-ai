@@ -65,7 +65,7 @@ test('version comparison is numeric and application updates exclude user files',
   for (const name of ['Projects/p', 'config.json', 'secrets.json', 'Downloads/model', '.venv/python.exe', 'src/../secrets.json', '.git/config']) {
     assert.equal(updates.managed(name), false);
   }
-  for (const name of ['LICENSE', 'EULA.md', 'CHANGELOG.md', 'README.ar.md', 'README.md', 'package.json', 'electron/releases.json', 'tools/Setup.cs']) {
+  for (const name of ['LICENSE', 'EULA.md', 'CHANGELOG.md', 'README.ar.md', 'README.md', 'package.json', 'electron/releases.json', 'tools/Setup.cs', 'vite.config.mts', 'vitest.config.mts']) {
     assert.equal(updates.managed(name), true);
   }
 });

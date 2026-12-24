@@ -47,7 +47,7 @@ async function cleanMain(root) {
   return git(root, 'rev-parse', 'HEAD');
 }
 function managed(name) {
-  return /^(?:(?:src|electron|backend|build|public|tools|docs|native)\/|(?:analyze\.js|main\.js|preload\.js|vite\.config\.ts|vitest\.config\.ts|tsconfig\.json|package(?:-lock)?\.json|README\.md|README\.ar\.md|CHANGELOG\.md|LICENSE|EULA\.md|START\.bat|UPDATE\.bat|index\.html)$|\.gitignore$|\.gitattributes$)/.test(name)
+  return /^(?:(?:src|electron|backend|build|public|tools|docs|native)\/|(?:analyze\.js|main\.js|preload\.js|vite\.config\.ts|vite\.config\.mts|vitest\.config\.ts|vitest\.config\.mts|tsconfig\.json|package(?:-lock)?\.json|README\.md|README\.ar\.md|CHANGELOG\.md|LICENSE|EULA\.md|START\.bat|UPDATE\.bat|index\.html)$|\.gitignore$|\.gitattributes$)/.test(name)
     && !name.includes('\\') && !name.includes(':') && !name.split('/').some(part => !part || part === '..' || part === '.' || part === '.git');
 }
 async function tree(sha) {
