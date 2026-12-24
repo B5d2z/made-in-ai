@@ -6,6 +6,7 @@
 
 - اكتشاف العناصر في الصور مع التوصيف والتدريب والاختبار والتصدير.
 - تبويبات لصفحة المشروع وإعدادات النموذج مع عدد المعاملات وحجم الملفات والذاكرة التقديرية.
+- عدد المعاملات التقديرية على بطاقات المشاريع، ومسار التدريب في نظرة المشروع، ومقارنة نموذجين في صفحة التقييم.
 - حفظ إصدارات مجموعات البيانات، وفحص تسرب بيانات الاختبار، واستوديو توصيف المربعات.
 - مختبر لتقدير المعمارية وتدريب مُرمِّز محلي، وواجهة توليد محلية على هذا الجهاز فقط.
 - تعلم معزز بنمط GRPO أو PPO مع مكافآت قواعد أو نموذج مكافأة من أزواج التفضيل.
@@ -19,6 +20,7 @@
 
 - Object detection in images, with annotation, training, testing, and export.
 - Project tabs and model settings with parameter counts, file size, and estimated memory.
+- Estimated parameter counts on project cards, a training pipeline on the project overview, and a two-model comparison on Evaluation.
 - Dataset versions, a test-leakage check, and a bounding-box annotation studio.
 - A lab for architecture estimates and local tokenizer training, plus a generation API that stays on this computer.
 - Reinforcement learning with GRPO or PPO, using rule rewards or a reward model from preference pairs.

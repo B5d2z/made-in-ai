@@ -7,8 +7,8 @@
         "en": "Detect objects in images, then train, test, and export the model."
       },
       {
-        "ar": "راجع إعدادات النموذج وعدد معاملاته من تبويبات صفحة المشروع.",
-        "en": "Review model settings and parameter counts from the project tabs."
+        "ar": "شاهد عدد المعاملات التقديرية ومسار التدريب، وقارن نموذجين في التقييم.",
+        "en": "See estimated parameter counts and the training pipeline, and compare two models."
       },
       {
         "ar": "احفظ إصدارات مجموعات البيانات وافحص تسرب بيانات الاختبار.",
