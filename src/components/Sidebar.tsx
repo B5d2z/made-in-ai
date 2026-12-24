@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import {
-  Activity, AudioLines, Boxes, Database, FlaskConical, FolderKanban, LayoutDashboard, Library, MessageCircle, MessagesSquare, PlusCircle, Plug, Rocket, Settings,
+  Activity, Boxes, Database, FlaskConical, FolderKanban, LayoutDashboard, Library, MessageCircle, MessagesSquare, PlusCircle, Plug, Rocket, Settings,
   type LucideIcon,
 } from 'lucide-react';
 import { BRAND } from '../shared/catalog';
@@ -21,7 +21,6 @@ const GROUPS: Array<{ label: string; items: NavItem[] }> = [
       { to: '/projects', label: 'المشاريع', icon: FolderKanban, badge: 'projects' },
       { to: '/chat', label: 'دردشة محلية', icon: MessageCircle },
       { to: '/chat-training', label: 'التدريب بالمحادثة', icon: MessagesSquare, tour: 'chat', badge: 'pairs' },
-      { to: '/media', label: 'تدريب الصور والصوت', icon: AudioLines },
       { to: '/test', label: 'اختبار النموذج', icon: FlaskConical },
     ],
   },

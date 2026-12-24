@@ -1,5 +1,4 @@
 import { playTrainingSound, trainingSound } from './services/sounds';
-import { MediaTraining } from './pages/MediaTraining';
 import { useEffect, useRef } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { CircleAlert, RefreshCw } from 'lucide-react';
@@ -118,7 +117,7 @@ function Shell() {
           <Route path="/new" element={<NewProject />} />
           <Route path="/projects" element={<Projects />} />
           <Route path="/projects/:id" element={<ProjectDetail />} />
-          <Route path="/media" element={<MediaTraining />} />
+          <Route path="/media" element={<Navigate to="/new?type=image_classification" replace />} />
           <Route path="/chat" element={<LocalChat />} />
           <Route path="/chat-training" element={<ChatTraining />} />
           <Route path="/test" element={<TestModel />} />

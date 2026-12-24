@@ -1,7 +1,7 @@
 import { assignMissingModelIds } from './modelIds';
 import { isLogoData } from './logo';
 import {
-  DEFAULT_TRAINER_PROMPT, PROVIDER_BY_ID, PROVIDER_CATALOG,
+  DEFAULT_TRAINER_PROMPT, PROVIDER_BY_ID, PROVIDER_CATALOG, projectCategoryOf, resolveProjectType,
 } from '../shared/catalog';
 import type {
   AppConfig, DatasetReport, Project, ProjectCfg, ProviderCategory, ProviderState, RagConfig, Settings,
@@ -188,6 +188,11 @@ function fixProject(raw: any, index: number, providers: Record<string, ProviderS
   const status = ['training', 'queued'].includes(rawStatus) ? 'stopped' : rawStatus;
   const method = String(raw.method || (raw.cfg && raw.cfg.method) || 'lora');
   const cfg = fixCfg(raw.cfg);
+  const projectType = resolveProjectType({ projectType: raw.projectType, method });
+  const category = projectCategoryOf({ projectType, category: raw.category, method });
+  const modalities = Array.isArray(raw.modalities) && raw.modalities.length
+    ? raw.modalities.filter((m: unknown) => m === 'text' || m === 'image' || m === 'audio')
+    : [category === 'image' ? 'image' : category === 'audio' ? 'audio' : 'text'];
   const created = Number(raw.created) || now - index * 60_000;
   const project: Project = {
     avatar: isLogoData(raw.avatar) ? raw.avatar : undefined,
@@ -196,6 +201,9 @@ function fixProject(raw: any, index: number, providers: Record<string, ProviderS
     id: String(raw.id || `p${created.toString(36)}${index}`),
     name: String(raw.name || 'مشروع بدون اسم'),
     description: typeof raw.description === 'string' ? raw.description : '',
+    projectType,
+    category,
+    modalities,
     method,
     cfg,
     ...(raw.cfg0 && typeof raw.cfg0 === 'object' ? { cfg0: fixCfg(raw.cfg0) } : {}),

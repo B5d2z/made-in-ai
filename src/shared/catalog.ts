@@ -1,10 +1,10 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Activity, Blocks, BookOpen, Box, Boxes, BrainCircuit, Flame, Gauge, Gem, GraduationCap, Layers,
+  Activity, AudioLines, Blocks, BookOpen, Box, Boxes, BrainCircuit, Flame, Gauge, Gem, GraduationCap, Image, Layers,
   Library, MessagesSquare, Monitor, PlusCircle, Route, Server, SlidersHorizontal, Smile, Sparkles, Waves,
   Wind, Zap,
 } from 'lucide-react';
-import type { ProviderCategory, ProjectStatus } from './types';
+import type { Modality, Project, ProjectCategory, ProjectStatus, ProjectType, ProviderCategory } from './types';
 
 export const BRAND = {
   name: 'MADE IN AI',
@@ -118,6 +118,74 @@ export const PROVIDER_CATALOG: ProviderCatalogItem[] = [
 export const PROVIDER_BY_ID: Record<string, ProviderCatalogItem> = Object.fromEntries(
   PROVIDER_CATALOG.map((item) => [item.id, item]),
 );
+
+
+export type ProjectTypeCard = {
+  id: ProjectType;
+  category: ProjectCategory;
+  modalities: Modality[];
+  title: string;
+  short: string;
+  description: string;
+  badge: string;
+  icon: LucideIcon;
+};
+
+export const PROJECT_TYPE_CARDS: ProjectTypeCard[] = [
+  {
+    id: 'text_llm',
+    category: 'text',
+    modalities: ['text'],
+    title: 'نموذج لغوي نصي',
+    short: 'Text / LLM',
+    description: 'بناء أو تخصيص نموذج لغوي للمحادثة والأوامر والبرمجة عبر Fine-tuning أو من الصفر أو التقطير أو RAG.',
+    badge: 'LoRA · من الصفر · تقطير · RAG',
+    icon: BrainCircuit,
+  },
+  {
+    id: 'image_classification',
+    category: 'image',
+    modalities: ['image'],
+    title: 'تصنيف الصور',
+    short: 'Image Classification',
+    description: 'تدريب مصنّف صور محلي بـ PyTorch باستخدام مجلد فرعي لكل فئة مع تنويع البيانات وتقييم الدقة.',
+    badge: 'JPG · PNG · WEBP · BMP',
+    icon: Image,
+  },
+  {
+    id: 'audio_classification',
+    category: 'audio',
+    modalities: ['audio'],
+    title: 'تصنيف الصوت',
+    short: 'Audio Classification',
+    description: 'تدريب مصنّف صوتي محلي عبر المخطط الطيفي (STFT) باستخدام مجلد فرعي لكل فئة صوتية.',
+    badge: 'WAV · FLAC · OGG',
+    icon: AudioLines,
+  },
+];
+
+export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = {
+  text_llm: 'نموذج لغوي نصي',
+  image_classification: 'تصنيف الصور',
+  audio_classification: 'تصنيف الصوت',
+};
+
+export function resolveProjectType(project: Pick<Project, 'projectType' | 'method'>): ProjectType {
+  if (project.projectType === 'image_classification' || project.projectType === 'audio_classification' || project.projectType === 'text_llm') {
+    return project.projectType;
+  }
+  if (project.method === 'image') return 'image_classification';
+  if (project.method === 'audio') return 'audio_classification';
+  return 'text_llm';
+}
+
+export function projectCategoryOf(project: Pick<Project, 'projectType' | 'category' | 'method'>): ProjectCategory {
+  if (project.category) return project.category;
+  const pt = resolveProjectType(project);
+  if (pt === 'image_classification') return 'image';
+  if (pt === 'audio_classification') return 'audio';
+  return 'text';
+}
 
 export type MethodChoice = 'finetune' | 'scratch' | 'distill' | 'rag';
 

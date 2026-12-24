@@ -201,9 +201,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
   startProject: async (id) => {
     const project = get().projects.find((item) => item.id === id);
     if (!project) return;
-    const reset = {
-      status: 'training' as const, paused: false, step: 0, total: 0, phase: '', loss: [], log: [], ev: null, metrics: undefined, stop: false, updated: Date.now(),
-    };
+    const resuming = !!project.cfg.resume;
+    const reset = resuming
+      ? {
+          status: 'training' as const, paused: false, stop: false, updated: Date.now(),
+          metrics: project.metrics ? { ...project.metrics, early_stopped: false } : undefined,
+        }
+      : {
+          status: 'training' as const, paused: false, step: 0, total: 0, phase: '', loss: [], log: [], ev: null, metrics: undefined, stop: false, updated: Date.now(),
+        };
     set((state) => ({ projects: state.projects.map((item) => item.id === id ? { ...item, ...reset } : item) }));
     try {
       const result = await api.startTrain({ id: project.id, modelId: project.modelId, name: project.name, cfg: project.cfg });
@@ -543,9 +549,28 @@ export const useAppStore = create<AppState>()((set, get) => ({
       };
       const { id: _id, type: _type, step: _step, total: _total, loss: _loss, phase: _phase, msg: _msg, code: _code, ...live } = event;
       const history = project.metrics?.history || [];
+      const prevSeries = project.metrics?.series || [];
+      const stepNum = Number(event.step) || project.step;
+      const lossNum = Number(event.loss) || 0;
+      const point = {
+        step: stepNum,
+        loss: lossNum,
+        ...(live.val_loss != null ? { val_loss: live.val_loss } : {}),
+        ...(live.val_acc != null ? { val_acc: live.val_acc } : {}),
+        ...(live.lr != null ? { lr: live.lr } : {}),
+        ...(live.grad_norm != null ? { grad_norm: live.grad_norm } : {}),
+        ...(live.tps != null ? { tps: live.tps } : {}),
+        ...(live.sps != null ? { sps: live.sps } : {}),
+        ...(live.ram != null ? { ram: live.ram } : {}),
+        ...(live.vram != null ? { vram: live.vram } : {}),
+        ...(live.gpu_temp != null ? { gpu_temp: live.gpu_temp } : {}),
+        ...(live.gpu_power != null ? { gpu_power: live.gpu_power } : {}),
+      };
+      const series = [...prevSeries, point].slice(-1500);
       next.metrics = {
         ...project.metrics, ...live,
         history: live.val_loss == null ? history : [...history, live.val_loss].slice(-200),
+        series,
       };
     } else if (event.type === 'log') {
       next = { ...project, log: [...project.log, String(event.msg || '')].slice(-200), updated: Date.now() };

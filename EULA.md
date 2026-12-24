@@ -11,7 +11,7 @@
 ## 1. التعريفات
 
 - **«البرنامج»**: تطبيق MADE IN AI لسطح المكتب، ويشمل ملف التثبيت والملفات التنفيذية والواجهات والوثائق والتحديثات التي يوفّرها المالك، ولا يشمل المكوّنات التابعة لجهات خارجية.
-- **«المالك»**: [الاسم القانوني]، صاحب الحقوق في البرنامج، ويُشار إليه أيضاً باسم «MADE IN AI».
+- **«المالك»**: بدر العنزي، صاحب الحقوق في البرنامج، ويُشار إليه أيضاً باسم «MADE IN AI».
 - **«أنت» أو «المستخدم»**: الشخص الطبيعي أو الاعتباري الذي يثبّت البرنامج أو يستخدمه.
 - **«المخرجات»**: النماذج التي تدرّبها أو تضبطها باستخدام البرنامج، وملفاتها وأوزانها، والبيانات ومجموعات البيانات والأمثلة التي تنشئها أو تستوردها فيه.
 - **«الاستخدام التجاري»**: أي استخدام يتم في إطار نشاط تجاري أو مهني أو لصالح جهة عمل أو مؤسسة، أو بهدف تحقيق منفعة مالية مباشرة أو غير مباشرة، بما في ذلك تقديم خدمات مدفوعة للغير باستخدام البرنامج.
@@ -38,7 +38,7 @@
 
 ## 5. الاستخدام التجاري
 
-الاستخدام التجاري للبرنامج، أو أي استخدام يتجاوز الاستخدام الشخصي وغير التجاري، يتطلب **إذناً كتابياً مسبقاً من المالك أو ترخيصاً تجارياً** يتفق عليه الطرفان. للاستفسار عن الترخيص التجاري أو عن الاستحواذ على البرنامج، تواصل مع المالك عبر [البريد الإلكتروني].
+الاستخدام التجاري للبرنامج، أو أي استخدام يتجاوز الاستخدام الشخصي وغير التجاري، يتطلب **إذناً كتابياً مسبقاً من المالك أو ترخيصاً تجارياً** يتفق عليه الطرفان. للاستفسار عن الترخيص التجاري أو عن الاستحواذ على البرنامج، تواصل مع المالك عبر حساب X @B5d2z (https://x.com/B5d2z).
 
 ## 6. ملكية مخرجاتك
 
@@ -80,7 +80,7 @@
 
 ## 15. التواصل
 
-لأي استفسار عن هذه الاتفاقية أو عن الترخيص التجاري أو الاستحواذ: [البريد الإلكتروني]
+لأي استفسار عن هذه الاتفاقية أو عن الترخيص التجاري أو الاستحواذ: عبر حساب X @B5d2z (https://x.com/B5d2z)
 
 </div>
 
@@ -97,7 +97,7 @@ Please read this Agreement carefully before installing or using MADE IN AI. By i
 ## 1. Definitions
 
 - **"Software"**: the MADE IN AI desktop application, including its installer, executable files, interfaces, documentation, and updates provided by the Owner, excluding third-party components.
-- **"Owner"**: [الاسم القانوني], the holder of the rights in the Software, also referred to as "MADE IN AI".
+- **"Owner"**: Badr Alanzi, the holder of the rights in the Software, also referred to as "MADE IN AI".
 - **"You" or "User"**: the individual or entity that installs or uses the Software.
 - **"Outputs"**: the models you train or fine-tune with the Software, their files and weights, and the data, datasets, and examples you create or import in it.
 - **"Commercial Use"**: any use carried out in the course of a business, trade, or profession, for or on behalf of an employer or organization, or for direct or indirect financial benefit, including providing paid services to others using the Software.
@@ -124,7 +124,7 @@ Unless you obtain the Owner's prior written permission, and except to the extent
 
 ## 5. Commercial Use
 
-Commercial Use of the Software, or any use beyond personal, non-commercial use, requires the **Owner's prior written permission or a commercial license** agreed between the parties. For commercial licensing or acquisition inquiries, contact the Owner at [البريد الإلكتروني].
+Commercial Use of the Software, or any use beyond personal, non-commercial use, requires the **Owner's prior written permission or a commercial license** agreed between the parties. For commercial licensing or acquisition inquiries, contact the Owner via X @B5d2z (https://x.com/B5d2z).
 
 ## 6. Ownership of Your Outputs
 
@@ -166,4 +166,4 @@ If any provision of this Agreement is found invalid or unenforceable, the remain
 
 ## 15. Contact
 
-For questions about this Agreement, commercial licensing, or acquisition: [البريد الإلكتروني]
+For questions about this Agreement, commercial licensing, or acquisition: via X @B5d2z (https://x.com/B5d2z)

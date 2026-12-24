@@ -17,7 +17,7 @@ git am source-repo-license.patch
 
 ## 2. عبّئ البيانات الناقصة
 
-استبدل `[الاسم القانوني]` باسمك القانوني، و`[البريد الإلكتروني]` ببريد التواصل، في الملفات: `LICENSE` و`EULA.md` و`build/license.txt`. ثم احفظ التعديل:
+اسم المالك معبّأ في `LICENSE` و`EULA.md` و`build/license.txt`: بدر العنزي في النص العربي وBadr Alanzi في النص الإنجليزي. للتواصل وطلبات الترخيص: عبر حساب X @B5d2z (https://x.com/B5d2z). إذا احتجت تعديل هذه البيانات لاحقاً فاحفظ التعديل:
 
 ```
 git commit -am "Fill in license holder details"
