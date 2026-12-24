@@ -1,6 +1,6 @@
 import { logoPng } from '../services/logo';
 import { Select } from '../components/Controls';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { DatasetPicker } from '../components/DatasetPicker';
 import { ImageTrainingConfig } from '../components/ImageTrainingConfig';
@@ -151,7 +151,9 @@ export function NewProject() {
     }
     return initialNewProjectForm('text_llm');
   });
+  const wizardBody = useRef<HTMLDivElement>(null);
   useEffect(() => { if (step === 1 && !hw) void loadHw(); }, [step, hw, loadHw]);
+  useEffect(() => { wizardBody.current?.scrollTo({ top: 0 }); }, [step]);
   const projects = useAppStore((state) => state.projects);
   const suggestion = useMemo(() => suggestModelId(form.name, projects), [form.name, projects]);
   const modelId = form.modelId.trim() || suggestion;
@@ -440,7 +442,7 @@ export function NewProject() {
 
       <div className="wizard-layout">
         <Card className="wizard-card" pad={false}>
-          <div className="wizard-body">
+          <div className="wizard-body" ref={wizardBody}>
             {step === 0 && (
               <div className="wizard-pane">
                 <div className="pane-head">
@@ -488,36 +490,12 @@ export function NewProject() {
                   </Field>
                   <Field label="معرّف النموذج (Model ID)" error={idError}
                     hint="اتركه فارغًا لاستخدام المعرّف المقترح. يمكنك تغييره من تفاصيل المشروع.">
-                    <Input id="project-model-id" dir="ltr" className="mono" spellCheck={false}
+                    <Input id="project-model-id" dir={/[\u0600-\u06FF]/.test(form.modelId || suggestion) ? 'auto' : 'ltr'} className="mono" spellCheck={false}
                       aria-label="معرّف النموذج" aria-invalid={!!idError}
                       placeholder={suggestion} value={form.modelId}
                       onChange={(event) => patch('modelId', event.target.value)} />
                   </Field>
                 </div>
-                <div className="two-col">
-                  <Field label="تاريخ ميلاد النموذج"><Input type="date" value={birthday} onChange={e => setBirthday(e.target.value)} /></Field>
-                  <Field label="صورة النموذج (اختياري)">
-                    <div className="profile-actions">
-                      {avatar && <img className="model-avatar" src={avatar} alt="" />}
-                      <label className="btn">اختيار صورة<input type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={async e => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        const url = URL.createObjectURL(file);
-                        try { setAvatar(await logoPng(url)); } catch (err) { toast(errorMessage(err), 'error'); }
-                        finally { URL.revokeObjectURL(url); }
-                      }} /></label>
-                      {avatar && <Button icon={X} aria-label="إزالة الصورة" onClick={() => setAvatar('')} />}
-                    </div>
-                  </Field>
-                </div>
-                <Field label="وصف مختصر (اختياري)">
-                  <Input
-                    placeholder="ما الهدف من هذا النموذج؟"
-                    value={form.description}
-                    onChange={(event) => patch('description', event.target.value)}
-                  />
-                </Field>
-
                 {!isMedia && !isDetect ? (
                   <>
                 <div className="field">
@@ -571,6 +549,35 @@ export function NewProject() {
                     </span>
                   </div>
                 )}
+
+                <details className="extra-block">
+                  <summary>خيارات إضافية (اختياري)</summary>
+                  <div className="extra-body">
+                    <div className="two-col">
+                      <Field label="تاريخ ميلاد النموذج"><Input type="date" value={birthday} onChange={e => setBirthday(e.target.value)} /></Field>
+                      <Field label="صورة النموذج (اختياري)">
+                        <div className="profile-actions">
+                          {avatar && <img className="model-avatar" src={avatar} alt="" />}
+                          <label className="btn">اختيار صورة<input type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={async e => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const url = URL.createObjectURL(file);
+                            try { setAvatar(await logoPng(url)); } catch (err) { toast(errorMessage(err), 'error'); }
+                            finally { URL.revokeObjectURL(url); }
+                          }} /></label>
+                          {avatar && <Button icon={X} aria-label="إزالة الصورة" onClick={() => setAvatar('')} />}
+                        </div>
+                      </Field>
+                    </div>
+                    <Field label="وصف مختصر (اختياري)">
+                      <Input
+                        placeholder="ما الهدف من هذا النموذج؟"
+                        value={form.description}
+                        onChange={(event) => patch('description', event.target.value)}
+                      />
+                    </Field>
+                  </div>
+                </details>
               </div>
             )}
 
@@ -1163,14 +1170,14 @@ export function NewProject() {
               <Button variant="primary" iconEnd={ArrowLeft} onClick={goNext}>التالي</Button>
             ) : (
               <>
-                {form.method === 'finetune' || form.method === 'scratch' || form.method === 'rl' ? (
+                {(form.method === 'finetune' || form.method === 'scratch' || form.method === 'rl') && !(payload.ok && payload.draft) ? (
                   <Button variant="ghost" icon={Save} onClick={() => void createProject(true)} disabled={creating || (payload.ok && !payload.draft)} title="متاح عندما لا توجد ملفات بيانات">حفظ كمسودة</Button>
                 ) : null}
                 <Button
                   variant="primary"
                   icon={payload.ok && payload.draft ? Save : Rocket}
                   loading={creating}
-                  onClick={() => void createProject(false)}
+                  onClick={() => void createProject(payload.ok && payload.draft)}
                 >
                   {payload.ok && payload.draft ? 'حفظ كمسودة' : 'إنشاء وبدء التدريب'}
                 </Button>

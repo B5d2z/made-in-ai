@@ -126,8 +126,12 @@ const readLines = (stream, cb) => {
   });
 };
 
-ipcMain.handle('secret:save', (_event, name, value) => {
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('encryption-unavailable');
+const encryptionAvailable = async () => {
+  if (typeof safeStorage.isAsyncEncryptionAvailable === 'function') return safeStorage.isAsyncEncryptionAvailable();
+  return safeStorage.isEncryptionAvailable();
+};
+ipcMain.handle('secret:save', async (_event, name, value) => {
+  if (!await encryptionAvailable()) throw new Error('encryption-unavailable');
   const key = String(name || '').trim();
   if (!key) throw new Error('اسم المزود مطلوب');
   const secrets = readJson('secrets.json', {});
@@ -144,7 +148,7 @@ ipcMain.handle('secret:delete', (_event, name) => {
   return true;
 });
 ipcMain.handle('secret:list', () => Object.keys(readJson('secrets.json', {})));
-ipcMain.handle('secret:status', () => ({ encryption: safeStorage.isEncryptionAvailable() }));
+ipcMain.handle('secret:status', async () => ({ encryption: await encryptionAvailable() }));
 ipcMain.handle('config:load', () => readConfig());
 ipcMain.handle('config:save', (_event, config) => {
   const previous = settingsOf();

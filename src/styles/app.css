@@ -2441,6 +2441,7 @@ p {
   height: 1px;
   background: var(--line);
   min-width: 16px;
+  margin-inline: 4px;
 }
 
 .step-now {

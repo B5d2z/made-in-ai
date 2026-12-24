@@ -1,5 +1,5 @@
 import { playTrainingSound, trainingSound } from './services/sounds';
-import { useEffect, useRef } from 'react';
+import { Suspense, lazy, useEffect, useRef } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { CircleAlert, RefreshCw } from 'lucide-react';
 import { Logo, Wordmark } from './components/Brand';
@@ -14,21 +14,21 @@ import { getLocale, setLocalePreference } from './i18n';
 import { api } from './services/bridge';
 import { useAppStore } from './store/useAppStore';
 import { toast, useUiStore } from './store/useUiStore';
-import { Dashboard } from './pages/Dashboard';
-import { NewProject } from './pages/NewProject';
-import { Projects } from './pages/Projects';
-import { ProjectDetail } from './pages/ProjectDetail';
-import { LocalChat } from './pages/LocalChat';
-import { ChatTraining } from './pages/ChatTraining';
-import { TestModel } from './pages/TestModel';
-import { Datasets } from './pages/Datasets';
-import { Models } from './pages/Models';
-import { Evals } from './pages/Evals';
-import { Deploy } from './pages/Deploy';
-import { Providers } from './pages/Providers';
-import { Library } from './pages/Library';
-import { Settings } from './pages/Settings';
-import { Lab } from './pages/Lab';
+const Dashboard = lazy(() => import('./pages/Dashboard').then((mod) => ({ default: mod.Dashboard })));
+const NewProject = lazy(() => import('./pages/NewProject').then((mod) => ({ default: mod.NewProject })));
+const Projects = lazy(() => import('./pages/Projects').then((mod) => ({ default: mod.Projects })));
+const ProjectDetail = lazy(() => import('./pages/ProjectDetail').then((mod) => ({ default: mod.ProjectDetail })));
+const LocalChat = lazy(() => import('./pages/LocalChat').then((mod) => ({ default: mod.LocalChat })));
+const ChatTraining = lazy(() => import('./pages/ChatTraining').then((mod) => ({ default: mod.ChatTraining })));
+const TestModel = lazy(() => import('./pages/TestModel').then((mod) => ({ default: mod.TestModel })));
+const Datasets = lazy(() => import('./pages/Datasets').then((mod) => ({ default: mod.Datasets })));
+const Models = lazy(() => import('./pages/Models').then((mod) => ({ default: mod.Models })));
+const Evals = lazy(() => import('./pages/Evals').then((mod) => ({ default: mod.Evals })));
+const Deploy = lazy(() => import('./pages/Deploy').then((mod) => ({ default: mod.Deploy })));
+const Providers = lazy(() => import('./pages/Providers').then((mod) => ({ default: mod.Providers })));
+const Library = lazy(() => import('./pages/Library').then((mod) => ({ default: mod.Library })));
+const Settings = lazy(() => import('./pages/Settings').then((mod) => ({ default: mod.Settings })));
+const Lab = lazy(() => import('./pages/Lab').then((mod) => ({ default: mod.Lab })));
 import { logoPng } from './services/logo';
 
 function useAppearance() {
@@ -114,6 +114,7 @@ function Shell() {
     <div className="app-shell">
       <Sidebar />
       <main className="page" ref={pageRef} key={location.pathname}>
+        <Suspense fallback={<div className="page-inner"><Spinner /></div>}>
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/new" element={<NewProject />} />
@@ -133,6 +134,7 @@ function Shell() {
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </main>
       <UpdateHost />
       <Toasts />

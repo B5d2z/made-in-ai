@@ -3,6 +3,7 @@ import { FlaskConical, FolderOpen } from 'lucide-react';
 import { Button, Card, CardHead, Field, Input } from '../components/ui';
 import { estimateScratch } from '../services/training';
 import { api } from '../services/bridge';
+import { getLocale } from '../i18n';
 import { errorMessage } from '../shared/utils';
 import { toast } from '../store/useUiStore';
 
@@ -14,7 +15,7 @@ export function Lab() {
   const [batch, setBatch] = useState(8);
   const [source, setSource] = useState('');
   const [vocabSize, setVocabSize] = useState(2000);
-  const [sample, setSample] = useState('مرحبا MADE IN AI');
+  const [sample, setSample] = useState(getLocale() === 'en' ? 'Hello MADE IN AI' : 'مرحبا MADE IN AI');
   const [report, setReport] = useState<{ vocab_size: number; texts: number; tokens: string[]; path: string } | null>(null);
   const [encoded, setEncoded] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -48,13 +49,15 @@ export function Lab() {
       </Card>
       <Card>
         <CardHead title="مختبر المُرمِّز" icon={FlaskConical} hint="BPE محلي" />
-        <Field label="مصدر النصوص" hint="ملف أو مجلد يحتوي TXT أو JSONL.">
+        <Field label="مصدر النصوص" hint="ملف أو مجلد يحتوي TXT أو JSONL. يحتاج المُرمِّز نصين على الأقل.">
           <div className="block-row">
-            <Input value={source} onChange={(e) => setSource(e.target.value)} />
+            <Input dir="ltr" className="mono" value={source} onChange={(e) => setSource(e.target.value)} />
             <Button icon={FolderOpen} onClick={async () => { const dir = await api.pickDir(); if (dir) setSource(dir); }}>مجلد</Button>
           </div>
         </Field>
         <Field label="حجم المفردات"><Input type="number" min={100} max={64000} value={vocabSize} onChange={(e) => setVocabSize(Number(e.target.value) || 2000)} /></Field>
+        <p className="hint">الحد الأدنى: نصّان غير فارغين على الأقل. الملفات الصغيرة جداً لا تكفي لتدريب المُرمِّز.</p>
+        <div className="lab-train-action">
         <Button variant="primary" loading={busy} onClick={async () => {
           if (!source) { toast('اختر مصدر النصوص أولاً.', 'info'); return; }
           setBusy(true);
@@ -69,6 +72,7 @@ export function Lab() {
             setBusy(false);
           }
         }}>تدريب المُرمِّز</Button>
+        </div>
         {report && <p className="hint">المفردات: {report.vocab_size} · النصوص: {report.texts}</p>}
         <Field label="نص للترميز">
           <Input value={sample} onChange={(e) => setSample(e.target.value)} />

@@ -93,7 +93,7 @@ function ModelIdentity({ project }: { project: Project }) {
     <>
       <div className="model-identity">
         <span>معرّف النموذج</span>
-        <code dir="ltr" title={project.modelId}>{project.modelId}</code>
+        <code dir={/[\u0600-\u06FF]/.test(project.modelId) ? 'auto' : 'ltr'} title={project.modelId}>{project.modelId}</code>
         <Button size="sm" variant="ghost" icon={Copy} title="نسخ المعرّف" aria-label="نسخ المعرّف" onClick={() => void copyId()} />
         <Button size="sm" variant="ghost" icon={Pencil} aria-label="تعديل معرّف النموذج" onClick={() => setDraft(project.modelId)}>تعديل</Button>
       </div>

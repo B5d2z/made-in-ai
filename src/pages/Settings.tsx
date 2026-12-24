@@ -56,7 +56,7 @@ export function Settings() {
   const reduceMotion = settings.reduceMotion ?? DEFAULTS.reduceMotion;
   const workspace = settings.ws || hwInfo?.ws || '';
 
-  useEffect(() => { void loadHwInfo(); }, [loadHwInfo]);
+  useEffect(() => { if (!hwInfo) void loadHwInfo(); }, [hwInfo, loadHwInfo]);
 
   useEffect(() => { setPyDraft(settings.py || ''); }, [settings.py]);
 

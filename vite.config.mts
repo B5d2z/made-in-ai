@@ -10,6 +10,7 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'chrome120',
     sourcemap: false,
+    chunkSizeWarningLimit: 700,
   },
   server: {
     host: '127.0.0.1',
