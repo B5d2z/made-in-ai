@@ -1,5 +1,59 @@
 [
   {
+    "version": "0.8.0",
+    "features": [
+      {
+        "ar": "أنشئ مشروع لغة أو صور أو صوت من مسار «مشروع جديد» الموحّد.",
+        "en": "Create a language, image, or audio project from the unified New Project flow."
+      },
+      {
+        "ar": "أوقف التدريب مؤقتاً ثم استأنفه مع استعادة المحسّن ومعدل التعلم والخطوة وسجل الرسوم.",
+        "en": "Pause training and resume with the optimizer, learning rate, step, and chart history restored."
+      },
+      {
+        "ar": "احفظ نقطة تحقق يدوياً، وفعّل الإيقاف المبكر، واحتفظ بأفضل نموذج وبعدد محدد من النقاط.",
+        "en": "Save a checkpoint manually, stop early when validation stalls, and keep the best model plus a set number of checkpoints."
+      },
+      {
+        "ar": "راقب التدريب برسوم تفاعلية للخسارة ومعدل التعلم والسرعة والموارد، مع التكبير والتصدير إلى CSV أو JSON.",
+        "en": "Follow training with interactive loss, learning-rate, speed, and resource charts, including zoom and CSV or JSON export."
+      },
+      {
+        "ar": "يعالج التطبيق نفاد الذاكرة أثناء التدريب بدل التوقف دون رسالة واضحة.",
+        "en": "Training reports out-of-memory failures instead of stopping without a clear error."
+      },
+      {
+        "ar": "يعرض مثبّت ويندوز اتفاقية الاستخدام بالعربية والإنجليزية ويتطلب الموافقة قبل التثبيت.",
+        "en": "Windows Setup shows the bilingual license agreement and requires acceptance before installing."
+      },
+      {
+        "ar": "معالج بيانات يعرض تقرير التنظيف وتفاصيل المجموعة قبل التدريب.",
+        "en": "A data wizard shows the cleaning report and dataset details before training."
+      },
+      {
+        "ar": "اكتملت ترجمة الواجهة الإنجليزية، وأصبح دليل الاستخدام العربي متاحاً.",
+        "en": "The English interface is fully translated, and an Arabic user guide is included."
+      }
+    ]
+  },
+  {
+    "version": "0.7.0",
+    "features": [
+      {
+        "ar": "مكتبة مركزية للبيانات وبنوك الأسئلة مع الاستيراد من Hugging Face ومحوّل بيانات بالقوالب.",
+        "en": "A central data and question bank library with Hugging Face import and a template converter."
+      },
+      {
+        "ar": "قراءة متدفقة للملفات الكبيرة دون تجميد الواجهة.",
+        "en": "Large files are streamed without freezing the interface."
+      },
+      {
+        "ar": "زر «تدريب النموذج» ومراقبة مباشرة للتدريب.",
+        "en": "A Train model button and live training monitoring."
+      }
+    ]
+  },
+  {
     "version": "0.6.0",
     "features": [
       {
@@ -65,23 +119,6 @@
       {
         "ar": "اختر مكتبة التدريب وإعدادات تناسب جهازك مع سياق يصل إلى 32,768 رمزاً.",
         "en": "Choose a training library and device presets with up to 32,768 tokens of context."
-      }
-    ]
-  },
-  {
-    "version": "0.7.0",
-    "features": [
-      {
-        "ar": "مكتبة مركزية للبيانات وبنوك الأسئلة مع الاستيراد من Hugging Face ومحوّل بيانات بالقوالب.",
-        "en": "A central data and question bank library with Hugging Face import and a template converter."
-      },
-      {
-        "ar": "قراءة متدفقة للملفات الكبيرة دون تجميد الواجهة.",
-        "en": "Large files are streamed without freezing the interface."
-      },
-      {
-        "ar": "زر «تدريب النموذج» ومراقبة مباشرة للتدريب.",
-        "en": "A Train model button and live training monitoring."
       }
     ]
   }

@@ -65,6 +65,42 @@ test('version comparison is numeric and application updates exclude user files',
   for (const name of ['Projects/p', 'config.json', 'secrets.json', 'Downloads/model', '.venv/python.exe', 'src/../secrets.json', '.git/config']) {
     assert.equal(updates.managed(name), false);
   }
+  for (const name of ['LICENSE', 'EULA.md', 'CHANGELOG.md', 'README.ar.md', 'README.md', 'package.json', 'electron/releases.json', 'tools/Setup.cs']) {
+    assert.equal(updates.managed(name), true);
+  }
+});
+
+test('the published app version is announced to existing installs', () => {
+  const root = path.join(__dirname, '..');
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  const catalog = fs.readFileSync(path.join(root, 'src/shared/catalog.ts'), 'utf8');
+  const setup = fs.readFileSync(path.join(root, 'tools/Setup.cs'), 'utf8');
+  const launcher = fs.readFileSync(path.join(root, 'tools/Launcher.cs'), 'utf8');
+  const releases = JSON.parse(fs.readFileSync(path.join(root, 'electron/releases.json'), 'utf8'));
+  const current = releases.find(entry => entry.version === pkg.version);
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[''].version, pkg.version);
+  assert.match(catalog, new RegExp("version: '" + pkg.version.replace(/\./g, '\\.') + "'"));
+  assert.match(setup, new RegExp('AssemblyVersion\\("' + pkg.version.replace(/\./g, '\\.') + '\\.0"\\)'));
+  assert.match(setup, new RegExp('WINDOWS    /    ' + pkg.version.replace(/\./g, '\\.')));
+  assert.match(launcher, new RegExp('AssemblyVersion\\("' + pkg.version.replace(/\./g, '\\.') + '\\.0"\\)'));
+  assert.ok(updates.compare(pkg.version, '0.7.0') > 0);
+  assert.ok(updates.compare(pkg.version, '0.5.1') > 0);
+  assert.ok(current);
+  assert.ok(current.features.length > 0);
+  for (const feature of current.features) {
+    assert.ok(feature.ar && feature.en);
+  }
+  const fromPublished = updates.notes('0.5.1', pkg.version, releases);
+  const fromMain = updates.notes('0.7.0', pkg.version, releases);
+  assert.ok(fromPublished.length > 0 && fromPublished.length <= 8);
+  assert.deepEqual(fromMain, current.features.slice(0, 8));
+  assert.equal(fromPublished[0].en, current.features[0].en);
+  const body = require('./release-notes.cjs')();
+  assert.match(body, new RegExp('MADE-IN-AI-Setup-' + pkg.version.replace(/\./g, '\\.') + '\\.exe'));
+  assert.match(body, /### English/);
+  assert.match(body, /### العربية/);
 });
 
 test('the updated app is relaunched with a visible window and a clean environment', () => {

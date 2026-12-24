@@ -47,7 +47,7 @@ async function cleanMain(root) {
   return git(root, 'rev-parse', 'HEAD');
 }
 function managed(name) {
-  return /^(?:(?:src|electron|backend|build|public|tools|docs|native)\/|(?:analyze\.js|main\.js|preload\.js|vite\.config\.ts|vitest\.config\.ts|tsconfig\.json|package(?:-lock)?\.json|README\.md|START\.bat|UPDATE\.bat|index\.html)$|\.gitignore$|\.gitattributes$)/.test(name)
+  return /^(?:(?:src|electron|backend|build|public|tools|docs|native)\/|(?:analyze\.js|main\.js|preload\.js|vite\.config\.ts|vitest\.config\.ts|tsconfig\.json|package(?:-lock)?\.json|README\.md|README\.ar\.md|CHANGELOG\.md|LICENSE|EULA\.md|START\.bat|UPDATE\.bat|index\.html)$|\.gitignore$|\.gitattributes$)/.test(name)
     && !name.includes('\\') && !name.includes(':') && !name.split('/').some(part => !part || part === '..' || part === '.' || part === '.git');
 }
 async function tree(sha) {
@@ -85,6 +85,7 @@ async function check(root) {
 function notes(previous, current, releases) {
   if (!previous || !versionPattern.test(previous) || compare(current, previous) <= 0) return [];
   return releases.filter(r => compare(r.version, previous) > 0 && compare(r.version, current) <= 0)
+    .sort((a, b) => compare(b.version, a.version))
     .flatMap(r => r.features || []).filter(f => f.ar && f.en).slice(0, 8);
 }
 function startup(root) {
