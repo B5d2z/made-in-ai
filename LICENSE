@@ -1,0 +1,77 @@
+<div dir="rtl">
+
+# MADE IN AI — ترخيص الكود المصدري (مصدر متاح للاطّلاع فقط)
+
+**حقوق النشر © 2026 [الاسم القانوني]. جميع الحقوق محفوظة.**
+
+الكود المصدري لبرنامج MADE IN AI المنشور في هذا المستودع **متاح للاطّلاع والمرجعية فقط**، وليس برمجية مفتوحة المصدر، ولا يُمنح أي ترخيص لاستخدامه إلا كما هو مبيّن أدناه.
+
+## ما هو مسموح
+
+- اطّلاعك على الكود المصدري وقراءته لأغراض المرجعية والتعلّم الشخصي.
+- تنزيل التطبيق الرسمي أو ملف التثبيت الرسمي واستخدامه **مجاناً للاستخدام الشخصي وغير التجاري**، وفقاً لاتفاقية ترخيص المستخدم النهائي في [EULA.md](EULA.md).
+
+## ما هو غير مسموح
+
+دون إذن كتابي مسبق من صاحب الحقوق، لا يجوز لك:
+
+- نسخ الكود المصدري أو أي جزء منه، أو تعديله، أو إنشاء أعمال مشتقة منه.
+- إعادة توزيع الكود أو نشره أو مشاركته خارج هذا المستودع.
+- عمل Fork للمستودع بغرض إعادة التوزيع أو النشر أو الاستخدام خارج GitHub.
+- استخدام الكود أو أي جزء منه في أي مشروع أو منتج آخر.
+- استخدام الكود أو البرنامج لأي غرض تجاري، أو بيعه أو ترخيصه من الباطن.
+- إزالة إشعارات حقوق النشر أو الملكية.
+
+## GitHub
+
+تتيح شروط خدمة GitHub لمستخدمي GitHub عرض المستودعات العامة وعمل Fork لها داخل خدمة GitHub. يُسمح بذلك فقط بالقدر الذي تتطلبه شروط GitHub، ولا يمنح ذلك أي حقوق إضافية في الكود خارج ما تنص عليه هذه الرخصة.
+
+## الاستخدام التجاري والترخيص
+
+أي استخدام للكود أو للبرنامج يتجاوز ما هو مسموح أعلاه، بما في ذلك الاستخدام التجاري أو الترخيص أو الاستحواذ على البرنامج، يتطلب إذناً كتابياً أو ترخيصاً تجارياً من صاحب الحقوق. للتواصل: [البريد الإلكتروني]
+
+## مكوّنات الجهات الخارجية
+
+تحتفظ المكوّنات والنماذج ومجموعات البيانات التابعة لجهات خارجية بتراخيصها الخاصة.
+
+عند وجود أي تعارض بين النص العربي والإنجليزي في هذه الرخصة، يسود النص العربي. يخضع استخدام التطبيق الرسمي لاتفاقية [EULA.md](EULA.md).
+
+</div>
+
+---
+
+# MADE IN AI — Source Code License (Source-Available, View Only)
+
+**Copyright © 2026 [الاسم القانوني]. All rights reserved.**
+
+The MADE IN AI source code published in this repository is **available for viewing and reference only**. It is not open-source software, and no license to use it is granted except as stated below.
+
+## Permitted
+
+- Viewing and reading the source code for reference and personal learning.
+- Downloading and using the official application or official installer **free of charge for personal, non-commercial use**, under the End-User License Agreement in [EULA.md](EULA.md).
+
+## Not permitted
+
+Without the prior written permission of the rights holder, you may not:
+
+- Copy the source code or any part of it, modify it, or create derivative works of it.
+- Redistribute, publish, or share the code outside this repository.
+- Fork this repository for redistribution, publication, or use outside GitHub.
+- Use the code or any part of it in any other project or product.
+- Use the code or the Software for any commercial purpose, or sell or sublicense it.
+- Remove copyright or proprietary notices.
+
+## GitHub
+
+GitHub's Terms of Service allow GitHub users to view and fork public repositories within the GitHub service. This is permitted only to the extent required by GitHub's terms and grants no additional rights in the code beyond what this license states.
+
+## Commercial use and licensing
+
+Any use of the code or the Software beyond what is permitted above, including commercial use, licensing, or acquisition of the Software, requires written permission or a commercial license from the rights holder. Contact: [البريد الإلكتروني]
+
+## Third-party components
+
+Third-party components, models, and datasets retain their own licenses.
+
+If there is any conflict between the Arabic and English texts of this license, the Arabic text prevails. Use of the official application is governed by [EULA.md](EULA.md).
