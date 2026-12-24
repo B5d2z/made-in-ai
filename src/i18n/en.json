@@ -2025,5 +2025,16 @@
   "شغّل خادماً محلياً يستقبل POST /generate مع text وdir. لا يستمع على الشبكة الخارجية.": "Start a local server that accepts POST /generate with text and dir. It does not listen on the external network.",
   "المنفذ": "Port",
   "تشغيل": "Start",
-  "واجهة API تعمل على المنفذ ": "The API is running on port "
+  "واجهة API تعمل على المنفذ ": "The API is running on port ",
+  "الإشعارات": "Notifications",
+  "تعليم الكل كمقروء": "Mark all as read",
+  "مسح الكل": "Clear all",
+  "لا توجد إشعارات بعد.": "No notifications yet.",
+  "الإصدار {0} جاهز للتثبيت.": "Version {0} is ready to install.",
+  "تم تثبيت التحديث": "Update installed",
+  "اطّلع على مزايا الإصدار {0}.": "See what is new in version {0}.",
+  "اكتمل تدريب النموذج": "Model training finished",
+  "النموذج «{0}» جاهز للاختبار.": "The model “{0}” is ready to test.",
+  "تعذّر إكمال تدريب «{0}»: {1}": "Could not finish training “{0}”: {1}",
+  "تعذّر إكمال تدريب «{0}».": "Could not finish training “{0}”."
 }

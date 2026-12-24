@@ -384,9 +384,10 @@ p {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 4px 8px 14px;
+  padding: 8px 8px 14px;
   border-bottom: 1px solid var(--line);
   position: relative;
+  overflow: visible;
 }
 
 .sidebar-brand-text {
@@ -394,6 +395,7 @@ p {
   flex-direction: column;
   gap: 1px;
   min-width: 0;
+  flex: 1;
 }
 
 .sidebar-brand-text small {
@@ -3840,4 +3842,171 @@ html[dir="ltr"] .lucide-chevron-right {
 
 .provider-logo-fireworks svg {
   filter: brightness(1.9) saturate(1.15);
+}
+
+.notify-root {
+  position: relative;
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.notify-bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  overflow: visible;
+}
+
+.notify-bell:hover,
+.notify-bell.open {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.045);
+  border-color: var(--line);
+}
+
+.notify-bell.has-unread {
+  color: var(--silver);
+}
+
+.notify-count {
+  position: absolute;
+  top: -5px;
+  inset-inline-end: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: #e8edf8;
+  color: #11131c;
+  font-style: normal;
+  font-family: var(--font-lat);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 0 0 2px #0c0e16;
+  pointer-events: none;
+}
+
+.notify-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  inset-inline-start: 0;
+  z-index: 40;
+  width: min(340px, calc(100vw - 48px));
+  max-height: min(70vh, 520px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid var(--line-2);
+  background: linear-gradient(180deg, #151824 0%, #0d0f17 100%);
+  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.notify-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 12px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.notify-head strong {
+  font-size: 0.95em;
+}
+
+.notify-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.notify-list {
+  overflow: auto;
+  min-height: 0;
+  padding: 6px;
+}
+
+.notify-empty {
+  margin: 18px 10px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.7;
+}
+
+.notify-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.notify-item:hover {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.notify-item.unread {
+  background: rgba(255, 255, 255, 0.035);
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+.notify-icon {
+  display: inline-flex;
+  margin-top: 2px;
+  color: var(--silver-2);
+}
+
+.notify-item.failed .notify-icon {
+  color: var(--danger);
+}
+
+.notify-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.notify-copy b {
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+.notify-copy span,
+.notify-copy small {
+  color: var(--muted);
+  font-size: 0.82em;
+  line-height: 1.55;
+}
+
+.notify-copy time {
+  color: var(--dim);
+  font-size: 0.74em;
+}
+
+.notify-dot {
+  width: 7px;
+  height: 7px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  flex: none;
 }

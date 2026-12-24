@@ -7,6 +7,7 @@ import { BRAND } from '../shared/catalog';
 import { cx } from '../shared/utils';
 import { useAppStore } from '../store/useAppStore';
 import { useUiStore } from '../store/useUiStore';
+import { NotifyBell } from './Notifications';
 import { SidebarUpdate } from './Updates';
 import { Logo, Wordmark } from './Brand';
 
@@ -70,6 +71,7 @@ export function Sidebar() {
           <Wordmark />
           <small dir="ltr">{BRAND.tagline}</small>
         </div>
+        <NotifyBell />
       </div>
 
       <nav className="nav" aria-label="التنقل الرئيسي">

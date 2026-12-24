@@ -4,6 +4,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { CircleAlert, RefreshCw } from 'lucide-react';
 import { Logo, Wordmark } from './components/Brand';
 import { UpdateHost } from './components/Updates';
+import { useNotifyStore } from './store/useNotifyStore';
 import { Sidebar } from './components/Sidebar';
 import { Tour } from './components/Tour';
 import { HfPickerModal } from './components/HfPickerModal';
@@ -161,6 +162,10 @@ export function App() {
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  useEffect(() => {
+    if (ready) useNotifyStore.getState().hydrate();
+  }, [ready]);
 
   useEffect(() => {
     if (!ready || bootError || langChecked.current) return;
