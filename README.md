@@ -4,6 +4,9 @@
   <h2>Build your AI. Teach it. Own it.</h2>
   <p>Answer questions in your own words. MADE IN AI turns your replies into training examples you can review, train on, and test locally.</p>
   <p>
+    <strong>English</strong> · <a href="README.ar.md">العربية</a>
+  </p>
+  <p>
     <a href="#how-chat-training-works">Chat training</a> ·
     <a href="#quick-start">Quick start</a> ·
     <a href="#your-first-project">First project</a> ·

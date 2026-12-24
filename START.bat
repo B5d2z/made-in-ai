@@ -4,7 +4,7 @@ setlocal
 cd /d "%~dp0"
 title MADE IN AI
 echo MADE IN AI
-echo By GenssisAI
+echo Build your AI. Teach it. Own it.
 echo.
 
 where node >nul 2>&1

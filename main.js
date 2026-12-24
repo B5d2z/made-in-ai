@@ -304,23 +304,29 @@ ipcMain.handle('env:install', (event) => new Promise((resolve) => {
   child.on('error', (error) => { send(error.message); resolve(false); });
   child.on('close', (code) => { envBusy = false; resolve(code === 0); });
 }));
+const isAllowedModelDir = (dir) => {
+  if (!dir || typeof dir !== 'string') return false;
+  const resolved = path.resolve(dir);
+  return [userFile('models'), workspace()].some((base) => resolved.startsWith(path.resolve(base) + path.sep));
+};
 ipcMain.handle('model:export', async (event, dir, modelId) => {
+  if (!isAllowedModelDir(dir)) throw new Error('مسار النموذج خارج مساحة العمل');
+  const resolvedDir = path.resolve(dir);
   const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
     defaultPath: path.join(workspace(), 'Exports'),
     properties: ['openDirectory', 'createDirectory'],
   });
   if (result.canceled) return null;
-  const base = path.join(result.filePaths[0], path.basename(dir));
+  const base = path.join(result.filePaths[0], path.basename(resolvedDir));
   let destination = base;
   for (let n = 2; fs.existsSync(destination); n++) destination = base + '-' + n;
-  fs.cpSync(dir, destination, { recursive: true, force: false, errorOnExist: true });
+  fs.cpSync(resolvedDir, destination, { recursive: true, force: false, errorOnExist: true });
   fs.writeFileSync(path.join(destination, 'made-in-ai.json'), JSON.stringify({ modelId }, null, 2));
   return destination;
 });
 ipcMain.handle('dir:remove', (_event, dir) => {
-  const modelsBase = userFile('models');
-  if (dir && [modelsBase, workspace()].some((base) => path.resolve(dir).startsWith(base + path.sep))) {
-    fs.rmSync(dir, { recursive: true, force: true });
+  if (isAllowedModelDir(dir)) {
+    fs.rmSync(path.resolve(dir), { recursive: true, force: true });
   }
   return true;
 });

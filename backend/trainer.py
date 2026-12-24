@@ -409,7 +409,7 @@ def train_scratch(c):
         nh -= 1
     ck = None
     if c.get("resume"):
-        ck = torch.load(os.path.join(c["out"], "model.pt"), map_location="cpu")
+        ck = torch.load(os.path.join(c["out"], "model.pt"), map_location="cpu", weights_only=True)
         L, H, nh, ctx = ck["cfg"]
     d = dev()
     import psutil
@@ -747,7 +747,7 @@ def load_model(dr, raw=False):
         return {"kind": "chat", "tok": tok, "m": model, "d": device}
     meta = json.load(open(os.path.join(dr, "meta.json"), encoding="utf-8")); d = dev()
     if meta["kind"] == "scratch":
-        ck = torch.load(os.path.join(dr, "model.pt"), map_location=d)
+        ck = torch.load(os.path.join(dr, "model.pt"), map_location=d, weights_only=True)
         m = make_gpt()(*ck["cfg"]).to(d); m.load_state_dict(ck["sd"]); m.eval()
         return {"kind": "scratch", "m": m, "d": d}
     if meta.get("method") in ("lora", "qlora", "dpo", "none"):
