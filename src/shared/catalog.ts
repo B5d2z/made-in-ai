@@ -434,7 +434,6 @@ export const AUDIO_TASK_OPTIONS = [
   { value: 'sound_classification', label: 'تصنيف الأصوات والأحداث الصوتية' },
   { value: 'keyword_spotting', label: 'تمييز الكلمات والأوامر الصوتية' },
   { value: 'speech_emotion', label: 'تصنيف المشاعر والنبرة الصوتية' },
-  { value: 'speaker_id', label: 'تمييز المتحدثين' },
 ];
 
 export const AUDIO_LANGUAGE_OPTIONS = [
