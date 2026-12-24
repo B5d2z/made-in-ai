@@ -2078,5 +2078,16 @@
   "التعلم المعزز": "Reinforcement learning",
   "مكافأة وتحكّم": "Reward and control",
   "حسّن نموذجاً مدرَّباً بمكافآت قواعد أو نموذج مكافأة من أزواج التفضيل، مع ضبط الابتعاد عن النموذج المرجعي.": "Improve a trained model with rule rewards or a reward model from preference pairs, while controlling drift from the reference model.",
-  "هل أنت جاهز؟": "Are you ready?"
+  "هل أنت جاهز؟": "Are you ready?",
+  "المعاملات (تقديري)": "Parameters (estimate)",
+  "المعاملات الكلية (تقديري)": "Total parameters (estimate)",
+  "القابلة للتدريب": "Trainable",
+  "مسار التدريب": "Training pipeline",
+  "جاهز للمراحل التالية": "Ready for the next stages",
+  "التصدير": "Export",
+  "مقارنة نموذجين": "Compare two models",
+  "Loss وPerplexity والخطوات والمعاملات": "Loss, perplexity, steps, and parameters",
+  "النموذج الأول": "First model",
+  "النموذج الثاني": "Second model",
+  "المقياس": "Metric"
 }

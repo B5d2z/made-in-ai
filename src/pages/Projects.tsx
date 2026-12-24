@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Button, Card, EmptyState, LossChart, MethodBadge, Progress, StatusBadge } from '../components/ui';
 import { METHOD_LABEL, isLearnable, projectCategoryOf } from '../shared/catalog';
+import { ParamSummary } from '../components/ParamSummary';
 import type { ProjectStatus } from '../shared/types';
 import { cx, relativeTime } from '../shared/utils';
 import { progressPercent } from '../services/training';
@@ -193,7 +194,7 @@ export function Projects() {
                         <div><small>الحالة</small><b className="metric-text">{statusText(project)}</b></div>
                       )}
                       <div><small>أمثلة المحادثة</small><b><span dir="ltr">{pairsCount}</span>{freshCount > 0 && <em className="fresh-dot"> · {freshCount} جديد</em>}</b></div>
-                      {project.metrics?.params != null && <div><small>المعاملات</small><b dir="ltr">{project.metrics.params >= 1e6 ? `${(project.metrics.params / 1e6).toFixed(2)}M` : project.metrics.params}</b></div>}
+                      <ParamSummary project={project} compact />
                     </div>
                   )}
                 </button>

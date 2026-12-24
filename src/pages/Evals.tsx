@@ -1,10 +1,10 @@
 import { Benchmarks } from '../components/Benchmarks';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity, Award, ChevronLeft, CircleAlert, FlaskConical, Info, PlusCircle, TrendingDown,
 } from 'lucide-react';
-import { Button, Card, CardHead, EmptyState, MethodBadge, StatusBadge, Tag } from '../components/ui';
+import { Button, Card, CardHead, EmptyState, Field, MethodBadge, Select, StatusBadge, Tag } from '../components/ui';
 import { METHOD_LABEL } from '../shared/catalog';
 import type { Project } from '../shared/types';
 import { cx, formatDate, relativeTime } from '../shared/utils';
@@ -49,6 +49,11 @@ export function Evals() {
   const bestPpl = pplValues.length ? Math.min(...pplValues) : null;
   const bestRow = bestLoss != null ? evaluated.find((row) => row.loss === bestLoss) : null;
   const untested = rows.filter((row) => row.project.status === 'ready' && !row.evaluated).length;
+  const comparable = projects.filter((project) => project.status !== 'draft');
+  const [leftId, setLeftId] = useState(comparable[0]?.id || '');
+  const [rightId, setRightId] = useState(comparable[1]?.id || comparable[0]?.id || '');
+  const left = comparable.find((project) => project.id === leftId) || null;
+  const right = comparable.find((project) => project.id === rightId) || null;
 
   return (
     <div className="page-inner evals-page">
@@ -63,6 +68,37 @@ export function Evals() {
       </div>
 
       <Benchmarks projects={projects}/>
+      {comparable.length > 1 && (
+        <Card>
+          <CardHead title="مقارنة نموذجين" icon={Activity} hint="Loss وPerplexity والخطوات والمعاملات" />
+          <div className="two-col">
+            <Field label="النموذج الأول">
+              <Select value={leftId} onChange={(event) => setLeftId(event.target.value)}>
+                {comparable.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </Select>
+            </Field>
+            <Field label="النموذج الثاني">
+              <Select value={rightId} onChange={(event) => setRightId(event.target.value)}>
+                {comparable.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </Select>
+            </Field>
+          </div>
+          {left && right && (
+            <table className="eval-table">
+              <thead>
+                <tr><th>المقياس</th><th>{left.name}</th><th>{right.name}</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>الطريقة</td><td>{METHOD_LABEL[left.method] || left.method}</td><td>{METHOD_LABEL[right.method] || right.method}</td></tr>
+                <tr><td>Loss</td><td dir="ltr">{left.ev ? left.ev.loss.toFixed(4) : '—'}</td><td dir="ltr">{right.ev ? right.ev.loss.toFixed(4) : '—'}</td></tr>
+                <tr><td>Perplexity</td><td dir="ltr">{left.ev ? left.ev.ppl.toFixed(2) : '—'}</td><td dir="ltr">{right.ev ? right.ev.ppl.toFixed(2) : '—'}</td></tr>
+                <tr><td>الخطوات</td><td dir="ltr">{left.total || left.step || '—'}</td><td dir="ltr">{right.total || right.step || '—'}</td></tr>
+                <tr><td>المعاملات</td><td dir="ltr">{left.metrics?.params != null ? left.metrics.params.toLocaleString('en-US') : '—'}</td><td dir="ltr">{right.metrics?.params != null ? right.metrics.params.toLocaleString('en-US') : '—'}</td></tr>
+              </tbody>
+            </table>
+          )}
+        </Card>
+      )}
       {rows.length === 0 ? (
         <Card className="fill-card">
           <EmptyState

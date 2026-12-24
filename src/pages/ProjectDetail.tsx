@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { BackLink, Button, Card, CardHead, EmptyState, Field, Input, KeyValue, LossChart, MethodBadge, Modal, Segmented, StatusBadge, Tag } from '../components/ui';
 import { ModelSettings } from '../components/ModelSettings';
+import { ParamSummary } from '../components/ParamSummary';
+import { TrainingPipeline } from '../components/TrainingPipeline';
 import { CheckpointPanel } from '../components/CheckpointPanel';
 import { BRAND, METHOD_LABEL, isLearnable } from '../shared/catalog';
 import type { Project } from '../shared/types';
@@ -273,6 +275,7 @@ export function ProjectDetail() {
 
       <div className="detail-layout" hidden={tab === 'settings'}>
         <div className="detail-main">
+          {tab === 'overview' && <TrainingPipeline project={project} />}
           {tab === 'overview' && training && !!cfg.continuous && <p className="hint">تدريب مستمر · اضغط إيقاف لحفظ النموذج</p>}
           {tab === 'overview' && !training && project.hasModel && project.out && project.method === 'scratch' && <Grow project={project} key={project.id}/>}
           {tab === 'test' && ready && project.out && project.method === 'detect' && <DetectEvalPanel key={`detect-${project.id}`} project={project} />}
@@ -430,8 +433,7 @@ export function ProjectDetail() {
                   <KeyValue label="الإيقاف المبكر" mono>{`patience=${cfg.early_stopping_patience}`}</KeyValue>
                 )}
                 {project.method === 'none' && !project.hasModel && <KeyValue label="النموذج">غير مطلوب — RAG فقط</KeyValue>}
-              {project.metrics?.params != null && <KeyValue label="المعاملات الكلية" mono>{String(project.metrics.params)}</KeyValue>}
-              {project.metrics?.trainable_params != null && <KeyValue label="المعاملات القابلة للتدريب" mono>{String(project.metrics.trainable_params)}</KeyValue>}
+              <div className="metric-strip"><ParamSummary project={project} /></div>
             </div>
             {typeof cfg.system === 'string' && cfg.system && (
               <div className="system-note">
