@@ -1,0 +1,53 @@
+import { useEffect, useState } from 'react';
+import { Copy, Plug, Power } from 'lucide-react';
+import { api } from '../services/bridge';
+import { getLocale } from '../i18n';
+import { toast } from '../store/useUiStore';
+import { Button, Card, CardHead, Segmented, Tag } from './ui';
+
+export function McpCard() {
+  const en=getLocale()==='en';
+  const [server,setServer]=useState({running:false,control:false,url:''});
+  const [mode,setMode]=useState<'read'|'control'>('read');
+  const [busy,setBusy]=useState(true);
+  const [error,setError]=useState('');
+  async function manage(action:'start'|'stop'|'status'|'copy') {
+    if (!api.mcp) return;
+    setBusy(true);
+    setError('');
+    try {
+      const next=await api.mcp(action,mode==='control');
+      setServer(next);
+      setMode(next.control?'control':'read');
+      if (action==='copy'&&next.running) toast(en?'Private MCP configuration copied':'نُسخت إعدادات الاتصال الخاصة','success');
+    } catch {
+      setError(en?'MCP unavailable. Check local port 38471.':'تعذّر الاتصال بخادم MCP. تأكد من توفر المنفذ 38471.');
+    } finally { setBusy(false); }
+  }
+  useEffect(()=>{void manage('status')},[]);
+  if (!api.mcp) return null;
+  return <Card>
+    <CardHead icon={Plug} title={en?'Local MCP server':'خادم MCP المحلي'}
+      hint={en?'Connect a trusted AI assistant while MADE IN AI is open.':'اربط مساعد ذكاء اصطناعي موثوقًا أثناء تشغيل MADE IN AI.'}
+      actions={<Tag tone={server.running?'success':'neutral'}>{server.running?(en?'Online':'يعمل'):(en?'Off':'متوقف')}</Tag>}/>
+    <div className="mia-mcp">
+      {!server.running && <Segmented<'read'|'control'> value={mode} onChange={setMode} options={[
+        {value:'read',label:en?'Read only':'قراءة فقط'},
+        {value:'control',label:en?'Ask before actions':'تحكم بموافقتي'}
+      ]}/>}
+      <div className="hint">{mode==='read'
+        ? (en?'Share project names, dataset metadata, hardware and training metrics.':'مشاركة أسماء المشاريع ومعلومات مجموعات البيانات والجهاز ومؤشرات التدريب.')
+        : (en?'Also allow project creation, training controls and model queries. Each action needs your approval.':'السماح أيضًا بإنشاء المشاريع والتحكم بالتدريب وسؤال النماذج. يتطلب كل إجراء موافقتك.')}</div>
+      {server.running && <>
+        <div className="mia-mcp-address"><code dir="ltr">{server.url}</code>
+          <Button size="sm" icon={Copy} disabled={busy} onClick={()=>void manage('copy')}>{en?'Copy configuration':'نسخ إعداد الاتصال'}</Button>
+        </div>
+        <small className="hint">{en?'The copied JSON includes a private session token. Paste it only into your MCP client. Restarting the server changes the token.':'يحتوي JSON المنسوخ على رمز جلسة خاص. الصقه في عميل MCP فقط. يتغير الرمز عند إعادة تشغيل الخادم.'}</small>
+      </>}
+      {error && <span role="alert">{error}</span>}
+      <div><Button icon={Power} loading={busy} variant={server.running?'danger':'primary'} onClick={()=>void manage(server.running?'stop':'start')}>
+        {server.running?(en?'Stop server':'إيقاف الخادم'):(en?'Start server':'تشغيل الخادم')}
+      </Button></div>
+    </div>
+  </Card>;
+}

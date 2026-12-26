@@ -473,6 +473,9 @@ export type UpdateNews = { show: boolean; failed: boolean; features: Array<{ ar:
 export type Metrics = { used: number; ram: number; gpus: Array<{ index: string; name: string; load: number; total: number; used: number }> };
 export type MadeInAiApi = {
   studio<T>(action: 'pause' | 'saveCheckpoint' | 'hardware' | 'release' | 'benchmark' | 'predict' | 'ollama' | 'models' | 'importModel' | 'mediaCaps' | 'inspectImageDataset' | 'inspectAudioDataset' | 'previewImageAug' | 'inspectAudioSample' | 'predictAudioB64' | 'readImageDataUrl' | 'readEvalReport' | 'readHistory' | 'inspectDetect' | 'loadDetect' | 'saveDetect' | 'convertDetect' | 'predictDetect' | 'predictDetectVideo' | 'exportDetect' | 'exportLm' | 'modelInfo' | 'versions' | 'restore' | 'notes' | 'saveNotes' | 'stopAndKeep' | 'share' | 'trainTokenizer' | 'encodeTokenizer' | 'optionalDeps', payload?: unknown): Promise<T>;
+  mcp?(action: 'start'|'stop'|'status'|'copy', control?:boolean): Promise<{running:boolean;control:boolean;url:string}>;
+  approveMcp?(key:string,message:string,accept:string,cancel:string): Promise<boolean>;
+  onMcp?(callback:(request:{key:string;name:string;args:{projectId?:string;name?:string;epochs?:number;batch?:number;datasetIds?:string[];action?:string;text?:string}})=>Promise<unknown>):()=>void;
   localApi(action: 'start' | 'stop' | 'status', payload?: { port?: number }): Promise<{ running: boolean; port: number | null }>;
   updateStartup(): Promise<UpdateNews | null>;
   checkUpdate(): Promise<UpdateResult>;
@@ -490,7 +493,7 @@ export type MadeInAiApi = {
   pickFiles(extensions: string[]): Promise<string[]>;
   pathFor(file: File): string;
 
-  startTrain(payload: { id: string; modelId: string; name: string; cfg: ProjectCfg }): Promise<{ out: string; dir: string }>;
+  startTrain(payload: { protectModel?:boolean; id: string; modelId: string; name: string; cfg: ProjectCfg }): Promise<{ out: string; dir: string }>;
   stopTrain(id: string): Promise<boolean>;
   onTrain(callback: (event: TrainEvent) => void): () => void;
 

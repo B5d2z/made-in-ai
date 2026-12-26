@@ -40,7 +40,7 @@ type AppState = {
   addProject: (project: Project) => void;
   patchProject: (id: string, patch: Partial<Project>) => void;
   setTeach: (id: string, updater: (teach: TeachConfig) => TeachConfig) => void;
-  startProject: (id: string) => Promise<void>;
+  startProject: (id: string, protectModel?:boolean) => Promise<void>;
   startTeachTraining: (id: string) => Promise<boolean>;
   stopProject: (id: string) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
@@ -199,7 +199,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       : project),
   })),
 
-  startProject: async (id) => {
+  startProject: async (id, protectModel=false) => {
     const project = get().projects.find((item) => item.id === id);
     if (!project) return;
     if (project.cfg.resume && !project.hasModel) {
@@ -217,13 +217,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
         };
     set((state) => ({ projects: state.projects.map((item) => item.id === id ? { ...item, ...reset } : item) }));
     try {
-      const result = await api.startTrain({ id: project.id, modelId: project.modelId, name: project.name, cfg: project.cfg });
+      const result = await api.startTrain({ protectModel, id: project.id, modelId: project.modelId, name: project.name, cfg: project.cfg });
       get().patchProject(id, { out: result.out, dir: result.dir });
     } catch (error) {
       const message = errorMessage(error);
       set((state) => ({
         projects: state.projects.map((item) => item.id === id
-          ? { ...item, status: 'failed', log: [...item.log.slice(-190), message], updated: Date.now() }
+          ? { ...(protectModel ? project : item), status: 'failed', log: [...item.log.slice(-190), message], updated: Date.now() }
           : item),
       }));
       toast('تعذّر بدء التدريب: ' + message, 'error');

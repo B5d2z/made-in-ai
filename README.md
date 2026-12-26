@@ -2,47 +2,51 @@
   <img src="public/icon.png" width="96" height="96" alt="MADE IN AI logo">
   <h1>MADE IN AI</h1>
   <h2>Build your AI. Teach it. Own it.</h2>
-  <p>Answer questions in your own words. MADE IN AI turns your replies into training examples you can review, train on, and test locally.</p>
+  <p>A desktop workspace for training, comparing, and running AI models on your own computer.<br>
+  Build a language model from scratch, fine-tune existing weights, or train on images and audio.</p>
+  <p><strong>English</strong> · <a href="README.ar.md">العربية</a></p>
   <p>
-    <strong>English</strong> · <a href="README.ar.md">العربية</a>
-  </p>
-  <p>
-    <a href="#how-chat-training-works">Chat training</a> ·
     <a href="#quick-start">Quick start</a> ·
-    <a href="#your-first-project">First project</a> ·
-    <a href="#model-ids">Model IDs</a> ·
+    <a href="#choose-a-project">Projects</a> ·
+    <a href="#dataset-library">Datasets</a> ·
+    <a href="#training-and-evaluation">Evaluation</a> ·
+    <a href="#local-chat">Local chat</a> ·
+    <a href="#mcp">MCP</a> ·
     <a href="#development">Development</a>
   </p>
 </div>
 
-[![Chat training turns two replies about library cards and borrowing books into two new examples, ready for the next training run](docs/screenshots/chat-training.png)](docs/screenshots/chat-training.png)
+[![Six local models with training curves and controls for testing and export](docs/screenshots/models.png)](docs/screenshots/models.png)
 
-## How chat training works
+## Choose a project
 
-Imagine building an assistant for your local library. You want it to sound like the person at the front desk. Open **Chat training**, pick your project, and give the trainer a role.
-
-> **Trainer prompt**<br>
-> Play a first-time library visitor. Ask one short question at a time about borrowing books, getting a card, or finding a quiet place to read.
-
-| The trainer asks | You teach it how to answer |
+| What you want to build | Where to start |
 | --- | --- |
-| I just moved here. How do I get a library card? | Welcome! Bring a photo ID and proof of address. Your first card is free. |
-| Can I borrow books the same day? | Yes! You can take home up to 10 books today. |
+| A small language model | Choose **From scratch**, set layers, attention heads and context length, then review the estimated parameter count. |
+| A specialist assistant | Adapt a base model with LoRA, QLoRA or full fine-tuning. Use distillation to teach a smaller student model. |
+| A model that follows preferences | Train on chosen and rejected answers with DPO, or experiment with GRPO and PPO using reward rules. |
+| An image or sound classifier | Organize samples by label, inspect the dataset and preview augmentations before training. |
+| An object detector | Draw bounding boxes or import annotations, then test detections on new images. |
+| A document assistant | Use retrieval-augmented generation (RAG) to answer from local documents without changing model weights. |
 
-1. **Start a conversation.** Choose a connected model for custom questions, or use the offline question bank. It offers 20 questions per language and follows your app language (Arabic or English). Select **Start session**.
-2. **Build a dataset as you talk.** Each reply is saved with its question. Open **Examples** to review the pairs and remove any you want to leave out.
-3. **Choose when to train.** In **Setup**, select **New only** to continue from your last checkpoint or include all saved examples. Click **Start training** to update the model.
-4. **Try a question it hasn't seen.** Open **Test model** and ask *“I signed up this morning. Can I take five books home?”* Check whether the reply gets both the borrowing rule and the tone right.
+Want to try an existing model first? [Run it in Local chat](#local-chat) without creating a training project.
 
-## What else can you teach it?
+## Dataset library
 
-- **Your voice.** Pick an Arabic dialect such as Gulf, Egyptian, Levantine, or Maghrebi. Adjust formality, humor, and personality to suit your audience.
-- **Your subject.** Use **Self-training** to generate examples about a topic with a connected model, or import question–answer pairs from JSONL, JSON, or CSV.
-- **Your documents.** Connect a model to local notes or manuals with retrieval-augmented generation. It can use relevant passages at answer time without retraining.
+Import a Hugging Face dataset or open JSON, JSONL, CSV, TXT or Parquet files. Preview the columns, map them to your training format and save the result for reuse across projects.
 
-## Track your models
+For example, a glossary with columns named `word` and `definition` can become a question-and-answer dataset with two templates.
 
-Train a small transformer from scratch or fine-tune an existing model on your computer. Compare loss curves, test a saved model, and export its files from the same workspace. Switch between English and right-to-left Arabic at any time.
+| Field | Template |
+| --- | --- |
+| Prompt | `What does {word} mean?` |
+| Response | `{definition}` |
+
+The converter fills in each row locally without a model or API key. Review invalid rows and duplicates before training. You can also generate answers from a question bank and keep a separate test bank for evaluation.
+
+## Training and evaluation
+
+Follow training and validation loss, throughput, time remaining and memory use as the run progresses. Available metrics depend on the task and device. Set early stopping, request a checkpoint or resume a saved run. Compare answers from the base and trained models on the same prompt.
 
 [![Six local models with training curves and controls for testing and export](docs/screenshots/models.png)](docs/screenshots/models.png)
 
@@ -57,6 +61,23 @@ Train a small transformer from scratch or fine-tune an existing model on your co
 Open **Local chat** and choose **Hugging Face**. Search for a Transformers text generation model such as `HuggingFaceTB/SmolLM2-135M-Instruct`, then click **Install and run**. Once the weights load, send a message. Reopen downloaded models from the selector or choose a local model folder. Chat uses the local Python environment and keeps messages in the current session. No training project is required.
 
 Choose a Chat or Instruct model with a tokenizer and complete model weights. For GGUF, start Ollama and select a local GGUF file or download a single-file quantization in Local chat. Repositories that require custom Python code are unsupported. Gated models require access from the publisher. The size filters cover up to 120B parameters and beyond. Memory estimates are approximate.
+
+## MCP
+
+**Available in the MCP branch.** The 0.9.4 installer predates this integration.
+
+Open **Settings → General → Local MCP server** and choose how a trusted assistant can interact with the desktop app.
+
+- **Read only** lets the assistant list projects and datasets, check hardware and follow training metrics.
+- **Ask before actions** can create a text model draft, start training with selected datasets, pause or resume a run, request a checkpoint, stop training, query a trained model or unload it. Each action requires approval in the app.
+
+Start the server and copy the configuration into your MCP client. The configuration contains a private token that changes on every restart. [Setup and tool reference](docs/MCP.md)
+
+## Chat training
+
+Use a conversation to collect examples when you know how the model should answer. For a library assistant, ask the trainer to play a first-time visitor. Answer a question about borrowing limits, review the saved pair and test the model with a new phrasing after training.
+
+[![Chat training turns two replies about library cards and borrowing books into two new examples, ready for the next training run](docs/screenshots/chat-training.png)](docs/screenshots/chat-training.png)
 
 ## Media and model tools
 
@@ -108,10 +129,10 @@ The self-test trains a tiny model in a temporary directory, reloads it, and gene
 
 ## Your first project
 
-1. Open **New project**. Give the project a name and enter a local model ID such as `library/guide-v1`.
-2. Choose **Fine-tuning** with a compatible base model for a conversational assistant. For a small CPU experiment, choose **From scratch**.
-3. Select **Save as draft** and [collect your first examples in chat](#how-chat-training-works). You can also attach a UTF-8 JSONL dataset.
-4. Start training, monitor the loss curve, and try your own prompts in **Test model**. Use **Deploy & export** to copy the resulting files to a folder you choose.
+1. In **Datasets**, import a small text dataset. Preview and clean it, then save it to the library.
+2. Open **New project**, choose **From scratch** and give the model an ID such as `glossary/v1`.
+3. Select the saved dataset and choose a device preset. Start with a short run to check memory use and training speed.
+4. Open **Test model** and try a question you kept out of training. Save the result for comparison with the next run.
 
 ### Training and retrieval
 

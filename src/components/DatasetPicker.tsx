@@ -1,3 +1,4 @@
+import { getLocale } from '../i18n';
 import { useEffect, useState } from 'react';
 import { Check, FileUp } from 'lucide-react';
 import { CATEGORY_LABEL, SOURCE_LABEL, compatible, formatBytes, useLibrary } from '../services/datasets';
@@ -6,6 +7,7 @@ import { DataWizard } from './DataWizard';
 import { Button, Tag } from './ui';
 
 export function DatasetPicker({ value, onChange, method }: { value: string[]; onChange: (ids: string[]) => void; method?: string }) {
+  const en = getLocale() === "en";
   const { items, loaded, ok, refresh } = useLibrary();
   const [adding, setAdding] = useState(false);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -41,6 +43,7 @@ export function DatasetPicker({ value, onChange, method }: { value: string[]; on
                 <bdi>{SOURCE_LABEL[item.source] || item.source}</bdi>
                 {!fits(item.category) && <bdi>غير متوافقة</bdi>}
                 <bdi>{formatDate(item.created)}</bdi>
+                <bdi>{item.status==='warnings' ? (en?'Warnings':'تنبيهات') : item.status==='cleaned' ? (en?'Cleaned':'منقّحة') : (en?'Verified':'تم التحقق')}</bdi>
               </span>
             </span>
             <Tag tone="silver">{CATEGORY_LABEL[item.category || 'unknown']}</Tag>
