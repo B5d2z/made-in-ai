@@ -177,7 +177,7 @@ const pickFiles = async (event, extensions) => {
 ipcMain.handle('file:pick', (event, extensions) => pickFiles(event, extensions));
 
 const runs = new Map();
-ipcMain.handle('train:start', async (event, { id, modelId, name, cfg }) => {
+ipcMain.handle('train:start', async (event, { id, modelId, name, cfg, protectModel }) => {
   if (installing) throw Error('Update in progress');
   const slug = String(name || 'project').replace(/[^\w\u0600-\u06FF-]+/g, '_').slice(0, 40) || 'project';
   const dir = path.join(workspace(), 'Projects', `${slug}-${id}`);
@@ -190,9 +190,15 @@ ipcMain.handle('train:start', async (event, { id, modelId, name, cfg }) => {
   for (const file of data) {
     if (!fs.existsSync(file)) throw Error('ملف التدريب محذوف أو تغيّر مساره: ' + file);
   }
-  if (cfg.resume && !fs.existsSync(path.join(out, 'meta.json'))) cfg.resume = false;
+  if (cfg.resume && !fs.existsSync(path.join(out, 'meta.json'))) {
+    if (protectModel) throw Error('MCP: Saved model metadata missing. Resume cancelled.');
+    cfg.resume = false;
+  }
   if (cfg.growFrom && !cfg.resume && !fs.existsSync(path.join(cfg.growFrom,'model.pt'))) throw Error('ملف النموذج الأصلي غير موجود');
-  if (!cfg.resume) fs.rmSync(out, { recursive: true, force: true });
+  if (protectModel && !cfg.resume && fs.existsSync(out) && fs.readdirSync(out).length) {
+    throw Error('MCP: Cannot overwrite existing model files. Review checkpoints in MADE IN AI.');
+  }
+  if (!cfg.resume && !protectModel) fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(dir, 'data', `pairs-${Date.now()}.jsonl`), pairs.map((item) => JSON.stringify(item)).join('\n'));
@@ -606,6 +612,8 @@ ipcMain.handle('updates:install', async (event, sha) => {
 });
 
 let mainWindow = null;
+const stopMcp = require('./electron/mcp')({ ipcMain, windowOf: () => mainWindow });
+app.on('before-quit', stopMcp);
 function createWindow() {
   mainWindow = new BrowserWindow({
     show: false, width: 1400, height: 900, minWidth: 420, minHeight: 560,
@@ -617,6 +625,10 @@ function createWindow() {
     },
   });
   const win = mainWindow;
+  win.once('closed', stopMcp);
+  win.webContents.on('did-start-navigation', (_e, _url, sameDocument, mainFrame) => {
+    if (mainFrame && !sameDocument) stopMcp();
+  });
   win.once('ready-to-show', () => {
     if (!win.isDestroyed()) win.show();
   });

@@ -1,3 +1,4 @@
+import { getLocale } from '../i18n';
 import { useState } from 'react';
 import { FolderOpen, GraduationCap } from 'lucide-react';
 import { formatBytes, formatDuration, useLibrary } from '../services/datasets';
@@ -16,6 +17,9 @@ export function TrainModal({ project, onClose }: { project: Project; onClose: ()
   const startProject = useAppStore((state) => state.startProject);
   const cfg = project.cfg;
   const isMedia = project.method === 'image' || project.method === 'audio';
+  const en = getLocale() === 'en';
+  const previous = (cfg.data?.length || 0) + (cfg.pairs?.length || 0);
+  const [includePrevious, setIncludePrevious] = useState(!cfg.skipPrevious);
   const [ids, setIds] = useState<string[]>(cfg.datasetIds || []);
   const [folder, setFolder] = useState<string>(cfg.data?.[0] || '');
   const [epochs, setEpochs] = useState(Number(cfg.epochs) || (isMedia ? 8 : 3));
@@ -51,12 +55,12 @@ export function TrainModal({ project, onClose }: { project: Project; onClose: ()
       await startProject(project.id);
       return;
     }
-    if (!ids.length && !(cfg.data || []).length) { toast('اختر مجموعة بيانات واحدة على الأقل.', 'info'); return; }
+    if (!ids.length && (!previous || !includePrevious)) { toast('اختر مجموعة بيانات واحدة على الأقل.', 'info'); return; }
     patchProject(project.id, {
       cfg: {
         ...cfg,
         datasetIds: ids,
-        skipPrevious: ids.length > 0,
+        skipPrevious: !includePrevious,
         continuous,
         staged,
         epochs: Math.max(1, epochs),
@@ -84,7 +88,17 @@ export function TrainModal({ project, onClose }: { project: Project; onClose: ()
           </div>
         </Field>
       ) : (
-        <DatasetPicker value={ids} onChange={setIds} method={project.method} />
+        <>
+          <DatasetPicker value={ids} onChange={setIds} method={project.method} />
+          {previous > 0 && <div className="wz-toggle">
+            <Switch checked={includePrevious} onChange={setIncludePrevious} label={en?'Include previous data':'تضمين البيانات السابقة'} />
+            <span>{en?'Include previous project files and examples':'تضمين ملفات المشروع وأمثلته السابقة'} · {formatNumber(previous)}</span>
+          </div>}
+          {!!cfg.datasetIds?.length && <Button size="sm" variant="ghost" onClick={()=>{
+            setIds([...(cfg.datasetIds||[])]);
+            setIncludePrevious(!cfg.skipPrevious);
+          }}>{en?'Restore saved selection':'استعادة التحديد المحفوظ'}</Button>}
+        </>
       )}
       {canStage && <div className="wz-toggle"><Switch checked={staged} onChange={setStaged} label="تدريب مرحلي" /><span>تدريب مرحلي: النصوص الخام أولاً، ثم الأسئلة والأجوبة</span></div>}
       <div className="two-col">

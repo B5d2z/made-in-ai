@@ -1,0 +1,136 @@
+'use strict';
+const http = require('node:http');
+const {randomBytes, randomUUID, timingSafeEqual} = require('node:crypto');
+
+const id = {type:'string', minLength:1, maxLength:160};
+const project = {projectId:id};
+const actions = ['pause','resume','checkpoint','stop'];
+function tool(name, description, properties={}, required=[], readOnly=true) {
+  return {name, description, inputSchema:{type:'object', properties, required, additionalProperties:false},
+    annotations:{readOnlyHint:readOnly, openWorldHint:false}};
+}
+const catalog = [
+  tool('list_projects','List projects, model IDs and training states.'),
+  tool('list_datasets','List library metadata. Only train datasets can be used for training.'),
+  tool('hardware','Get device and memory information.'),
+  tool('training_status','Get live progress and losses for one project.',project,['projectId']),
+  tool('create_project','Create a scratch text model draft with default architecture.',{name:{...id,maxLength:64}},['name'],false),
+  tool('start_training','Start or continue a saved project. Omit datasetIds to reuse previous inputs. Supplied IDs replace previous inputs. Existing models always resume.',{
+    ...project, datasetIds:{type:'array',items:id,minItems:1,maxItems:32,uniqueItems:true},
+    epochs:{type:'integer',minimum:1,maximum:1000},batch:{type:'integer',minimum:1,maximum:256}
+  },['projectId'],false),
+  tool('control_training','Control an active run. Resume unpauses a paused run.',{...project,action:{type:'string',enum:actions}},['projectId','action'],false),
+  tool('ask_model','Ask a trained local text model one question.',{...project,text:{...id,maxLength:4096}},['projectId','text'],false),
+  tool('unload_model','Unload the current chat model.',{},[],false)
+];
+function valid(s,v) {
+  if(s.type==='string') return typeof v==='string' && !!v.trim() && !/[\x00-\x08\x0b-\x1f\u202a-\u202e\u2066-\u2069]/.test(v) && (s.enum?s.enum.includes(v):v.length<=s.maxLength);
+  if(s.type==='integer') return Number.isInteger(v)&&v>=s.minimum&&v<=s.maximum;
+  if(s.type==='array') return Array.isArray(v)&&v.length>=s.minItems&&v.length<=s.maxItems&&new Set(v).size===v.length&&v.every(x=>valid(s.items,x));
+  return v && typeof v==='object'&&!Array.isArray(v)&&s.required.every(k=>Object.hasOwn(v,k))&&
+    Object.keys(v).every(k=>Object.hasOwn(s.properties,k)&&valid(s.properties[k],v[k]));
+}
+
+module.exports = function register({ipcMain,windowOf}) {
+  let server, secret, control=false, pending, starting=false;
+  const host='127.0.0.1:38471';
+  const trusted=e=>e.sender===windowOf()?.webContents && e.senderFrame===e.sender.mainFrame;
+  const status=()=>({running:!!secret && !!server?.listening,control,url:'http://'+host+'/mcp'});
+  function stop(){
+    secret=null;
+    control=false;
+    pending?.finish({error:'Server stopped'});
+    server?.close();
+    server?.closeAllConnections();
+    server=null;
+  }
+  ipcMain.handle('mcp:approve',async(e,key,message,accept,cancel)=>{
+    if(!trusted(e)||!control||pending?.key!==key)return false;
+    const answer=await require('electron').dialog.showMessageBox(windowOf(),{
+      type:'question',title:'MADE IN AI · MCP',message:'MCP · '+pending.name,detail:message,
+      buttons:[cancel,accept],defaultId:0,cancelId:0,noLink:true
+    });
+    return answer.response===1&&control&&pending?.key===key;
+  });
+  ipcMain.on('mcp:result',(e,{key,result})=>{
+    if(trusted(e)&&pending?.key===key) pending.finish(result);
+  });
+  function run(name,args){
+    const win=windowOf();
+    if(!win||win.isDestroyed()||pending) return {error:'Application busy. Retry later.'};
+    return new Promise(resolve=>{
+      const key=randomUUID();
+      const timer=setTimeout(()=>pending?.finish({error:'Timed out. Check project state before retrying.'}),120000);
+      pending={key,name,finish(result){clearTimeout(timer);pending=null;resolve(result)}};
+      try {win.webContents.send('mcp:call',{key,name,args})}
+      catch {pending.finish({error:'Window unavailable'})}
+    });
+  }
+  async function rpc(msg,send){
+    const {id,method,params={}}=msg||{};
+    const result=value=>send(200,{jsonrpc:'2.0',id,result:value});
+    const fail=(code,message)=>send(200,{jsonrpc:'2.0',id:id??null,error:{code,message}});
+    if(msg?.jsonrpc!=='2.0'||typeof method!=='string') return fail(-32600,'Invalid request');
+    if(id===undefined) return send(202);
+    if(method==='initialize'){
+      const supported=['2025-11-25','2025-06-18','2025-03-26'];
+      return result({protocolVersion:supported.includes(params?.protocolVersion)?params.protocolVersion:supported[0],
+        capabilities:{tools:{}},serverInfo:{name:'made-in-ai',version:'1.0.0'}});
+    }
+    if(method==='ping') return result({});
+    const tools=catalog.filter(t=>control||t.annotations.readOnlyHint);
+    if(method==='tools/list') return result({tools});
+    if(method!=='tools/call') return fail(-32601,'Unknown method');
+    const t=tools.find(t=>t.name===params?.name);
+    const args=params?.arguments??{};
+    if(!t||!valid(t.inputSchema,args)) return fail(-32602,'Tool unavailable or invalid arguments');
+    const reply=await run(t.name,args);
+    return result({isError:!!reply.error,content:[{type:'text',text:JSON.stringify(reply)}]});
+  }
+  async function handle(req,res,listener){
+    const send=(code,data)=>{
+      if(res.destroyed||res.headersSent)return;
+      res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});
+      res.end(data===undefined?undefined:JSON.stringify(data));
+    };
+    const auth=Buffer.from(req.headers.authorization||'');
+    if(listener!==server||!secret||req.headers.host!==host||req.headers.origin!==undefined||req.url!=='/mcp')return send(403);
+    if(auth.length!==secret.length||!timingSafeEqual(auth,secret)) return send(401);
+    if(req.method!=='POST')return send(405);
+    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return send(415);
+    const version=req.headers['mcp-protocol-version'];
+    if(version&&!['2025-03-26','2025-06-18','2025-11-25'].includes(version))return send(400);
+    try{
+      let size=0;const chunks=[];
+      for await(const chunk of req){size+=chunk.length;if(size>65536)return send(413);chunks.push(chunk)}
+      if(listener!==server||!secret)return send(403);
+      await rpc(JSON.parse(Buffer.concat(chunks).toString()),send);
+    }catch{send(400,{jsonrpc:'2.0',id:null,error:{code:-32700,message:'Invalid request'}})}
+  }
+  ipcMain.handle('mcp:manage',async(e,action,allow)=>{
+    if(!trusted(e))throw Error('Window unavailable');
+    if(action==='stop')stop();
+    if(action==='copy'&&secret&&server?.listening){
+      const headers={Authorization:secret.toString()};
+      require('electron').clipboard.writeText(JSON.stringify({mcpServers:{'made-in-ai':{type:'http',url:status().url,headers}}},null,2));
+    }
+    if(action==='start'&&!server&&!starting){
+      starting=true;
+      const current=http.createServer({requestTimeout:15000,headersTimeout:10000},(req,res)=>handle(req,res,current));
+      server=current;
+      current.maxConnections=16;
+      try{
+        await new Promise((resolve,reject)=>{
+          current.once('error',reject);
+          current.listen(38471,'127.0.0.1',resolve);
+        });
+        if(server!==current){current.close();return status()}
+        secret=Buffer.from('Bearer '+randomBytes(32).toString('hex'));
+        control=allow===true;
+      }catch(err){stop();throw err}
+      finally{starting=false}
+    }
+    return status();
+  });
+  return stop;
+};

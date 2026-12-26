@@ -10,6 +10,14 @@ const subscribe = (channel, callback) => {
 };
 
 contextBridge.exposeInMainWorld('madeinai', {
+  mcp: (action, control) => invoke('mcp:manage', action, control),
+  approveMcp: (key, message, accept, cancel) => invoke('mcp:approve', key, message, accept, cancel),
+  onMcp: callback => subscribe('mcp:call', async request => {
+    let result;
+    try { result = await callback(request); }
+    catch { result = { error: 'Action failed. Check MADE IN AI.' }; }
+    ipcRenderer.send('mcp:result', { key: request.key, result });
+  }),
   studio: (action, payload) => invoke('studio:run', action, payload),
   localApi: (action, payload) => invoke('localApi', action, payload),
   updateStartup: () => invoke('updates:startup'),

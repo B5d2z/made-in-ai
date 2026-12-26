@@ -72,3 +72,9 @@
 .local-controls .mia-select {flex-shrink:0}
 .local-controls {min-height:0}
 .local-chat .local-input .btn {flex-shrink:0}
+
+.mia-mcp{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.mia-mcp .seg{justify-self:start}
+.mia-mcp-address{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px;background:rgba(127,127,150,.07);border:1px solid var(--line);border-radius:12px}
+.mia-mcp-address code{font-size:13px;overflow-wrap:anywhere}
+.mia-mcp [role=alert]{color:#ffad99}

@@ -1,4 +1,5 @@
 import { Hardware } from '../components/Hardware';
+import { McpCard } from "../components/McpCard";
 import { useEffect, useRef, useState } from 'react';
 import {
   CircleAlert, CircleCheck, Cpu, Download, FolderOpen, HardDrive, Image as ImageIcon, Info, Languages, Palette, Play, RefreshCw, RotateCcw, Save,
@@ -247,6 +248,7 @@ export function Settings() {
         <div className="settings-layout">
           <div className="settings-main">
             <UpdateCard />
+            <McpCard />
             <Hardware settings />
             <Card>
               <CardHead
