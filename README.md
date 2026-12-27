@@ -64,7 +64,7 @@ Choose a Chat or Instruct model with a tokenizer and complete model weights. For
 
 ## MCP
 
-**Available in the MCP branch.** The 0.9.4 installer predates this integration.
+**Available starting with 0.9.5.**
 
 Open **Settings → General → Local MCP server** and choose how a trusted assistant can interact with the desktop app.
 
@@ -152,6 +152,8 @@ A LoRA export contains adapter weights. Keep the matching base model available. 
 ### Local generation API
 
 On **Deploy & export**, start the local API. It listens only on `127.0.0.1`. Send `POST /generate` with JSON `{ "dir": "<model folder>", "text": "Hello" }`. `GET /health` reports whether the server is running. The API does not accept connections from other computers.
+
+Starting with 0.9.5, copy the session token from Deploy & export. Send both headers `Authorization: Bearer <token>` and `Content-Type: application/json`. The token changes each time the server starts.
 
 ### Dataset examples
 

@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.5",
+    "features": [
+      {
+        "ar": "ربط مساعدك بالتطبيق عبر MCP مع موافقة لكل إجراء.",
+        "en": "Connect an MCP assistant with per-action approval."
+      },
+      {
+        "ar": "استعادة تحديد البيانات السابقة ومراجعة حالة التحقق.",
+        "en": "Restore dataset selections and review validation status."
+      },
+      {
+        "ar": "تتطلب واجهة التوليد المحلية رمز جلسة من صفحة النشر والتصدير.",
+        "en": "Local generation requests now require a session token from Deploy & export."
+      }
+    ]
+  },
+  {
     "version": "0.9.4",
     "features": [
       {

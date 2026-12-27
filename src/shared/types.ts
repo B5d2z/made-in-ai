@@ -476,7 +476,7 @@ export type MadeInAiApi = {
   mcp?(action: 'start'|'stop'|'status'|'copy', control?:boolean): Promise<{running:boolean;control:boolean;url:string}>;
   approveMcp?(key:string,message:string,accept:string,cancel:string): Promise<boolean>;
   onMcp?(callback:(request:{key:string;name:string;args:{projectId?:string;name?:string;epochs?:number;batch?:number;datasetIds?:string[];action?:string;text?:string}})=>Promise<unknown>):()=>void;
-  localApi(action: 'start' | 'stop' | 'status', payload?: { port?: number }): Promise<{ running: boolean; port: number | null }>;
+  localApi(action: 'start' | 'stop' | 'status' | 'copyToken', payload?: { port?: number }): Promise<{ running: boolean; port: number | null }>;
   updateStartup(): Promise<UpdateNews | null>;
   checkUpdate(): Promise<UpdateResult>;
   installUpdate(sha: string): Promise<UpdateResult>;

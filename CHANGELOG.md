@@ -1,5 +1,19 @@
 # سجل التغييرات / Changelog
 
+## 0.9.5
+
+### العربية
+
+- ربط مساعدك بالتطبيق عبر MCP مع موافقة لكل إجراء.
+- استعادة تحديد البيانات السابقة ومراجعة حالة التحقق.
+- تتطلب واجهة التوليد المحلية رمز جلسة من صفحة النشر والتصدير.
+
+### English
+
+- Connect an MCP assistant with per-action approval.
+- Restore dataset selections and review validation status.
+- Local generation requests now require a session token from Deploy & export.
+
 ## 0.9.4
 
 ### العربية
