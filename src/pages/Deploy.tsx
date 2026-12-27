@@ -1,3 +1,4 @@
+import { getLocale } from '../i18n';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -73,6 +74,15 @@ export function Deploy() {
   }, [usable, selectedId]);
 
   const selected = usable.find((project) => project.id === selectedId) || usable[0] || null;
+  const english = getLocale()==='en';
+  const command = `$body = @{dir='${(selected?.out||'').replaceAll("'", "''")}';text='Hello'} | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:${apiPort}/generate' -ContentType 'application/json; charset=utf-8' -Body $body -Headers @{Authorization=('Bearer ' + ([System.Net.NetworkCredential]::new('', (Read-Host 'API token' -AsSecureString)).Password))}`;
+  useEffect(()=>{
+    const refresh=()=>void api.localApi('status').then(s=>{setApiRunning(s.running);if(s.port)setApiPort(s.port)}).catch(()=>setApiRunning(false));
+    refresh();
+    window.addEventListener('focus',refresh);
+    return ()=>window.removeEventListener('focus',refresh);
+  },[]);
   const snippet = selected ? usageSnippet(selected) : null;
 
   const copy = async (text: string, label: string) => {
@@ -225,12 +235,12 @@ export function Deploy() {
             <Card>
               <CardHead title="واجهة API محلية" icon={Terminal} hint="127.0.0.1 فقط" />
               <p className="hint">شغّل خادماً محلياً يستقبل POST /generate مع text وdir. لا يستمع على الشبكة الخارجية.</p>
-              <Field label="المنفذ"><Input type="number" min={1024} max={65535} value={apiPort} onChange={(e) => setApiPort(Number(e.target.value) || 8765)} /></Field>
+              <Field label="المنفذ"><Input disabled={apiRunning} type="number" min={1024} max={65535} value={apiPort} onChange={(e) => setApiPort(Number(e.target.value) || 8765)} /></Field>
               <div className="row-actions">
                 <Button variant="primary" disabled={apiRunning} onClick={async () => {
                   try {
                     const status = await api.localApi('start', { port: apiPort });
-                    setApiRunning(status.running);
+                    setApiRunning(status.running); if(status.port)setApiPort(status.port);
                     toast(`واجهة API تعمل على المنفذ ${status.port}.`, 'success');
                   } catch (error) {
                     toast(errorMessage(error), 'error');
@@ -241,14 +251,16 @@ export function Deploy() {
                   setApiRunning(status.running);
                 }}>إيقاف</Button>
               </div>
-              {selected?.out && (
-                <>
-                  <div className="row-actions">
-                    <Button size="sm" variant="ghost" icon={Copy} onClick={() => void copy(`curl -s http://127.0.0.1:${apiPort}/generate -H "Content-Type: application/json" -d "{\\"dir\\":\\"${selected.out}\\",\\"text\\":\\"Hello\\"}"`, 'أمر curl')}>نسخ الأمر</Button>
-                  </div>
-                  <pre className="deploy-code deploy-curl ltr" dir="ltr"><code>{`curl -s http://127.0.0.1:${apiPort}/generate -H "Content-Type: application/json" -d "{\\"dir\\":\\"${selected.out}\\",\\"text\\":\\"Hello\\"}"`}</code></pre>
-                </>
-              )}
+              {apiRunning && <>
+                <p className="hint">{english?'Keep the token private. It changes on restart. Copy the PowerShell example first, then copy the token and paste it at the prompt.':'رمز الجلسة خاص ويتغير عند إعادة التشغيل. انسخ مثال PowerShell أولًا، ثم انسخ الرمز والصقه عند طلبه.'}</p>
+                <div className="row-actions">
+                  <Button size="sm" icon={Copy} onClick={async()=>{
+                    try { await api.localApi('copyToken'); toast(english?'Token copied':'نُسخ رمز الجلسة','success'); }
+                    catch {setApiRunning(false);toast('API offline','error');}
+                  }}>{english?'Copy token':'نسخ رمز الجلسة'}</Button>
+                  {selected?.out && <Button size="sm" variant="ghost" icon={Terminal} onClick={()=>void copy(command,'PowerShell')}>{english?'Copy PowerShell example':'نسخ مثال PowerShell'}</Button>}
+                </div>
+              </>}
             </Card>
             <Card>
               <CardHead title="كيف يعمل التصدير؟" icon={Rocket} />

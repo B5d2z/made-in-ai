@@ -538,26 +538,52 @@ const library = require('./electron/datasets')({
 });
 require('./electron/studio')({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun });
 let localApiProcess = null;
-ipcMain.handle('localApi', async (_event, action, payload = {}) => {
-  if (action === 'status') return { running: !!localApiProcess, port: localApiProcess?.port || null };
-  if (action === 'stop') {
-    if (localApiProcess) localApiProcess.kill();
-    localApiProcess = null;
-    return { running: false, port: null };
+function stopLocalApi() {
+  const child = localApiProcess;
+  localApiProcess = null;
+  child?.kill();
+}
+app.on('before-quit', stopLocalApi);
+ipcMain.handle('localApi', async (event, action, payload = {}) => {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw Error('Invalid window');
+  const status = () => ({running: !!localApiProcess?.ready, port: localApiProcess?.port || null});
+  if (action === 'status') return status();
+  if (action === 'stop') { stopLocalApi(); return status(); }
+  if (action === 'copyToken') {
+    if (!localApiProcess?.ready) throw Error('API offline');
+    require('electron').clipboard.writeText(localApiProcess.secret);
+    return status();
   }
-  if (action === 'start') {
-    if (localApiProcess) return { running: true, port: localApiProcess.port };
-    const port = Math.max(1024, Math.min(65535, Number(payload.port) || 8765));
-    const child = spawnPython([TRAINER, 'local-api', String(port)], {
-      ...(hfToken() ? { HF_TOKEN: hfToken() } : {}),
-      MIA_ALLOWED_ROOTS: [workspace(), userFile('models')].join(path.delimiter),
+  if (action !== 'start') throw Error('Unsupported action');
+  if (localApiProcess) return localApiProcess.started;
+  const port = Number(payload.port ?? 8765);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Invalid port');
+  const secret = require('node:crypto').randomBytes(32).toString('hex');
+  const child = spawnPython([TRAINER, 'local-api', String(port)], {
+    MIA_API_TOKEN: secret,
+    MIA_ALLOWED_ROOTS: [workspace(), userFile('models')].join(path.delimiter),
+  });
+  localApiProcess = child;
+  child.port = port;
+  child.secret = secret;
+  child.stderr.resume();
+  child.started = new Promise((resolve, reject) => {
+    const fail = () => {
+      clearTimeout(timer);
+      if (localApiProcess === child) localApiProcess = null;
+      reject(Error('API unavailable. Check Python and the selected port.'));
+    };
+    const timer = setTimeout(() => { child.kill(); fail(); }, 60000);
+    child.once('error', fail);
+    child.once('close', fail);
+    readLines(child.stdout, line => {
+      if (line !== 'MIA_API_READY' || localApiProcess !== child) return;
+      clearTimeout(timer);
+      child.ready = true;
+      resolve(status());
     });
-    child.port = port;
-    localApiProcess = child;
-    child.on('close', () => { if (localApiProcess === child) localApiProcess = null; });
-    return { running: true, port };
-  }
-  throw new Error('إجراء غير معروف');
+  });
+  return child.started;
 });
 const updates = require('./electron/updates');
 const canUpdate = !app.isPackaged && process.platform === 'win32';
