@@ -321,6 +321,9 @@ export function MetricsChart({ project }: { project: Project }) {
         {hovered && (
           <div className="mc-tooltip" dir="ltr">
             <strong>Step {hovered.step}</strong>
+            <small dir="auto">{(getLocale()==='en'?{
+              loss:'Lower loss means a closer fit. Compare with validation loss.',lr:'Optimizer step size',speed:'Throughput and validation accuracy',resources:'Device use at this step',rl:'Reward and divergence from the reference'
+            }:{loss:'انخفاض الخسارة يعني ملاءمة أفضل للبيانات. قارنها بخسارة التحقق.',lr:'حجم خطوة تحديث الأوزان',speed:'سرعة المعالجة ودقة التحقق',resources:'استهلاك الجهاز عند هذه الخطوة',rl:'المكافأة ومدى الاختلاف عن النموذج المرجعي'})[view]}</small>
             {hoverPrimary != null && (
               <span className="mc-tip-row"><i style={{ background: '#b19cff' }} />{primaryLabel}: <b>{formatVal(hoverPrimary, view)}</b></span>
             )}

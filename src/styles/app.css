@@ -4043,3 +4043,28 @@ html[dir="ltr"] .lucide-chevron-right {
   background: var(--success);
   flex: none;
 }
+
+:root{--status-ok:#79dfba;--status-warn:#edbe77;--status-fail:#ff979f;--status-info:#bcaaff;--panel-radius:16px;--panel-shadow:0 6px 22px #0002}
+.nav-item{transition:background-color .18s,color .18s,box-shadow .18s}
+.nav-item.active{box-shadow:inset 0 0 0 1px #bfaaff3d;background:linear-gradient(100deg,#b69afa18,#ffffff09)}
+.card{border-radius:var(--panel-radius);box-shadow:var(--panel-shadow)}
+.card:not(.no-pad){--panel-gap:16px}
+.page-head h1{line-height:1.4;font-weight:700}
+.hint,.sub,.empty p{line-height:1.75}
+.tag-success{color:var(--status-ok)}.tag-warning{color:var(--status-warn)}.tag-danger{color:var(--status-fail)}.tag-info{color:var(--status-info)}
+[dir=ltr],code,bdi{unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+.empty{padding-block:clamp(26px,5vh,60px);background:radial-gradient(ellipse at top,#a18cff0b,transparent 65%)}
+.empty p{max-width:54ch;margin-inline:auto}
+.mcp-diagnostics{display:grid;gap:8px;border:1px solid var(--line);border-radius:12px;padding:14px;font-size:.88em;line-height:1.6}
+.mcp-diagnostics span{color:var(--silver-2)}
+.workflow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:14px 0}
+.workflow button{border:1px solid var(--line);background:#ffffff03;border-radius:13px;padding:12px 6px;display:grid;justify-items:center;align-content:start;gap:8px;font:inherit;font-size:.83em;color:inherit;cursor:pointer}
+.workflow button[aria-current],.workflow button:hover{border-color:#bcaaff88;background:#bcaaff10}
+.workflow small{display:flex;align-items:center;gap:4px;font-size:.92em;color:var(--muted)}
+.workflow [data-done=true] small{color:var(--status-ok)}
+.workflow [aria-current] svg{color:var(--status-info)}
+.wf-detail{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 0}
+.wf-detail p{flex-basis:100%;margin:0;color:var(--silver-2)}
+@media(max-width:810px){.workflow{grid-template-columns:1fr}.workflow button{display:flex;align-items:center;gap:12px;padding:10px}.workflow small{margin-inline-start:auto}}
+@media(prefers-reduced-motion:no-preference){.workflow button,.tm .progress i{transition:background-color .2s,width .3s}.tm-hero,.workflow [aria-current]{animation:popIn .2s ease}}
+@media(prefers-reduced-motion:reduce){.nav-item,.workflow button,.tm .progress i{transition:none}}

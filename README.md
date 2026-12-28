@@ -48,11 +48,9 @@ The converter fills in each row locally without a model or API key. Review inval
 
 Follow training and validation loss, throughput, time remaining and memory use as the run progresses. Available metrics depend on the task and device. Set early stopping, request a checkpoint or resume a saved run. Compare answers from the base and trained models on the same prompt.
 
-[![Six local models with training curves and controls for testing and export](docs/screenshots/models.png)](docs/screenshots/models.png)
-
-| Review a training run | Compare runs in Arabic |
+| Live training | Compare runs |
 | --- | --- |
-| [![LoRA project with its loss curve, training settings, and example conversations](docs/screenshots/training.png)](docs/screenshots/training.png) | [![Right-to-left evaluation table comparing validation loss and perplexity across six projects](docs/screenshots/evaluation-ar.png)](docs/screenshots/evaluation-ar.png) |
+| [![Live training controls, sample and loss curve](docs/screenshots/training.png)](docs/screenshots/training.png) | [![Right-to-left evaluation table comparing validation loss and perplexity across six projects](docs/screenshots/evaluation-ar.png)](docs/screenshots/evaluation-ar.png) |
 
 *Screenshots use sample projects and simulated metrics. Select any image to view it at full size.*
 
@@ -63,6 +61,10 @@ Open **Local chat** and choose **Hugging Face**. Search for a Transformers text 
 Choose a Chat or Instruct model with a tokenizer and complete model weights. For GGUF, start Ollama and select a local GGUF file or download a single-file quantization in Local chat. Repositories that require custom Python code are unsupported. Gated models require access from the publisher. The size filters cover up to 120B parameters and beyond. Memory estimates are approximate.
 
 ## MCP
+
+Review dataset quality, architecture and the training plan before running a job. Monitor progress and compare results after training. The center shows the last successful client request and excludes the local connection test from client statistics.
+
+[![MCP Center and training plan](docs/screenshots/workflow.png)](docs/screenshots/workflow.png)
 
 **Available starting with 0.9.5.**
 

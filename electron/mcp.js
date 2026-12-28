@@ -49,7 +49,12 @@ module.exports = function register({ipcMain,windowOf}) {
   const host='127.0.0.1:38471';
   const trusted=e=>e.sender===windowOf()?.webContents && e.senderFrame===e.sender.mainFrame;
   let scope=null;
-  const status=()=>({scope,running:!!secret && !!server?.listening,control,url:'http://'+host+'/mcp'});
+  const modern='2026-07-28';
+  const versions=[modern,'2025-11-25','2025-06-18','2025-03-26'];
+  const empty=()=>({ok:0,failed:0,last:0,lastError:'',clientSeen:0});
+  let stats=empty();
+  const probe=randomUUID();
+  const status=()=>({stats:{...stats},scope,running:!!secret && !!server?.listening,control,url:'http://'+host+'/mcp'});
   function stop(){
     scope=null;
     secret=null;
@@ -94,16 +99,34 @@ module.exports = function register({ipcMain,windowOf}) {
       catch {pending.finish({error:'Window unavailable'})}
     });
   }
-  async function rpc(msg,send){
+  async function rpc(msg,send,headers){
     const {id,method,params={}}=msg||{};
-    const result=value=>send(200,{jsonrpc:'2.0',id,result:value});
+    const version=headers['mcp-protocol-version'];
+    const meta=params?._meta;
+    const declared=meta?.['io.modelcontextprotocol/protocolVersion'];
+    const current=declared!==undefined||headers['mcp-method']!==undefined&&!version||version===modern||method==='server/discover';
+    const invalid=(code,message,data)=>send(400,{jsonrpc:'2.0',id:id??null,error:{code,message,data}});
+    if(version&&!versions.includes(version))return invalid(-32022,'Unsupported protocol version',{supported:versions,requested:version});
+    if(current){
+      let name=headers['mcp-name'];
+      if(name?.startsWith('=?base64?')&&name.endsWith('?='))name=Buffer.from(name.slice(9,-2),'base64').toString('utf8');
+      if(!version||version!==declared||headers['mcp-method']!==method||
+        (method==='tools/call'&&(!name||name!==params?.name)))return invalid(-32020,'Header mismatch');
+      const client=meta?.['io.modelcontextprotocol/clientInfo'];
+      const caps=meta?.['io.modelcontextprotocol/clientCapabilities'];
+      if(version!==modern||!client?.name||typeof client.name!=='string'||typeof client.version!=='string'||!caps||typeof caps!=='object'||Array.isArray(caps))
+        return invalid(-32602,'Invalid request metadata');
+    }
+    const result=value=>send(200,{jsonrpc:'2.0',id,result:current?
+      {resultType:'complete',...(['tools/list','server/discover'].includes(method)?{ttlMs:0,cacheScope:'private'}:{}),...value}:value});
     const fail=(code,message)=>send(200,{jsonrpc:'2.0',id:id??null,error:{code,message}});
     if(msg?.jsonrpc!=='2.0'||typeof method!=='string') return fail(-32600,'Invalid request');
     if(id===undefined) return send(202);
-    if(method==='initialize'){
+    if(method==='server/discover')return result({supportedVersions:versions,capabilities:{tools:{}},serverInfo:{name:'made-in-ai',version:'0.9.5'}});
+    if(method==='initialize'&&!current){
       const supported=['2025-11-25','2025-06-18','2025-03-26'];
       return result({protocolVersion:supported.includes(params?.protocolVersion)?params.protocolVersion:supported[0],
-        capabilities:{tools:{}},serverInfo:{name:'made-in-ai',version:'1.0.0'}});
+        capabilities:{tools:{}},serverInfo:{name:'made-in-ai',version:'0.9.5'}});
     }
     if(method==='ping') return result({});
     const tools=catalog.filter(t=>(control||t.annotations.readOnlyHint)&&(!scope||Object.hasOwn(t.inputSchema.properties,'projectId')||['hardware','list_projects','list_datasets','dataset_report'].includes(t.name)));
@@ -120,7 +143,19 @@ module.exports = function register({ipcMain,windowOf}) {
     return result({isError:!!reply.error,content:[{type:'text',text:JSON.stringify(reply)}]});
   }
   async function handle(req,res,listener){
+    const local=req.headers['x-mia-probe']===probe;
+    const session=stats;
+    if(!local)session.last=Date.now();
     const send=(code,data)=>{
+      if(!local){
+        if(code>=400||data?.error||data?.result?.isError){
+          session.failed++;
+          session.lastError=data?.error?'RPC '+data.error.code:code>=400?'HTTP '+code:'Tool error';
+        }else{
+          session.ok++;
+          if(data?.result)session.clientSeen=Date.now();
+        }
+      }
       if(res.destroyed||res.headersSent)return;
       res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});
       res.end(data===undefined?undefined:JSON.stringify(data));
@@ -130,17 +165,28 @@ module.exports = function register({ipcMain,windowOf}) {
     if(auth.length!==secret.length||!timingSafeEqual(auth,secret)) return send(401);
     if(req.method!=='POST')return send(405);
     if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return send(415);
-    const version=req.headers['mcp-protocol-version'];
-    if(version&&!['2025-03-26','2025-06-18','2025-11-25'].includes(version))return send(400);
     try{
       let size=0;const chunks=[];
       for await(const chunk of req){size+=chunk.length;if(size>65536)return send(413);chunks.push(chunk)}
       if(listener!==server||!secret)return send(403);
-      await rpc(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))),send);
+      await rpc(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))),send,req.headers);
     }catch{send(400,{jsonrpc:'2.0',id:null,error:{code:-32700,message:'Invalid request'}})}
   }
   ipcMain.handle('mcp:manage',async(e,action,allow)=>{
     if(!trusted(e))throw Error('Window unavailable');
+    if(action==='test'){
+      if(!secret||!server?.listening)throw Error('Server offline');
+      const response=await fetch(status().url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(4000),
+        headers:{Authorization:secret.toString(),'Content-Type':'application/json',Accept:'application/json, text/event-stream',
+          'MCP-Protocol-Version':modern,'Mcp-Method':'server/discover','X-MIA-Probe':probe},
+        body:JSON.stringify({jsonrpc:'2.0',id:1,method:'server/discover',params:{_meta:{
+          'io.modelcontextprotocol/protocolVersion':modern,'io.modelcontextprotocol/clientInfo':{name:'mia-probe',version:'1'},
+          'io.modelcontextprotocol/clientCapabilities':{}
+        }}})});
+      const body=await response.json();
+      if(!response.ok||!body.result?.supportedVersions?.includes(modern))throw Error('Discovery failed');
+      return status();
+    }
     if(action==='scope'){
       if(scope||!control||!secret||pending||typeof allow!=='string'||!allow)throw Error('Enable control mode and wait for pending work.');
       scope=allow;
@@ -161,6 +207,7 @@ module.exports = function register({ipcMain,windowOf}) {
           current.listen(38471,'127.0.0.1',resolve);
         });
         if(server!==current){current.close();return status()}
+        stats=empty();
         secret=Buffer.from('Bearer '+randomBytes(32).toString('hex'));
         control=allow===true;
       }catch(err){stop();throw err}

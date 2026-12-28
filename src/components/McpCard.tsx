@@ -7,17 +7,19 @@ import { Button, Card, CardHead, Segmented, Tag } from './ui';
 
 export function McpCard({project}:{project?:{id:string;name:string}}={}) {
   const en=getLocale()==='en';
-  const [server,setServer]=useState({running:false,control:false,url:'',scope:null as string|null|undefined});
+  const [tested,setTested]=useState(false);
+  const [server,setServer]=useState<Awaited<ReturnType<NonNullable<typeof api.mcp>>>>({running:false,control:false,url:'',scope:null as string|null|undefined});
   const [mode,setMode]=useState<'read'|'control'>('read');
   const [busy,setBusy]=useState(true);
   const [error,setError]=useState('');
-  async function manage(action:'start'|'stop'|'status'|'copy') {
+  async function manage(action:'start'|'stop'|'status'|'copy'|'test') {
     if (!api.mcp) return;
-    setBusy(true);
+    setTested(false);setBusy(true);
     setError('');
     try {
       const next=await api.mcp(action,mode==='control');
       setServer({...next,scope:next.scope});
+      setTested(action==='test'&&next.running);
       setMode(next.control?'control':'read');
       if (action==='copy'&&next.running) toast(en?'Private MCP configuration copied':'نُسخت إعدادات الاتصال الخاصة','success');
     } catch {
@@ -25,11 +27,17 @@ export function McpCard({project}:{project?:{id:string;name:string}}={}) {
     } finally { setBusy(false); }
   }
   useEffect(()=>{void manage('status')},[]);
+  useEffect(()=>{
+    if(!server.running||busy)return;
+    const timer=setInterval(()=>void api.mcp?.('status').then(setServer).catch(()=>setError('MCP offline')),4000);
+    return ()=>clearInterval(timer);
+  },[server.running,busy]);
+  const stats=server.stats;
   if (!api.mcp) return null;
   return <Card>
     <CardHead icon={Plug} title={en?'Local MCP server':'خادم MCP المحلي'}
       hint={en?'Connect a trusted AI assistant while MADE IN AI is open.':'اربط مساعد ذكاء اصطناعي موثوقًا أثناء تشغيل MADE IN AI.'}
-      actions={<Tag tone={server.running?'success':'neutral'}>{server.running?(en?'Online':'يعمل'):(en?'Off':'متوقف')}</Tag>}/>
+      actions={<Tag tone={server.running?'success':'neutral'}>{server.running?(en?'Listening':'يستمع للاتصالات'):(en?'Off':'متوقف')}</Tag>}/>
     <div className="mia-mcp">
       {!server.running && <Segmented<'read'|'control'> value={mode} onChange={setMode} options={[
         {value:'read',label:en?'Read only':'قراءة فقط'},
@@ -53,6 +61,14 @@ export function McpCard({project}:{project?:{id:string;name:string}}={}) {
         try{const s=await api.mcp!('scope',project.id);setServer({...s,scope:s.scope})}catch{setError(en?'Wait for pending work':'انتظر انتهاء الطلب الحالي')}
       }}>{en?'Delegate this project':'تفويض هذا النموذج'} · {project.name}</Button>}
       {server.scope&&<Tag tone="warning">{en?'Delegated until server stops':'تفويض حتى إيقاف الخادم'} · {project?.id===server.scope?project.name:server.scope}</Tag>}
+      {server.running&&stats&&<section className="mcp-diagnostics">
+        <strong>{stats.clientSeen?(en?'Last successful client request':'آخر طلب عميل ناجح')+' · '+new Date(stats.clientSeen).toLocaleTimeString():(en?'No confirmed client activity':'لم يُرصد طلب ناجح من عميل')}</strong>
+        <span>{en?'Last request':'آخر طلب'} · <bdi>{stats.last?new Date(stats.last).toLocaleTimeString():'—'}</bdi></span>
+        <span>{en?'Succeeded':'ناجحة'} {stats.ok} · {en?'Failed':'فاشلة'} {stats.failed}</span>
+        {stats.lastError&&<span>{en?'Last error':'آخر خطأ'} · <bdi>{stats.lastError}</bdi></span>}
+        <Button size="sm" disabled={busy} onClick={()=>void manage('test')}>{en?'Test local connection':'اختبار الاتصال المحلي'}</Button>
+        {tested&&<span role="status">{en?'Local discovery passed':'نجح اختبار الخادم المحلي'}</span>}
+      </section>}
       {server.running && <>
         <div className="mia-mcp-address"><code dir="ltr">{server.url}</code>
           <Button size="sm" icon={Copy} disabled={busy} onClick={()=>void manage('copy')}>{en?'Copy configuration':'نسخ إعداد الاتصال'}</Button>

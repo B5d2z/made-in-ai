@@ -4,6 +4,12 @@ Open **Settings → General → Local MCP server** in Electron. Choose **Read on
 
 The endpoint is http://127.0.0.1:38471/mcp. A fresh bearer token is generated on every start. Keep the copied configuration private. Do not paste it into chat or commit it. Stop the server to revoke access. Reconnect with the new configuration after restarting. Browser requests with an Origin header are rejected.
 
+## Discovery and diagnostics
+
+The local endpoint supports [2026-07-28 discovery](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) and legacy initialization for 2025-11-25, 2025-06-18 and 2025-03-26. Modern requests carry protocol version, client info and client capabilities in `params._meta`, plus the [HTTP headers](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) for version, method and tool name where applicable. Discovery and tool lists are private with a zero TTL.
+
+**Listening** indicates the local port is open. **Test local connection** sends an authenticated discovery request. It does not increment client counters or confirm an external assistant is connected. Starting the server resets the counters.
+
 ## Read-only planning and comparison
 
 | Tool | Input | Result |
@@ -29,7 +35,7 @@ There are no tools for deleting files, arbitrary commands, reading secrets or up
 
 ## MCP Activity Center
 
-Choose MCP Center in the sidebar. Select a project and switch between data, architecture, training and evaluation. The center keeps the latest 100 request statuses in memory. It does not include raw tool arguments in the activity log. Up to eight recent text samples appear locally while monitoring a supported run.
+Choose MCP Center in the sidebar. Select a project and switch between data analysis, architecture, training plan, execution and evaluation. The plan uses library metadata and estimates scratch model memory. Architecture suggestions are editable starting points based on row count. Session summaries can include epochs, batch size, dataset IDs and the final run status. The center keeps the latest 100 request statuses in memory. It does not include raw tool arguments in the activity log. Up to eight recent text samples appear locally while monitoring a supported run.
 
 | Tool | Behavior |
 | --- | --- |

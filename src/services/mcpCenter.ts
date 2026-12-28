@@ -5,11 +5,12 @@ import { estimateScratch } from './training';
 export type Architecture={layers:number;hidden:number;heads:number;ctx:number};
 export type Proposal={topic?:string;repo?:string;count:number};
 export type Plan={projectId:string;epochs:number;batch:number;datasetIds:string[];skipPrevious:boolean;blockers:string[];rows:number};
-type Entry={key:string;name:string;projectId?:string;at:number;status:string};
+export type Summary={epochs?:number;batch?:number;datasets?:string[];count?:number;action?:string;rate?:number;outcome?:string};
+type Entry={summary?:Summary;key:string;name:string;projectId?:string;at:number;status:string};
 type Center={events:Entry[];plans:Record<string,Plan>;proposal?:Proposal};
 export const useCenter=create<Center>(()=>({events:[],plans:{}}));
-export function record(key:string,name:string,projectId?:string,status='running'){
-  useCenter.setState(s=>({events:[{key,name,projectId,at:Date.now(),status},...s.events.filter(x=>x.key!==key)].slice(0,100)}));
+export function record(key:string,name:string,projectId?:string,status='running',summary?:Summary){
+  useCenter.setState(s=>({events:[{key,name,projectId,at:s.events.find(e=>e.key===key)?.at??Date.now(),status,summary},...s.events.filter(x=>x.key!==key)].slice(0,100)}));
 }
 export function architecture(p:Project):Architecture{
   const {layers=6,hidden=256,heads=4,ctx=256}=p.cfg;
