@@ -163,30 +163,41 @@ export function TrainMonitor({ project, hideSample=false }: { project: Project; 
       : ['السرعة (عينة/ث)', m?.sps ? m.sps.toFixed(1) : '—'],
   ];
 
-  const details: Array<[string, string]> = [
-    ['الدورة', m?.epoch ? `${m.epoch} / ${epochsTotal ?? '—'}` : '—'],
-    ...(m?.params != null ? [['المعاملات', formatParams(m.params)] as [string, string]] : []),
-    ...(m?.trainable_params != null ? [['القابلة للتدريب', formatParams(m.trainable_params)] as [string, string]] : []),
-    ...(m?.lr != null ? [['معدل التعلم', m.lr < 0.001 ? m.lr.toExponential(2) : m.lr.toFixed(5)] as [string, string]] : []),
-    ...(m?.grad_norm != null ? [['Gradient Norm', m.grad_norm.toFixed(3)] as [string, string]] : []),
-    ...(m?.batch_size != null ? [['حجم الدفعة', String(m.batch_size)] as [string, string]] : []),
-    ...(m?.ctx != null ? [['طول السياق', formatNumber(m.ctx)] as [string, string]] : []),
-    ...(m?.best_loss != null ? [['أقل خسارة تدريب', m.best_loss.toFixed(4)] as [string, string]] : []),
-    ...(m?.best_val_loss != null ? [['أقل خسارة تحقق', m.best_val_loss.toFixed(4)] as [string, string]] : []),
-    ...(m?.best_step ? [['أفضل خطوة', `#${formatNumber(m.best_step)}`] as [string, string]] : []),
-    ...(m?.samples ? [['العينات المعالجة', formatNumber(m.samples)] as [string, string]] : []),
-    ...(m?.tokens ? [['التوكنات المعالجة', formatNumber(m.tokens)] as [string, string]] : []),
-    ...(m?.data_bytes ? [['حجم البيانات', formatBytes(m.data_bytes)] as [string, string]] : []),
-    ...(m?.last_checkpoint_step ? [['آخر نقطة حفظ', `#${formatNumber(m.last_checkpoint_step)}`] as [string, string]] : []),
-    ['المنقضي', formatDuration(m?.elapsed)],
-    ...(m?.vram ? [['VRAM', `${formatBytes(m.vram)} / ${formatBytes(m.vram_total || 0)}`] as [string, string]] : []),
-    ...(m?.ram ? [['RAM', formatBytes(m.ram)] as [string, string]] : []),
-    ...(m?.gpu_temp != null ? [['حرارة GPU', `${m.gpu_temp}°C`] as [string, string]] : []),
-    ...(m?.gpu_power != null ? [['طاقة GPU', `${m.gpu_power}W`] as [string, string]] : []),
-    ...(m?.reward != null ? [['متوسط المكافأة', m.reward.toFixed(4)] as [string, string]] : []),
-    ...(m?.kl != null ? [['KL', m.kl.toFixed(4)] as [string, string]] : []),
-    ...(m?.policy_loss != null ? [['خسارة السياسة', m.policy_loss.toFixed(4)] as [string, string]] : []),
-    ...(m?.response_length != null ? [['طول الإجابة', m.response_length.toFixed(1)] as [string, string]] : []),
+  const en = getLocale()==='en';
+  const groups: {title:string;rows:[string,string][]}[] = [
+    {title:en?'Progress and data':'التقدم والبيانات',rows:[
+        ['الدورة', m?.epoch ? `${m.epoch} / ${epochsTotal ?? '—'}` : '—'],
+        ...(m?.samples ? [['العينات المعالجة', formatNumber(m.samples)] as [string, string]] : []),
+        ...(m?.tokens ? [['التوكنات المعالجة', formatNumber(m.tokens)] as [string, string]] : []),
+        ...(m?.data_bytes ? [['حجم البيانات', formatBytes(m.data_bytes)] as [string, string]] : []),
+        ...(m?.last_checkpoint_step ? [['آخر نقطة حفظ', `#${formatNumber(m.last_checkpoint_step)}`] as [string, string]] : []),
+        ['المنقضي', formatDuration(m?.elapsed)],
+    ]},
+    {title:en?'Model settings':'إعدادات النموذج',rows:[
+        ...(m?.params != null ? [['المعاملات', formatParams(m.params)] as [string, string]] : []),
+        ...(m?.trainable_params != null ? [['القابلة للتدريب', formatParams(m.trainable_params)] as [string, string]] : []),
+        ...(m?.batch_size != null ? [['حجم الدفعة', String(m.batch_size)] as [string, string]] : []),
+        ...(m?.ctx != null ? [['طول السياق', formatNumber(m.ctx)] as [string, string]] : []),
+    ]},
+    {title:en?'Training performance':'أداء التدريب',rows:[
+        ...(m?.lr != null ? [['معدل التعلم', m.lr < 0.001 ? m.lr.toExponential(2) : m.lr.toFixed(5)] as [string, string]] : []),
+        ...(m?.grad_norm != null ? [['Gradient Norm', m.grad_norm.toFixed(3)] as [string, string]] : []),
+        ...(m?.best_loss != null ? [['أقل خسارة تدريب', m.best_loss.toFixed(4)] as [string, string]] : []),
+        ...(m?.best_val_loss != null ? [['أقل خسارة تحقق', m.best_val_loss.toFixed(4)] as [string, string]] : []),
+        ...(m?.best_step ? [['أفضل خطوة', `#${formatNumber(m.best_step)}`] as [string, string]] : []),
+    ]},
+    {title:en?'Hardware':'موارد الجهاز',rows:[
+        ...(m?.vram ? [['VRAM', `${formatBytes(m.vram)} / ${formatBytes(m.vram_total || 0)}`] as [string, string]] : []),
+        ...(m?.ram ? [['RAM', formatBytes(m.ram)] as [string, string]] : []),
+        ...(m?.gpu_temp != null ? [['حرارة GPU', `${m.gpu_temp}°C`] as [string, string]] : []),
+        ...(m?.gpu_power != null ? [['طاقة GPU', `${m.gpu_power}W`] as [string, string]] : []),
+    ]},
+    {title:en?'Reinforcement learning':'التعلم المعزز',rows:[
+        ...(m?.reward != null ? [['متوسط المكافأة', m.reward.toFixed(4)] as [string, string]] : []),
+        ...(m?.kl != null ? [['KL', m.kl.toFixed(4)] as [string, string]] : []),
+        ...(m?.policy_loss != null ? [['خسارة السياسة', m.policy_loss.toFixed(4)] as [string, string]] : []),
+        ...(m?.response_length != null ? [['طول الإجابة', m.response_length.toFixed(1)] as [string, string]] : []),
+    ]},
   ];
 
   return (
@@ -209,13 +220,21 @@ export function TrainMonitor({ project, hideSample=false }: { project: Project; 
       <div className="tm-main">
         {main.map(([label, value]) => <div key={label}><span className="tm-label">{label}</span><b dir="ltr">{value}</b></div>)}
       </div>
-      <dl className="tm-details">
-        {details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd dir="ltr">{value}</dd></div>)}
-      </dl>
       {!hideSample && live && m?.sample && <TrainingSample text={m.sample} />}
       {(project.loss.length > 1 || (m?.series?.length || 0) > 1) && (
         <MetricsChart project={project} />
       )}
+      <details className="tm-more">
+        <summary>{en?'Training details':'تفاصيل التدريب'}</summary>
+        <div className="tm-sections">
+          {groups.filter(g=>g.rows.length).map(g=><section key={g.title}>
+            <strong>{g.title}</strong>
+            <dl className="tm-details">
+              {g.rows.map(([label,value])=><div key={label}><dt>{label}</dt><dd dir="ltr">{value}</dd></div>)}
+            </dl>
+          </section>)}
+        </div>
+      </details>
     </div>
   );
 }
