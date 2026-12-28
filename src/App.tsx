@@ -7,6 +7,7 @@ import { UpdateHost } from './components/Updates';
 import { useNotifyStore } from './store/useNotifyStore';
 import { Sidebar } from './components/Sidebar';
 import { Tour } from './components/Tour';
+import { McpApproval } from './components/McpApproval';
 import { HfPickerModal } from './components/HfPickerModal';
 import { Button, ConfirmHost, Spinner, Toasts } from './components/ui';
 import { BRAND } from './shared/catalog';
@@ -139,6 +140,7 @@ function Shell() {
         </Suspense>
       </main>
       <UpdateHost />
+      <McpApproval />
       <Toasts />
       <HfPickerModal />
       <ConfirmHost />

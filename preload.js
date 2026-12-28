@@ -11,6 +11,8 @@ const subscribe = (channel, callback) => {
 
 contextBridge.exposeInMainWorld('madeinai', {
   mcp: (action, control) => invoke('mcp:manage', action, control),
+  onMcpPrompt: callback => subscribe('mcp:prompt',callback),
+  decideMcp: (key,allowed) => ipcRenderer.send('mcp:decision',key,allowed),
   approveMcp: (key, message, accept, cancel) => invoke('mcp:approve', key, message, accept, cancel),
   onMcp: callback => subscribe('mcp:call', async request => {
     let result;

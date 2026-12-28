@@ -59,14 +59,26 @@ module.exports = function register({ipcMain,windowOf}) {
     server?.closeAllConnections();
     server=null;
   }
-  ipcMain.handle('mcp:approve',async(e,key,message,accept,cancel)=>{
-    if(!trusted(e)||!control||pending?.key!==key)return false;
+  ipcMain.handle('mcp:approve',async(e,key,message)=>{
+    if(!trusted(e)||!control||pending?.key!==key||pending.decide)return false;
     if(scope&&pending.scope===scope&&pending.projectId===scope)return true;
-    const answer=await require('electron').dialog.showMessageBox(windowOf(),{
-      type:'question',title:'MADE IN AI · MCP',message:'MCP · '+pending.name,detail:message,
-      buttons:[cancel,accept],defaultId:0,cancelId:0,noLink:true
+    const job=pending, win=windowOf();
+    const allowed=await new Promise(resolve=>{
+      job.decide=choice=>{
+        job.decide=null;
+        resolve(choice===true);
+        if(!win.isDestroyed()){
+          win.flashFrame(false);
+          if(!win.webContents.isDestroyed()) win.webContents.send('mcp:prompt',null);
+        }
+      };
+      if(!win.isFocused())win.flashFrame(true);
+      win.webContents.send('mcp:prompt',{key,name:job.name,projectId:job.projectId,message,expires:job.expires});
     });
-    return answer.response===1&&control&&pending?.key===key;
+    return allowed&&control&&pending===job&&Date.now()<job.expires;
+  });
+  ipcMain.on('mcp:decision',(e,key,allowed)=>{
+    if(trusted(e)&&pending?.key===key)pending.decide?.(allowed);
   });
   ipcMain.on('mcp:result',(e,{key,result})=>{
     if(trusted(e)&&pending?.key===key) pending.finish(result);
@@ -77,7 +89,7 @@ module.exports = function register({ipcMain,windowOf}) {
     return new Promise(resolve=>{
       const key=randomUUID();
       const timer=setTimeout(()=>pending?.finish({error:'Timed out. Check project state before retrying.'}),120000);
-      pending={key,name,scope,projectId:args.projectId,finish(result){clearTimeout(timer);pending=null;resolve(result)}};
+      pending={key,name,scope,projectId:args.projectId,expires:Date.now()+120000,finish(result){clearTimeout(timer);pending=null;resolve(result);this.decide?.(false)}};
       try {win.webContents.send('mcp:call',{key,name,args,scope})}
       catch {pending.finish({error:'Window unavailable'})}
     });
