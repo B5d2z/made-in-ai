@@ -14,6 +14,8 @@ import { formatDate, formatNumber } from '../shared/utils';
 import { useAppStore } from '../store/useAppStore';
 import { askConfirm, toast } from '../store/useUiStore';
 
+const damaged=(name:string)=>/[?؟]{3,}|\uFFFD/.test(name);
+const displayName=(item:DatasetMeta)=>damaged(item.name)?[KIND_LABEL[item.kind],formatNumber(item.rows),item.id.slice(-5)].join(' · '):item.name;
 let adopting = false;
 async function adoptLegacy() {
   if (adopting) return;
@@ -49,7 +51,7 @@ export function Datasets() {
   useEffect(() => { void refresh().then(adoptLegacy); }, [refresh]);
 
   const shown = useMemo(() => items.filter((item) => (filter === 'all' || (filter === 'bank' || filter === 'test' ? item.kind === filter : item.kind === 'train' && (item.category || 'unknown') === filter))
-    && item.name.toLowerCase().includes(query.trim().toLowerCase())), [items, filter, query]);
+    && displayName(item).toLowerCase().includes(query.trim().toLowerCase())), [items, filter, query]);
 
   const act = async (label: string, work: (progress: (p: { percent?: number }) => void) => Promise<unknown>) => {
     setTask({ label, percent: 0 });
@@ -76,6 +78,7 @@ export function Datasets() {
     apply: (count) => act('اختيار', () => runJob('sample', { id: item.id, count: Math.max(1, Number(count) || 1), name: `${item.name} (${count})` })),
   });
 
+  if(viewing)return <DatasetViewer dataset={{...(items.find(d=>d.id===viewing.id)||viewing),name:displayName(viewing)}} onClose={()=>setViewing(null)}/>;
   return (
     <div className="page-inner datasets-page">
       <div className="page-head">
@@ -135,9 +138,10 @@ export function Datasets() {
                   onChange={() => setSelected(selected.includes(item.id) ? selected.filter((x) => x !== item.id) : [...selected, item.id])} />
                 <div className="lib-main">
                   <div className="lib-title">
-                    <b title={item.name}><bdi>{item.name}</bdi></b>
+                    <b title={displayName(item)}><bdi>{displayName(item)}</bdi></b>
+                    {damaged(item.name)&&<Button size="sm" icon={Pencil} onClick={()=>setNaming({title:'تصحيح اسم المجموعة',value:displayName(item),apply:name=>act('حفظ',()=>api.datasets('rename',{id:item.id,name}))})}>تصحيح الاسم</Button>}
                     <Tag tone="silver">{item.kind === 'train' ? CATEGORY_LABEL[item.category || 'unknown'] : KIND_LABEL[item.kind]}</Tag>
-                    <Tag tone={item.status === 'warnings' ? 'warning' : 'success'}>{item.status === 'cleaned' ? `نُظّفت · استُبعد ${formatNumber(item.invalid)}` : 'تم التحقق'}</Tag>
+                    <Tag tone={item.status === 'warnings' ? 'warning' : 'success'}>{item.status === 'cleaned' ? `نُظّفت · استُبعد ${formatNumber(item.invalid)}` : item.status==='warnings'?'تنبيهات':'تم التحقق'}</Tag>
                   </div>
                   <span className="wz-meta">
                     <bdi>{`${formatNumber(item.rows)} ${item.kind === 'train' ? 'سجل' : 'سؤال'}`}</bdi>
@@ -152,14 +156,15 @@ export function Datasets() {
                 <div className="lib-actions">
                   {item.kind === 'train' && <Button size="sm" variant="primary" icon={PlusCircle} onClick={() => navigate('/new', { state: { datasetId: item.id } })}>استخدام في مشروع</Button>}
                   {item.kind === 'bank' && <Button size="sm" variant="primary" icon={Bot} onClick={() => setGenerating(item)}>توليد بيانات تدريب</Button>}
+                  <details className="lib-tools"><summary>إدارة</summary><div className="row-actions">
                   <Button size="sm" variant="ghost" icon={ClipboardList} aria-label="التفاصيل والتقرير" title="التفاصيل والتقرير" onClick={() => setDetail(item.id)} />
-                  <Button size="sm" variant="ghost" icon={Eye} aria-label="عرض وتعديل" title="عرض وتعديل" onClick={() => setViewing(item)} />
+                  <Button size="sm" variant="ghost" icon={Eye} aria-label="عرض وتعديل" title="عرض وتعديل" onClick={() => setViewing(item)}>معاينة</Button>
                   {item.kind !== 'train' && <Button size="sm" variant="ghost" icon={Shuffle} aria-label="اختيار عدد" title="اختيار عدد" onClick={() => pickSample(item)} />}
                   <Button size="sm" variant="ghost" icon={CopyMinus} aria-label="إزالة التكرارات" title="إزالة التكرارات" onClick={() => void act('إزالة التكرارات', (p) => runJob('dedupe', { id: item.id }, p))} />
                   <Button size="sm" variant="ghost" icon={Download} aria-label="تصدير JSONL" title="تصدير JSONL" onClick={() => void exportOne(item)} />
                   <Button size="sm" variant="ghost" icon={Pencil} aria-label="إعادة تسمية" title="إعادة تسمية"
                     onClick={() => setNaming({ title: 'إعادة تسمية', value: item.name, apply: (name) => act('حفظ', () => api.datasets('rename', { id: item.id, name })) })} />
-                  <Button size="sm" variant="ghost" icon={Trash2} className="btn-danger-ghost" aria-label="حذف" title="حذف" onClick={() => remove(item)} />
+                  <Button size="sm" variant="ghost" icon={Trash2} className="btn-danger-ghost" aria-label="حذف" title="حذف" onClick={() => remove(item)} /></div></details>
                 </div>
               </article>
             ))}
@@ -169,11 +174,11 @@ export function Datasets() {
 
       {detail && items.some((d) => d.id === detail) && <DatasetDetails dataset={items.find((d) => d.id === detail)!} onClose={() => setDetail(null)} />}
       {wizard && <DataWizard {...wizard} onClose={() => setWizard(null)} />}
-      {viewing && <DatasetViewer dataset={items.find((d) => d.id === viewing.id) || viewing} onClose={() => setViewing(null)} />}
+
       {generating && <GenerateFromBank bank={generating} onClose={() => setGenerating(null)} />}
       {naming && (
         <Modal open width={460} title={naming.title} onClose={() => setNaming(null)} footer={
-          <Button variant="primary" onClick={() => { const current = naming; setNaming(null); void current.apply(current.value.trim()); }}>تأكيد</Button>
+          <Button variant="primary" disabled={!naming.value.trim()||damaged(naming.value)} onClick={() => { const current = naming; setNaming(null); void current.apply(current.value.trim()); }}>تأكيد</Button>
         }>
           <Field><Input autoFocus value={naming.value} onChange={(e) => setNaming({ ...naming, value: e.target.value })} /></Field>
         </Modal>

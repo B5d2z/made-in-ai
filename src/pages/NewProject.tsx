@@ -1,3 +1,4 @@
+import { ScratchSpeed } from '../components/ScratchSpeed';
 import { logoPng } from '../services/logo';
 import { Select } from '../components/Controls';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -204,7 +205,7 @@ export function NewProject() {
   const usableList = useMemo(() => usableProviders(providers), [providers]);
   const docCount = form.ragDocs.length;
   const needsDocsInStep3 = !isMedia && !isDetect && form.method === 'rag';
-  const scratchEstimate = useMemo(() => estimateScratch(form.scratch.layers, form.scratch.hidden, form.scratch.ctx, form.scratch.batch), [form.scratch]);
+  const scratchEstimate = useMemo(() => estimateScratch(form.scratch.layers, form.scratch.hidden, form.scratch.ctx, form.scratch.batch, form.scratch.encoding==='bpe'?4096:256), [form.scratch]);
 
   const setMethod = (method: NewProjectForm['method']) => {
     setForm((current) => ({ ...current, method }));
@@ -262,6 +263,7 @@ export function NewProject() {
   };
 
   const validateStep0 = (): boolean => {
+    if(/[?؟]{3,}|\uFFFD/.test(form.name)){toast('اسم المشروع غير مقروء، أعد كتابته','error');return false;}
     if (!form.name.trim()) { toast('أدخل اسم المشروع أولاً.', 'error'); return false; }
     if (idError) { toast(idError, 'error'); return false; }
     return true;
@@ -764,6 +766,7 @@ export function NewProject() {
 
                 {form.method === 'scratch' && (
                   <>
+                    <ScratchSpeed cfg={{...form.scratch,engine:form.engine}} patch={patchScratch}/>
                     <div className="scratch-estimate">
                       <div><small>حجم النموذج (تقديري)</small><b>{scratchEstimate.paramsLabel}</b></div>
                       <div><small>ذاكرة تقديرية</small><b dir="ltr">~{scratchEstimate.memoryGB} GB</b></div>

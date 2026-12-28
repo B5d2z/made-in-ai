@@ -5,9 +5,9 @@ import { getLocale } from '../i18n';
 import { toast } from '../store/useUiStore';
 import { Button, Card, CardHead, Segmented, Tag } from './ui';
 
-export function McpCard() {
+export function McpCard({project}:{project?:{id:string;name:string}}={}) {
   const en=getLocale()==='en';
-  const [server,setServer]=useState({running:false,control:false,url:''});
+  const [server,setServer]=useState({running:false,control:false,url:'',scope:null as string|null|undefined});
   const [mode,setMode]=useState<'read'|'control'>('read');
   const [busy,setBusy]=useState(true);
   const [error,setError]=useState('');
@@ -17,7 +17,7 @@ export function McpCard() {
     setError('');
     try {
       const next=await api.mcp(action,mode==='control');
-      setServer(next);
+      setServer({...next,scope:next.scope});
       setMode(next.control?'control':'read');
       if (action==='copy'&&next.running) toast(en?'Private MCP configuration copied':'نُسخت إعدادات الاتصال الخاصة','success');
     } catch {
@@ -35,7 +35,7 @@ export function McpCard() {
         {value:'read',label:en?'Read only':'قراءة فقط'},
         {value:'control',label:en?'Ask before actions':'تحكم بموافقتي'}
       ]}/>}
-      <div className="hint">{mode==='read'
+      <div className="hint">{server.scope?(en?'Project tools are approved for this session. Stop the server to revoke.':'أدوات هذا المشروع مفوّضة في الجلسة الحالية. أوقف الخادم لإلغاء التفويض.'):mode==='read'
         ? (en?'Share project names, dataset metadata, hardware and training metrics.':'مشاركة أسماء المشاريع ومعلومات مجموعات البيانات والجهاز ومؤشرات التدريب.')
         : (en?'Also allow project creation, training controls and model queries. Each action needs your approval.':'السماح أيضًا بإنشاء المشاريع والتحكم بالتدريب وسؤال النماذج. يتطلب كل إجراء موافقتك.')}</div>
       <details className="hub-extra">
@@ -48,6 +48,11 @@ export function McpCard() {
           <li>{en?'Compare recorded results across my projects.':'قارن النتائج المسجلة لمشاريعي.'}</li>
         </ul>
       </details>
+      {server.running&&server.control&&project&&!server.scope&&<Button onClick={async()=>{
+        if(!confirm((en?'Allow MCP to manage training and add data without further prompts until server stop? ':'تفويض المساعد بإدارة التدريب وإضافة البيانات دون تأكيدات حتى إيقاف الخادم؟ ')+project.name))return;
+        try{const s=await api.mcp!('scope',project.id);setServer({...s,scope:s.scope})}catch{setError(en?'Wait for pending work':'انتظر انتهاء الطلب الحالي')}
+      }}>{en?'Delegate this project':'تفويض هذا النموذج'} · {project.name}</Button>}
+      {server.scope&&<Tag tone="warning">{en?'Delegated until server stops':'تفويض حتى إيقاف الخادم'} · {project?.id===server.scope?project.name:server.scope}</Tag>}
       {server.running && <>
         <div className="mia-mcp-address"><code dir="ltr">{server.url}</code>
           <Button size="sm" icon={Copy} disabled={busy} onClick={()=>void manage('copy')}>{en?'Copy configuration':'نسخ إعداد الاتصال'}</Button>

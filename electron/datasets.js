@@ -30,6 +30,7 @@ module.exports = ({ ipcMain, dialog, BrowserWindow, spawnPython, script, workspa
     fs.mkdirSync(root(), { recursive: true });
     fs.mkdirSync(cache(), { recursive: true });
     const argsFile = path.join(os.tmpdir(), `mia-job-${process.pid}-${job}.json`);
+    if(/[?؟]{3,}|\uFFFD/.test(args.name||'')) throw Error('اسم البيانات غير مقروء. أعد إرساله بترميز UTF-8');
     fs.writeFileSync(argsFile, JSON.stringify({ ...args, root: root(), cache: cache(), job }));
     const token = hfToken();
     const child = spawnPython([script, command, argsFile], token ? { HF_TOKEN: token } : {});

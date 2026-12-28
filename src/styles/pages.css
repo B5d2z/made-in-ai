@@ -5581,3 +5581,13 @@
   padding: 6px 8px;
   text-align: start;
 }
+
+.dataset-preview .wz-rows{max-height:none;overflow:visible}
+.dataset-preview .wz-row{align-items:start;height:auto;text-align:start;white-space:normal;padding:18px}
+.preview-fields{display:grid;gap:12px;min-width:0;flex:1}
+.preview-fields>span{display:grid;grid-template-columns:minmax(72px,16%) minmax(0,1fr);gap:12px;line-height:1.8;overflow-wrap:anywhere}
+.preview-fields b{color:var(--muted)}
+.lib-tools summary{cursor:pointer;font-size:13px;padding:8px}
+.lib-tools[open]{flex-basis:100%}
+.lib-tools .row-actions{flex-wrap:wrap}
+.datasets-page .lib-row{padding:18px;gap:16px}

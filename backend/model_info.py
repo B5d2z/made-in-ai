@@ -105,7 +105,7 @@ def _load_saved(c, out):
     if method in ("scratch", "rl") and (out / "model.pt").is_file():
         ck = torch.load(out / "model.pt", map_location="cpu", weights_only=False)
         from trainer import make_gpt
-        model = make_gpt()(*ck["cfg"])
+        model = make_gpt()(*ck["cfg"], ck["sd"]["emb.weight"].shape[0])
         model.load_state_dict(ck["sd"])
         total, trainable, rows = _count_module(model)
         return {
@@ -116,9 +116,9 @@ def _load_saved(c, out):
             "adapter_params": 0,
             "layers": rows,
             "cfg": ck.get("cfg"),
-            "vocab": 256,
+            "vocab": model.emb.num_embeddings,
             "ctx": ck["cfg"][3] if isinstance(ck.get("cfg"), (list, tuple)) and len(ck["cfg"]) > 3 else c.get("ctx"),
-            "tokenizer": "byte-level",
+            "tokenizer": "BPE" if ck.get("tokenizer") else "byte-level",
         }
     if method in ("image", "audio") and (out / "classifier.pt").is_file():
         ck = torch.load(out / "classifier.pt", map_location="cpu", weights_only=True)

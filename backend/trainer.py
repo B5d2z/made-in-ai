@@ -397,6 +397,8 @@ class Meter:
                 extra.update(self.gpu_cache)
         except ImportError:
             pass
+        if hasattr(self,"profile"):
+            extra["profile"] = {k:round(v,3) if isinstance(v,float) else v for k,v in self.profile.items()}
         pt = {"step": step, "loss": loss_r}
         for k in ("val_loss", "lr", "grad_norm", "tps", "sps", "ram", "vram", "gpu_temp", "gpu_power", "reward", "kl", "policy_loss", "response_length"):
             if k in extra:
@@ -429,6 +431,8 @@ def save_checkpoint(c, model, tok, extra):
 def save_meta(c, extra):
     json.dump({"method": c["method"], **extra}, open(os.path.join(c["out"], "meta.json"), "w", encoding="utf-8"))
 
+import scratch_performance as perf
+
 def make_gpt():
     import torch, torch.nn as nn, torch.nn.functional as F
 
@@ -447,18 +451,18 @@ def make_gpt():
             return x + s.ff(s.l2(x))
 
     class GPT(nn.Module):
-        def __init__(s, L, H, nh, ctx):
+        def __init__(s, L, H, nh, ctx, vocab=256):
             super().__init__()
-            s.ctx = ctx; s.emb = nn.Embedding(256, H); s.pos = nn.Embedding(ctx, H)
+            s.ctx = ctx; s.emb = nn.Embedding(vocab, H); s.pos = nn.Embedding(ctx, H)
             s.blocks = nn.ModuleList([Block(H, nh) for _ in range(L)]); s.ln = nn.LayerNorm(H)
-            s.head = nn.Linear(H, 256, bias=False)
+            s.head = nn.Linear(H, vocab, bias=False)
 
         def forward(s, x, y=None):
             h = s.emb(x) + s.pos(torch.arange(x.shape[1], device=x.device))
             for b in s.blocks:
                 h = b(h)
             lo = s.head(s.ln(h))
-            return lo, (F.cross_entropy(lo.reshape(-1, 256), y.reshape(-1)) if y is not None else None)
+            return lo, (F.cross_entropy(lo.reshape(-1, lo.shape[-1]), y.reshape(-1)) if y is not None else None)
 
     return GPT
 
@@ -481,6 +485,7 @@ def optimizer_step(c, parameters, lr):
         from accelerate import Accelerator
         accelerator = Accelerator(mixed_precision="no")
         opt = accelerator.prepare_optimizer(opt, device_placement=not hybrid)
+    scaler = torch.amp.GradScaler("cuda", init_scale=1024) if c.get("_half") else None
     def update(loss):
         flag = os.path.join(c["out"], ".paused")
         if os.path.isfile(flag) and not stopping(c):
@@ -512,7 +517,11 @@ def optimizer_step(c, parameters, lr):
             accelerator.backward(loss)
             norm_val = accelerator.clip_grad_norm_(params, 1.0)
         else:
-            loss.backward()
+            if scaler:
+                scaler.scale(loss).backward()
+                scaler.unscale_(opt)
+            else:
+                loss.backward()
             norm_val = torch.nn.utils.clip_grad_norm_(params, 1.0)
         try:
             update.grad_norm = float(norm_val.item() if hasattr(norm_val, "item") else norm_val)
@@ -521,13 +530,23 @@ def optimizer_step(c, parameters, lr):
         if hybrid:
             for cpu, gpu in zip(weights, params):
                 cpu.grad = gpu.grad.detach().float().cpu() if gpu.grad is not None else None
-        opt.step()
+        if scaler:
+            before = scaler.get_scale()
+            scaler.step(opt)
+            scaler.update()
+            if scaler.get_scale() < before:
+                update.skipped = True
+                return
+            update.skipped = False
+        else:
+            opt.step()
         if hybrid:
             with torch.no_grad():
                 for cpu, gpu in zip(weights, params):
                     gpu.copy_(cpu)
         if getattr(update, "scheduler", None) is not None:
             update.scheduler.step()
+    update.scaler = scaler
     update.opt = opt
     update.grad_norm = 0.0
     update.paused_total = 0.0
@@ -564,8 +583,8 @@ def expand(model, ck, dims):
                 layer.weight.zero_()
                 layer.bias.zero_()
 
-def record_at(corpus, start):
-    chunk = bytes(corpus[max(0, start - 600):start + 1800]).decode("utf-8", "ignore")
+def record_at(corpus, start, tok=None):
+    chunk = perf.decode(tok, corpus[max(0,start-600):start+1800].tolist())
     mark = "### المستخدم:"
     at = chunk.find(mark)
     if at < 0:
@@ -585,52 +604,89 @@ def train_scratch(c):
     if not parts:
         raise ValueError("لا توجد بيانات تدريب صالحة")
     train_file, eval_file = [os.path.join(c["out"], ".cache", n) for n in ("corpus.bin", "eval.bin")]
+    began_at = time.perf_counter()
+    mode = c.get("performance", "manual")
+    smart = mode != "manual"
+    source = c["out"] if c.get("resume") else c.get("growFrom")
+    saved = torch.load(os.path.join(source, "model.pt"), map_location="cpu", weights_only=True) if source else None
+    ck = saved if c.get("resume") else None
+    tok = perf.codec(saved.get("tokenizer")) if saved else None
+    if saved is None and c.get("encoding") == "bpe":
+        def training_text():
+            remaining = 16000000
+            for _, indices in parts:
+                for i, text in enumerate(texts_of(c, indices)):
+                    if stopping(c) or remaining <= 0:
+                        return
+                    if i % 10 != 9:
+                        sample = (text + "\n\n")[:remaining]
+                        remaining -= len(sample)
+                        yield sample
+        emit("log", msg="Training byte-level BPE on the training split")
+        tok = perf.train_codec(training_text())
+    vocab = tok.get_vocab_size() if tok else 256
+    serialized = tok.to_str() if tok else None
+    dtype = np.uint16 if tok else np.uint8
     bounds, position = [], 0
     with open(train_file, "wb") as f, open(eval_file, "wb") as held:
         for name, indices in parts:
             began = position
             for i, text in enumerate(texts_of(c, indices)):
-                chunk = (text + "\n\n").encode("utf-8")
+                text += "\n\n"
+                chunk = np.asarray(tok.encode(text).ids, dtype=dtype) if tok else text.encode("utf-8")
                 if i % 10 == 9:
                     held.write(chunk)
                 else:
-                    position += f.write(chunk)
+                    f.write(chunk)
+                    position += len(chunk)
                 if i % 2000 == 0 and stopping(c):
                     return
             bounds.append((name, began, position))
-    ids = np.memmap(train_file, dtype=np.uint8, mode="r")
+    ids = np.memmap(train_file, dtype=dtype, mode="r")
     L, H, ctx, nh = int(c["layers"]), int(c["hidden"]), sequence_length(c), max(1, int(c["heads"]))
     while H % nh:
         nh -= 1
-    ck = None
-    if c.get("resume"):
-        ck = torch.load(os.path.join(c["out"], "model.pt"), map_location="cpu", weights_only=True)
+    if ck:
         L, H, nh, ctx = ck["cfg"]
     d = dev()
-    import psutil
-    bs = int(c.get("batch", 8))
-    free = torch.cuda.mem_get_info()[0] if d == "cuda" else psutil.virtual_memory().available
-    params = 12 * L * H * H + (ctx + 512) * H
-    estimate = params * 16 + bs * ctx * H * L * 48
-    if estimate > free * 0.85:
-        raise ValueError("الذاكرة المتاحة لا تكفي للتقدير الأولي. قلّل طول السياق أو الدفعة أو أبعاد النموذج.")
+    bs = max(1,int(c.get("batch",8)))
+    settings = dict(c, layers=L, hidden=H, heads=nh, ctx=ctx, batch=bs)
+    half = bool(c.get("fp16"))
+    continuing = ck and ck.get("step",0)<ck.get("total",0)
+    if continuing and ck.get("performance") and ck.get("requested_batch",ck["batch"]) == bs and ck["performance"] == mode:
+        mode = ck["performance"]
+        smart = mode != "manual"
+        bs = ck["batch"]
+        half = ck.get("fp16", False)
+    elif mode == "auto":
+        emit("log", msg="Measuring batch and precision on synthetic inputs")
+        best = perf.benchmark(settings,d,GPT,vocab)["best"]
+        bs, half = best["batch"],best["fp16"]
+        emit("log", msg=f"Benchmark: {best}")
+    elif smart:
+        bs = min(bs, max(1, perf.capacity(settings,d,vocab)))
+    if bs > perf.capacity(settings,d,vocab):
+        bs = max(1,perf.capacity(settings,d,vocab))
+    if bs > perf.capacity(settings,d,vocab):
+        raise ValueError("Not enough memory for this batch. Reduce batch size or context.")
+    c["_half"] = half and d == "cuda" and c.get("engine") != "accelerate" and not os.getenv("MIA_DEVICE","").startswith("hybrid")
+    emit("log", msg=f"Mode {mode}, batch {bs}, vocabulary {vocab}, FP16 {c['_half']}")
     if len(ids) < ctx * 2 + 2:
         ids = np.tile(np.asarray(ids), (ctx * 2 + 2) // len(ids) + 1)
         bounds = [(bounds[0][0], 0, len(ids))]
     tr = ids
-    ev = np.memmap(eval_file, dtype=np.uint8, mode="r") if os.path.getsize(eval_file) >= ctx + 2 else tr
-    m = GPT(L, H, nh, ctx).to(d)
+    ev = np.memmap(eval_file, dtype=dtype, mode="r") if os.path.getsize(eval_file) >= (ctx + 2) * np.dtype(dtype).itemsize else tr
+    m = GPT(L, H, nh, ctx, vocab).to(d)
     if ck:
-        m.load_state_dict(ck["sd"])
+        m.load_state_dict(ck.pop("sd"))
     elif c.get("growFrom"):
-        parent = torch.load(os.path.join(c["growFrom"], "model.pt"), map_location="cpu", weights_only=True)
-        expand(m, parent, [L, H, nh, ctx])
-        del parent
+        expand(m, saved, [L, H, nh, ctx])
+    del saved
     update = optimizer_step(c, m.parameters(), float(c.get("lr", 3e-4)))
     prior_state = load_train_state(c["out"]) if c.get("resume") else None
     if ck and ck.get("opt_sd"):
         try:
-            update.load_state_dict(ck["opt_sd"])
+            update.load_state_dict(ck.pop("opt_sd"))
         except Exception:
             pass
     elif prior_state and prior_state.get("opt_sd"):
@@ -638,38 +694,56 @@ def train_scratch(c):
             update.load_state_dict(prior_state["opt_sd"])
         except Exception:
             pass
-    limit = max(1, (len(tr) - 1) // ctx)
+    if prior_state:
+        prior_state.pop("opt_sd",None)
+    if ck and update.scaler and ck.get("scaler"):
+        update.scaler.load_state_dict(ck["scaler"])
+    epochs = max(1,int(c["epochs"]))
     plan = []
+    dynamic = mode in ("auto", "balanced", "fast") and not (continuing and not ck.get("performance"))
     for name, began, ended in bounds:
-        first_window = min(limit - 1, began // ctx)
-        count = max(1, min(limit, ended // ctx) - first_window)
-        stride = max(1, int(count * 0.6180339887))
-        while math.gcd(stride, count) != 1:
-            stride += 1
-        plan.append((name, first_window, count, stride, max(30, math.ceil(count / bs))))
-    epochs = int(c["epochs"])
-    per = sum(p[4] for p in plan); total = per * epochs
+        early = epochs // 2 if dynamic and ctx >= 256 else 0
+        for length, offset, repeat in [(ctx//2,0,early),(ctx,early,epochs-early)]:
+            if not repeat:
+                continue
+            limit = max(1,(len(tr)-1)//length)
+            first_window = min(limit-1,began//length)
+            count = max(1,min(limit,ended//length)-first_window)
+            stride = max(1,int(count*0.6180339887))
+            while math.gcd(stride,count)!=1:
+                stride += 1
+            steps = max(30,math.ceil(count/bs))
+            if mode == "fast":
+                steps = min(steps,100)
+            plan.append((name,first_window,count,stride,steps,length,offset,repeat))
+    total = sum(row[4]*row[7] for row in plan)
+    per = max(1,total//epochs)
     max_ckpts = max(1, int(c.get("max_checkpoints", 3) or 3))
 
     def schedule(number):
-        cycle, rest = divmod(number - 1, total)
-        for name, first_window, count, stride, steps in plan:
-            if rest < steps * epochs:
-                epoch, q = divmod(rest, steps)
-                offset = q * bs
-                return name, epoch + 1 + cycle * epochs, [(first_window + (offset + i) % count * stride % count) * ctx for i in range(bs)]
-            rest -= steps * epochs
+        cycle, rest = divmod(number-1,total)
+        for name,first_window,count,stride,steps,length,offset,repeat in plan:
+            if rest < steps*repeat:
+                epoch, q = divmod(rest,steps)
+                index = q*bs
+                if mode=="fast":
+                    index += (cycle*epochs+offset+epoch)*steps*bs
+                starts = [(first_window+(index+i)%count*stride%count)*length for i in range(bs)]
+                return name,offset+epoch+1+cycle*epochs,starts,length
+            rest -= steps*repeat
 
-    def batch(src, s=None):
-        if s is None:
-            s = torch.randint(0, len(src) - ctx - 1, (bs,))
-        take = lambda i: torch.from_numpy(np.array(src[i:i + ctx + 1], dtype=np.int64))
-        windows = torch.stack([take(int(i)) for i in s]).to(d)
-        return windows[:, :-1], windows[:, 1:]
+    def batch(src, starts=None, length=ctx):
+        if starts is None:
+            starts = torch.randint(0,len(src)-length,(bs,)).tolist()
+        array = np.stack([src[i:i+length+1] for i in starts]).astype(np.int64)
+        windows = torch.from_numpy(array).to(d)
+        return windows[:,:-1],windows[:,1:]
 
     step = first = ck.get("step", 0) if ck and ck.get("total") == total and ck.get("step", 0) < total else 0
     if prior_state and c.get("resume"):
         step = first = int(prior_state.get("step", step) or step)
+        if step >= total and not c.get("continuous"):
+            step = first = 0
         if prior_state.get("total") not in (None, total) and not c.get("continuous"):
             step = first = 0
     update.bind_scheduler(total if not c.get("continuous") else max(total, step + per))
@@ -683,22 +757,31 @@ def train_scratch(c):
     meter_prior = dict(ck or {})
     if prior_state:
         meter_prior.update({k: prior_state[k] for k in ("best_loss", "best_val_loss", "best_step", "step") if k in prior_state})
-    meter = Meter(c, model=m, updater=update, ctx=ctx, data_bytes=int(len(ids)), batch_size=bs, prior=meter_prior or ck)
+    meter = Meter(c, model=m, updater=update, ctx=ctx, data_bytes=int(ids.nbytes), batch_size=bs, prior=meter_prior or ck)
     if prior_state and c.get("resume"):
         meter.bad_evals = int(prior_state.get("bad_evals", 0) or 0)
 
+    profile = dict(prepare_s=round(time.perf_counter()-began_at,2), batch_s=0., compute_s=0., validation_s=0., save_s=0.,
+                   precision="FP16" if c["_half"] else "FP32", vocab=vocab, encoding="BPE" if tok else "UTF-8", mode=mode)
+    meter.profile = profile
+    last_saved = -1
+
     def checkpoint(snapshot=False, is_best=False):
+        nonlocal last_saved
+        started = time.perf_counter()
         f = os.path.join(c["out"], "model.pt")
         epoch_now = 0
         data_pos = 0
         if step:
             try:
-                _, epoch_now, starts = schedule(step)
+                _, epoch_now, starts, _ = schedule(step)
                 data_pos = int(starts[0]) if starts else 0
             except Exception:
                 epoch_now = 0
         payload = {
             "cfg": [L, H, nh, ctx],
+            "tokenizer": serialized, "performance": mode, "requested_batch": settings["batch"], "batch": bs, "fp16": c["_half"],
+            "scaler": update.scaler.state_dict() if update.scaler else None,
             "sd": m.state_dict(),
             "opt_sd": update.state_dict(),
             "sched_sd": update.sched_state(),
@@ -739,28 +822,59 @@ def train_scratch(c):
             shutil.copy2(f, os.path.join(c["out"], "best_model.pt"))
         meter.mark_checkpoint(name_saved, step)
         save_meta(c, {"kind": "scratch", "step": step, "best_val_loss": meter.best_val_loss})
+        profile["save_s"] += time.perf_counter()-started
+        last_saved = step
+        meter.saved = time.time()
 
     def validate():
+        started = time.perf_counter()
         m.eval()
-        with torch.no_grad():
+        with torch.no_grad(), perf.precision(c["_half"]):
             value = sum(m(*batch(ev))[1].item() for _ in range(3)) / 3
         m.train()
+        profile["validation_s"] += time.perf_counter()-started
         return value
+
     while step < total or c.get("continuous"):
         step += 1
-        name, epoch, starts = schedule(step)
-        x, y = batch(tr, starts)
-        _, loss = m(x, y)
+        name, epoch, starts, length = schedule(step)
+        if step%10==1:
+            import psutil
+            ram=psutil.virtual_memory()
+            if ram.available < max(1024**3,ram.total*.07):
+                emit("log",msg="Low system memory. Saving and stopping.")
+                step -= 1
+                if last_saved != step:
+                    checkpoint()
+                raise RuntimeError("Low system memory. Training stopped safely.")
+        meter.ctx = length
+        started = time.perf_counter()
+        x, y = batch(tr, starts, length)
+        profile["batch_s"] += time.perf_counter()-started
+        started = time.perf_counter()
+        paused = update.paused_total
+        with perf.precision(c["_half"]):
+            _, loss = m(x, y)
         update(loss)
-        meter.report(step, total, loss.item(), epoch, "pretrain" if name == "pretrain" else "scratch", x.numel(), validate, done=step - first, sample=lambda: record_at(tr, starts[0]), samples=bs)
+        scalar = loss.item()
+        if getattr(update, "skipped", False):
+            step -= 1
+            if update.scaler.get_scale() < 1:
+                raise ValueError("FP16 overflow. Retry with FP32.")
+            continue
+        profile["compute_s"] += max(0,time.perf_counter()-started-(update.paused_total-paused))
+        meter.report(step,total,scalar,epoch,"pretrain" if name=="pretrain" else "scratch",x.numel(),validate,
+                     done=step-first,sample=lambda:record_at(tr,starts[0],tok),samples=bs)
         manual = save_requested(c)
-        if manual:
-            checkpoint(snapshot=True, is_best=meter.new_best)
-            emit("log", msg=f"Saved manual checkpoint at step {step}")
-        elif meter.new_best and meter.best_val_loss is not None:
-            checkpoint(snapshot=False, is_best=True)
-        elif meter.checkpoint_due(step) or (c.get("continuous") and step % per == 0):
-            checkpoint(snapshot=True, is_best=False)
+        best = meter.new_best and meter.best_val_loss is not None
+        if smart and not c.get("checkpoint_steps"):
+            mean = profile["compute_s"]/max(1,step-first)
+            c["checkpoint_seconds"] = max(90,min(600,mean*max(30,total//10)))
+        due = meter.checkpoint_due(step) or (c.get("continuous") and step%per==0)
+        if manual or best or due:
+            checkpoint(snapshot=manual or due,is_best=best)
+            if manual:
+                emit("log",msg=f"Saved manual checkpoint at step {step}")
         if meter.early_stopped:
             emit("log", msg=f"Early stopping triggered at step {step} (patience={meter.patience})")
             break
@@ -770,7 +884,8 @@ def train_scratch(c):
     with torch.no_grad():
         el = sum(m(*batch(ev))[1].item() for _ in range(10)) / 10
     emit("eval", loss=round(el, 4), ppl=round(math.exp(min(el, 20)), 2))
-    checkpoint(snapshot=False, is_best=False)
+    if last_saved != step:
+        checkpoint(snapshot=False, is_best=False)
 
 def inference_options(device):
     if device != "cuda":
@@ -1125,6 +1240,10 @@ def train(c):
     try:
         os.makedirs(c["out"], exist_ok=True)
         m = c["method"]
+        import torch
+        torch.set_num_threads(max(1,min(8,(os.cpu_count() or 2)//2)))
+        if dev()=="cuda":
+            torch.cuda.set_per_process_memory_fraction(.82)
         if c.get("engine", "torch") not in ("torch", "accelerate"):
             raise ValueError("Unsupported training library")
         emit("log", msg="Training library: " + c.get("engine", "torch"))
@@ -1207,8 +1326,8 @@ def load_model(dr, raw=False):
     meta = json.load(open(os.path.join(dr, "meta.json"), encoding="utf-8")); d = dev()
     if meta["kind"] == "scratch":
         ck = torch.load(os.path.join(dr, "model.pt"), map_location=d, weights_only=True)
-        m = make_gpt()(*ck["cfg"]).to(d); m.load_state_dict(ck["sd"]); m.eval()
-        return {"kind": "scratch", "m": m, "d": d}
+        m = make_gpt()(*ck["cfg"], ck["sd"]["emb.weight"].shape[0]).to(d); m.load_state_dict(ck["sd"]); m.eval()
+        return {"kind": "scratch", "m": m, "d": d, "codec":perf.codec(ck.get("tokenizer"))}
     if meta.get("method") in ("lora", "qlora", "dpo", "none") or (meta.get("method") == "rl" and meta.get("kind") == "hf"):
         adapter = os.path.isfile(os.path.join(dr, "adapter_config.json"))
         tok, m, d = hf_load(dr if meta.get("method") == "rl" and not adapter else meta["base"], inference=True)
@@ -1278,14 +1397,15 @@ def answer(s, q):
     prompt = pfx(q.get("system", ""), ("### السياق:\n" + "\n---\n".join(ctx) + "\n\n" if ctx else "") + q["text"])
     m, d = s["m"], s["d"]
     if s["kind"] == "scratch":
-        ids = list(prompt.encode("utf-8")); n0 = len(ids)
+        codec = s.get("codec")
+        ids = perf.encode(codec, prompt) or [0]; n0 = len(ids)
         with torch.no_grad():
             for _ in range(int(q.get("max", 200)) * 3):
                 lo, _ = m(torch.tensor([ids[-m.ctx:]], device=d))
                 ids.append(int(torch.multinomial(torch.softmax(lo[0, -1] / 0.8, -1), 1)))
-                if b"\n###" in bytes(ids[n0:]):
+                if "\n###" in perf.decode(codec, ids[n0:]):
                     break
-        text = bytes(ids[n0:]).decode("utf-8", "ignore")
+        text = perf.decode(codec, ids[n0:])
     else:
         tok = s["tok"]; enc = tok(prompt, return_tensors="pt").to(d)
         with torch.no_grad():
@@ -1370,14 +1490,26 @@ def download(repo, dest, filename=None):
 
 def _cli_main(cmd):
     if cmd == "check": check()
+    elif cmd == "inspect-scratch":
+        import torch
+        ck=torch.load(sys.argv[2],map_location="meta",weights_only=True)
+        layers,width,heads,ctx=map(int,ck["cfg"])
+        vocab=int(ck["sd"]["emb.weight"].shape[0])
+        tok=perf.codec(ck.get("tokenizer"))
+        if vocab!=(tok.get_vocab_size() if tok else 256) or not (1<=layers<=96 and 1<=width<=8192 and heads>0 and width%heads==0 and 64<=ctx<=32768):
+            raise ValueError("Incompatible MADE IN AI checkpoint")
+        emit("result",result=dict(layers=layers,hidden=width,heads=heads,ctx=ctx,encoding="bpe" if tok else "bytes"))
+    elif cmd == "scratch-speed":
+        config = json.loads(sys.argv[2])
+        emit("result", result=perf.benchmark(config, dev(), make_gpt(), 4096 if config.get("encoding")=="bpe" else 256))
     elif cmd == "benchmark":
         import torch
         torch.set_num_threads(2)
         ck = torch.load(os.path.join(sys.argv[2], "model.pt"), map_location="cpu", weights_only=True)
-        model = make_gpt()(*ck["cfg"])
+        model = make_gpt()(*ck["cfg"], ck["sd"]["emb.weight"].shape[0])
         model.load_state_dict(ck["sd"])
         model.eval()
-        tokens = torch.tensor(list(sys.argv[3].encode("utf8")))
+        tokens = torch.tensor(perf.encode(perf.codec(ck.get("tokenizer")),sys.argv[3]))
         losses = []
         with torch.inference_mode():
             for start in range(0, len(tokens)-1, 64):
