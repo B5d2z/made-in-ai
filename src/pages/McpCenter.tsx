@@ -77,6 +77,7 @@ function Workspace({p}:{p:Project}){
   const active=p.status==='training', info=inspect(p), recovery=recover(p);
   const library=useLibrary();
   useEffect(()=>{void useLibrary.getState().refresh()},[p.id]);
+  const complete=p.status==='ready'&&!!p.hasModel;
   const linked=(!active&&!complete&&plan?plan.datasetIds:p.cfg.datasetIds)??[];
   const datasets=library.items.filter(d=>linked.includes(d.id));
   const rows=datasets.reduce((n,d)=>n+d.rows,0);
@@ -84,7 +85,6 @@ function Workspace({p}:{p:Project}){
   const duplicates=datasets.reduce((n,d)=>n+d.duplicates,0);
   const ready=!!(linked.length||p.cfg.data?.length||p.cfg.pairs?.length);
   const started=p.step>0||active||p.hasModel;
-  const complete=p.status==='ready'&&!!p.hasModel;
   const done=t('مكتمل','Completed'), wait=t('لم يبدأ','Not started'),reviewLabel=t('يحتاج مراجعة','Review');
   const steps=[
     [Database,t('تحليل البيانات','Data analysis'),!ready?wait:!linked.length?t('مصادر محلية','Local inputs'):!library.loaded?t('جارٍ الفحص','Checking'):!library.ok||datasets.length!==linked.length||!rows||datasets.some(d=>d.status==="warnings")||invalid||duplicates?reviewLabel:done],
