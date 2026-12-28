@@ -4,6 +4,17 @@ Open **Settings → General → Local MCP server** in Electron. Choose **Read on
 
 The endpoint is http://127.0.0.1:38471/mcp. A fresh bearer token is generated on every start. Keep the copied configuration private. Do not paste it into chat or commit it. Stop the server to revoke access. Reconnect with the new configuration after restarting. Browser requests with an Origin header are rejected.
 
+## Read-only planning and comparison
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `dataset_report` | `datasetId` | Validation counts, duplicates and issue codes without raw records |
+| `plan_training` | Same arguments as `start_training` | Proposed settings, library rows, saved inputs, warnings and blockers |
+| `training_history` | `projectId`, optional `limit` (1 to 100) | Recent measurements in chronological order, or loss samples for older runs |
+| `compare_projects` | `projectIds` (2 to 8 unique IDs) | Recorded metrics for each project, without running inference |
+
+For example, ask “Check my glossary dataset, then preview three epochs with batch size four.” The plan uses stored metadata. Scratch memory estimates are approximate. File availability and device capacity still need checking at runtime. Plans never start training. Compare accuracy or loss only when tasks and evaluation data match.
+
 ## Example workflow
 
 1. Use list_projects and list_datasets to discover IDs. Use hardware to check device memory.

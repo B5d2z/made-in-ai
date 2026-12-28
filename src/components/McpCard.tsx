@@ -38,6 +38,16 @@ export function McpCard() {
       <div className="hint">{mode==='read'
         ? (en?'Share project names, dataset metadata, hardware and training metrics.':'مشاركة أسماء المشاريع ومعلومات مجموعات البيانات والجهاز ومؤشرات التدريب.')
         : (en?'Also allow project creation, training controls and model queries. Each action needs your approval.':'السماح أيضًا بإنشاء المشاريع والتحكم بالتدريب وسؤال النماذج. يتطلب كل إجراء موافقتك.')}</div>
+      <details className="hub-extra">
+        <summary>{en?'Plan and compare with MCP':'التخطيط والمقارنة عبر MCP'}</summary>
+        <p className="hint">{en?'Available in read-only mode. Try asking your assistant':'متاح في وضع القراءة فقط. جرّب أن تطلب من مساعدك'}</p>
+        <ul>
+          <li>{en?'Check my datasets for duplicates and warnings.':'راجع التكرارات والتنبيهات في مجموعات البيانات.'}</li>
+          <li>{en?'Preview a three-epoch run with a batch size of four.':'اعرض خطة تدريب لثلاث دورات بدفعة من أربعة أمثلة.'}</li>
+          <li>{en?'Show the last 30 training measurements.':'اعرض آخر 30 قراءة للتدريب.'}</li>
+          <li>{en?'Compare recorded results across my projects.':'قارن النتائج المسجلة لمشاريعي.'}</li>
+        </ul>
+      </details>
       {server.running && <>
         <div className="mia-mcp-address"><code dir="ltr">{server.url}</code>
           <Button size="sm" icon={Copy} disabled={busy} onClick={()=>void manage('copy')}>{en?'Copy configuration':'نسخ إعداد الاتصال'}</Button>

@@ -1,6 +1,6 @@
 import { api } from './bridge';
 import { useAppStore } from '../store/useAppStore';
-import { buildProjectPayload, initialNewProjectForm } from './training';
+import { estimateScratch, buildProjectPayload, initialNewProjectForm } from './training';
 import { isLanguageTask, canResumeTraining } from '../shared/taskMetrics';
 import { compatible } from './datasets';
 import { getLocale } from '../i18n';
@@ -21,6 +21,26 @@ const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
   const en = getLocale()==='en';
   const approve = (message:string) => api.approveMcp?.(key,message,en?'Allow once':'سماح لمرة واحدة',en?'Cancel':'إلغاء');
   const denied = {error:'Denied or expired'};
+  if (name==='dataset_report') {
+    const data=(await list()).find(item=>item.id===args.datasetId);
+    if (!data) return {error:'Unknown dataset'};
+    const {id,name:title,kind,category,rows,size,status,invalid,duplicates,language,tokens}=data;
+    return {id,name:title,kind,category,rows,size,status,invalid,duplicates,language,tokens,
+      issues:data.report?.reasons?.map(({code,count})=>({code,count}))??[]};
+  }
+  if (name==='compare_projects') {
+    const projects=state().projects;
+    const rows=args.projectIds?.map(key=>{
+      const item=projects.find(candidate=>candidate.id===key);
+      if (!item) return null;
+      const m=item.metrics;
+      return {...describe(item),loss:item.loss.at(-1),validationLoss:m?.val_loss??item.ev?.loss,
+        perplexity:m?.ppl??item.ev?.ppl,accuracy:m?.val_acc??item.ev?.accuracy,
+        f1:m?.val_f1??item.ev?.f1,map50:item.ev?.map50,tokensPerSecond:m?.tps,elapsed:m?.elapsed};
+    });
+    if (!rows || rows.includes(null)) return {error:'Unknown project'};
+    return {rows,evaluationSetsVerified:false};
+  }
   if (name==='list_projects') return {projects:state().projects.map(describe)};
   if (name==='list_datasets') return {datasets:(await list()).map(({id,name,kind,category,rows,size,status})=>({id,name,kind,category,rows,size,status}))};
   if (name==='hardware') {
@@ -51,6 +71,14 @@ const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
   if (!p) return {error:'Unknown project'};
   const {id,cfg}=p;
   const label=p.name+' ('+id+')\n';
+  if (name==='training_history') {
+    const limit=args.limit??30;
+    const series=p.metrics?.series;
+    const samples=series?.length
+      ? series.slice(-limit).map(({step,loss,val_loss,val_acc,lr})=>({step,loss,validationLoss:val_loss,accuracy:val_acc,lr}))
+      : p.loss.slice(-limit).map(loss=>({loss}));
+    return {projectId:id,status:p.status,samples};
+  }
   if (name==='training_status') {
     const m=p.metrics;
     return {...describe(p),loss:p.loss.at(-1),validationLoss:m?.val_loss??p.ev?.loss,ppl:m?.ppl??p.ev?.ppl,
@@ -83,19 +111,34 @@ const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
     if(current()?.status==='training') state().patchProject(id,{paused});
     return {paused};
   }
-  if (name!=='start_training'||p.method==='none'||p.status==='training'||p.status==='queued') return {error:'Cannot start this project'};
+  if (name!=='plan_training' && name!=='start_training') return {error:'Unknown tool'};
+  const blockers:string[]=[];
+  if (p.method==='none'||p.status==='training'||p.status==='queued') blockers.push('Project cannot start in its current state');
   const ids=args.datasetIds??cfg.datasetIds??[];
-  const media=!isLanguageTask(p.method);
-  if(media&&args.datasetIds) return {error:'Use existing media project data'};
+  if (!isLanguageTask(p.method)&&args.datasetIds) blockers.push('Use existing media project data');
   const skipPrevious=args.datasetIds ? true : !!cfg.skipPrevious;
-  if (!ids.length&&(skipPrevious||(!cfg.data?.length&&!cfg.pairs?.length))) return {error:'Select training data first'};
+  if (!ids.length&&(skipPrevious||(!cfg.data?.length&&!cfg.pairs?.length))) blockers.push('Select training data first');
   const library=ids.length?await list():[];
   const selected=ids.map(ds=>library.find(d=>d.id===ds));
-  if(selected.some(d=>!d||d.kind!=='train'||!compatible(d.category,p.method))) return {error:'Missing or incompatible training data'};
+  selected.forEach((d,i)=>{
+    if (!d) blockers.push('Missing dataset: '+ids[i]);
+    else if (d.kind!=='train'||!compatible(d.category,p.method)) blockers.push('Incompatible training dataset: '+d.id);
+  });
   const resume=canResumeTraining(p);
-  if (p.hasModel&&!resume) return {error:'Check model files before resuming'};
+  if (p.hasModel&&!resume) blockers.push('Check model files before resuming');
   const next={...cfg,epochs:args.epochs??cfg.epochs??3,batch:args.batch??cfg.batch??4,
     datasetIds:ids,skipPrevious,resume,continuous:false};
+  if (name==='plan_training') {
+    const estimate=p.method==='scratch'&&cfg.layers&&cfg.hidden
+      ? estimateScratch(cfg.layers,cfg.hidden,cfg.ctx,next.batch) : undefined;
+    return {projectId:id,method:p.method,resume,epochs:next.epochs,batch:next.batch,continuous:false,
+      datasetIds:ids,libraryRows:selected.reduce((n,d)=>n+(d?.rows??0),0),
+      previousFiles:skipPrevious?0:cfg.data?.length??0,previousPairs:skipPrevious?0:cfg.pairs?.length??0,
+      datasetsWithWarnings:selected.filter(d=>d?.status==='warnings').map(d=>d?.id),
+      estimatedParameters:estimate?.params,estimatedMemoryGB:estimate?.memoryGB,
+      metadataChecksPassed:!blockers.length,blockers};
+  }
+  if (blockers.length) return {error:blockers.join('; ')};
   const data=selected.map(d=>d?.name).join(', ');
   const decision=resume?(en?'Resume training':'استئناف التدريب'):(en?'Start training':'بدء التدريب');
   if (!await approve(label+decision+' · '+p.method+'\nEpochs '+next.epochs+' · Batch '+next.batch+'\n'+
