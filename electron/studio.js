@@ -146,6 +146,15 @@ module.exports = function registerStudio({ ipcMain, runs, spawnPython, TRAINER, 
       if (String(device).includes(':')) options.main_gpu = Number(String(device).split(':')[1]);
       return (await ollamaRequest('chat', { model, stream: false, options, messages: [...(payload.history || []), message] })).message.content;
     }
+    if (action === 'setLearningRate') {
+      const child=runs.get(payload.id);
+      const rate=payload.rate;
+      if (!child?.ratePath || !Number.isFinite(rate) || rate<1e-7 || rate>0.01) throw Error('Invalid learning rate or inactive scratch project');
+      const temp=child.ratePath+'.tmp';
+      fs.writeFileSync(temp,String(rate));
+      fs.renameSync(temp,child.ratePath);
+      return true;
+    }
     if (action === 'pause') {
       const child = runs.get(payload.id);
       if (!child?.pausePath) throw Error('Training is not running');

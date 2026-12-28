@@ -32,6 +32,7 @@ const GROUPS: Array<{ label: string; items: NavItem[] }> = [
       { to: '/models', label: 'النماذج', icon: Boxes },
       { to: '/evals', label: 'التقييم · Benchmarks', icon: Activity },
       { to: '/deploy', label: 'النشر والتصدير', icon: Rocket },
+      { to: '/mcp', label: 'MCP Center', icon: Activity },
       { to: '/lab', label: 'المختبر', icon: TestTube },
     ],
   },

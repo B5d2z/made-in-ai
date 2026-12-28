@@ -19,6 +19,7 @@ export type WizardProps = {
   onDone?: (dataset: DatasetMeta) => void;
   kind?: Kind;
   converter?: boolean;
+  proposal?: {topic?:string;repo?:string;count:number};
 };
 
 function Choice({ icon: Icon, title, text, onClick }: { icon: LucideIcon; title: string; text: string; onClick: () => void }) {
@@ -113,25 +114,25 @@ function TemplateEditor({ kind, columns, value, onChange, paths }: { kind: Kind;
   );
 }
 
-export function DataWizard({ onClose, onDone, kind: preset, converter }: WizardProps) {
+export function DataWizard({ onClose, onDone, kind: preset, converter, proposal }: WizardProps) {
   const providers = useAppStore((state) => state.providers);
   const [kind, setKind] = useState<Kind | null>(preset || (converter ? 'train' : null));
-  const [source, setSource] = useState<Source | null>(converter ? 'file' : null);
+  const [source, setSource] = useState<Source | null>(proposal ? proposal.repo ? 'hf' : 'ai' : converter ? 'file' : null);
   const [name, setName] = useState('');
   const [paths, setPaths] = useState<string[]>([]);
   const [columns, setColumns] = useState<string[]>([]);
   const [sample, setSample] = useState<Sample | null>(null);
   const [useTemplate, setUseTemplate] = useState(!!converter);
   const [template, setTemplate] = useState<Template>({ prompt: '', response: '', defaults: {} });
-  const [limit, setLimit] = useState('');
+  const [limit, setLimit] = useState(proposal?.repo ? String(proposal.count) : '');
   const [added, setAdded] = useState<DatasetMeta | null>(null);
   const [text, setText] = useState('');
   const [format, setFormat] = useState('jsonl');
-  const [repo, setRepo] = useState('');
+  const [repo, setRepo] = useState(proposal?.repo || '');
   const [info, setInfo] = useState<HfDatasetInfo | null>(null);
   const [config, setConfig] = useState('');
   const [split, setSplit] = useState('');
-  const [ai, setAi] = useState({ providerId: '', model: '', topic: '', count: 30 });
+  const [ai, setAi] = useState({ providerId: '', model: '', topic: proposal?.topic || '', count: proposal?.count ?? 30 });
   const [draft, setDraft] = useState({ q: '', a: '', category: '' });
   const [manual, setManual] = useState<Array<Record<string, string>>>([]);
   const [busy, setBusy] = useState(false);

@@ -211,6 +211,10 @@ ipcMain.handle('train:start', async (event, { id, modelId, name, cfg, protectMod
   child.out = out;
   child.stopPath = stopPath;
   child.pausePath = path.join(out, '.paused');
+  if (cfg.method === 'scratch') {
+    child.ratePath = path.join(out, '.lr-request');
+    fs.rmSync(child.ratePath, {force:true});
+  }
   child.savePath = path.join(out, '.save');
   fs.rmSync(child.pausePath, { force: true });
   fs.rmSync(child.savePath, { force: true });

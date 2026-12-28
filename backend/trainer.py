@@ -488,6 +488,22 @@ def optimizer_step(c, parameters, lr):
             while os.path.isfile(flag) and not stopping(c):
                 time.sleep(0.25)
             update.paused_total += time.time() - t0
+        request = os.path.join(c["out"], ".lr-request")
+        if c.get("method") == "scratch" and os.path.isfile(request):
+            claimed = request + ".reading"
+            try:
+                os.replace(request, claimed)
+                with open(claimed, encoding="ascii") as stream:
+                    rate = float(stream.read(32))
+                os.remove(claimed)
+                if 1e-7 <= rate <= 0.01:
+                    for group in opt.param_groups:
+                        group["lr"] = group["initial_lr"] = rate
+                    if update.scheduler is not None:
+                        update.scheduler.base_lrs = [rate for _ in opt.param_groups]
+                    emit("log", msg=f"Base learning rate: {rate:g}")
+            except (OSError, ValueError):
+                emit("log", msg="Could not process learning rate request")
         opt.zero_grad()
         if hybrid:
             for p in params:

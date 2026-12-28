@@ -26,3 +26,17 @@ For example, ask “Check my glossary dataset, then preview three epochs with ba
 Read-only access includes names, identifiers, hardware and metrics. Action mode asks for approval inside the app for each change and model query. Only one request can be active. Stopping the server disconnects clients without cancelling training. A timeout does not guarantee the operation was cancelled. Check project status before retrying.
 
 There are no tools for deleting files, arbitrary commands, reading secrets or uploading data. The assistant can see model answers. Use a client you trust with that information.
+
+## MCP Activity Center
+
+Choose MCP Center in the sidebar. Select a project and switch between data, architecture, training and evaluation. The center keeps the latest 100 request statuses in memory. It does not include raw tool arguments in the activity log. Up to eight recent text samples appear locally while monitoring a supported run.
+
+| Tool | Behavior |
+| --- | --- |
+| inspect_model | Shows recorded metrics, scratch architecture and warning signals. Parameter counts may be estimates. |
+| configure_architecture | Requires approval and an empty scratch draft. Pass projectId, layers, hidden, heads and ctx. Width must be divisible by heads. |
+| set_learning_rate | Requests a base rate between 1e-7 and 0.01 for an active scratch run. The scheduler still applies. Check the next reported rate. |
+| recovery_plan | Suggests a next step from recent failure messages. For memory failures the center can create a separate draft with a smaller batch. |
+| prepare_dataset | Submit a topic or a Hugging Face repo ID and optional count. Review the proposal locally, select a provider or split and confirm generation or import. |
+
+The latest plan_training proposal for each project is available for review in the center. Neither a proposal nor a recovery diagnosis starts training.
