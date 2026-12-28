@@ -9,16 +9,21 @@ function tool(name, description, properties={}, required=[], readOnly=true) {
   return {name, description, inputSchema:{type:'object', properties, required, additionalProperties:false},
     annotations:{readOnlyHint:readOnly, openWorldHint:false}};
 }
+const trainingInput = {
+    ...project, datasetIds:{type:'array',items:id,minItems:1,maxItems:32,uniqueItems:true},
+    epochs:{type:'integer',minimum:1,maximum:1000},batch:{type:'integer',minimum:1,maximum:256}
+  };
 const catalog = [
+  tool('plan_training','Preview the exact inputs for start_training. Check metadata and blockers without changing the project. Does not check file contents or GPU availability.',trainingInput,['projectId']),
+  tool('dataset_report','Review library validation, duplicates and size without exposing records or paths.',{datasetId:id},['datasetId']),
+  tool('training_history','Read up to 100 recent metric samples, oldest first.',{...project,limit:{type:'integer',minimum:1,maximum:100}},['projectId']),
+  tool('compare_projects','Compare recorded metrics for 2 to 8 projects. Verify evaluation sets match before ranking.',{projectIds:{type:'array',items:id,minItems:2,maxItems:8,uniqueItems:true}},['projectIds']),
   tool('list_projects','List projects, model IDs and training states.'),
   tool('list_datasets','List library metadata. Only train datasets can be used for training.'),
   tool('hardware','Get device and memory information.'),
   tool('training_status','Get live progress and losses for one project.',project,['projectId']),
   tool('create_project','Create a scratch text model draft with default architecture.',{name:{...id,maxLength:64}},['name'],false),
-  tool('start_training','Start or continue a saved project. Omit datasetIds to reuse previous inputs. Supplied IDs replace previous inputs. Existing models always resume.',{
-    ...project, datasetIds:{type:'array',items:id,minItems:1,maxItems:32,uniqueItems:true},
-    epochs:{type:'integer',minimum:1,maximum:1000},batch:{type:'integer',minimum:1,maximum:256}
-  },['projectId'],false),
+  tool('start_training','Start or continue a saved project. Omit datasetIds to reuse previous inputs. Supplied IDs replace previous inputs. Existing models always resume.',trainingInput,['projectId'],false),
   tool('control_training','Control an active run. Resume unpauses a paused run.',{...project,action:{type:'string',enum:actions}},['projectId','action'],false),
   tool('ask_model','Ask a trained local text model one question.',{...project,text:{...id,maxLength:4096}},['projectId','text'],false),
   tool('unload_model','Unload the current chat model.',{},[],false)
