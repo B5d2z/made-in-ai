@@ -13,7 +13,13 @@ const trainingInput = {
     ...project, datasetIds:{type:'array',items:id,minItems:1,maxItems:32,uniqueItems:true},
     epochs:{type:'integer',minimum:1,maximum:1000},batch:{type:'integer',minimum:1,maximum:256}
   };
+const integer=(minimum,maximum)=>({type:'integer',minimum,maximum});
 const catalog = [
+  tool('inspect_model','Inspect architecture, recorded metrics and warning signals. No raw training samples.',project,['projectId']),
+  tool('recovery_plan','Diagnose the latest failed training run and propose a safe next step.',project,['projectId']),
+  tool('configure_architecture','Edit an untrained scratch draft only. Hidden width must divide evenly across heads.',{...project,layers:integer(1,48),heads:integer(1,64),hidden:integer(32,4096),ctx:integer(64,32768)},['projectId','layers','heads','hidden','ctx'],false),
+  tool('set_learning_rate','Request a new base learning rate at the next scratch optimizer step. Scheduler still applies.',{...project,rate:{type:'number',minimum:1e-7,maximum:0.01}},['projectId','rate'],false),
+  tool('prepare_dataset','Propose AI generation by topic or a Hugging Face repo ID. User reviews and starts the import in MCP Center.',{topic:{...id,maxLength:500},repo:id,count:integer(1,2000)},[],false),
   tool('plan_training','Preview the exact inputs for start_training. Check metadata and blockers without changing the project. Does not check file contents or GPU availability.',trainingInput,['projectId']),
   tool('dataset_report','Review library validation, duplicates and size without exposing records or paths.',{datasetId:id},['datasetId']),
   tool('training_history','Read up to 100 recent metric samples, oldest first.',{...project,limit:{type:'integer',minimum:1,maximum:100}},['projectId']),
@@ -30,6 +36,7 @@ const catalog = [
 ];
 function valid(s,v) {
   if(s.type==='string') return typeof v==='string' && !!v.trim() && !/[\x00-\x08\x0b-\x1f\u202a-\u202e\u2066-\u2069]/.test(v) && (s.enum?s.enum.includes(v):v.length<=s.maxLength);
+  if(s.type==='number') return Number.isFinite(v)&&v>=s.minimum&&v<=s.maximum;
   if(s.type==='integer') return Number.isInteger(v)&&v>=s.minimum&&v<=s.maximum;
   if(s.type==='array') return Array.isArray(v)&&v.length>=s.minItems&&v.length<=s.maxItems&&new Set(v).size===v.length&&v.every(x=>valid(s.items,x));
   return v && typeof v==='object'&&!Array.isArray(v)&&s.required.every(k=>Object.hasOwn(v,k))&&

@@ -12,7 +12,7 @@ import { MetricsChart } from './MetricsChart';
 import { canResumeTraining, isClassifierTask, isLanguageTask } from '../shared/taskMetrics';
 import { Button, Field, Input, Modal, Progress, Switch } from './ui';
 
-export function TrainModal({ project, onClose }: { project: Project; onClose: () => void }) {
+export function TrainModal({ project, onClose, protect=false }: { project: Project; onClose: () => void; protect?:boolean }) {
   const patchProject = useAppStore((state) => state.patchProject);
   const startProject = useAppStore((state) => state.startProject);
   const cfg = project.cfg;
@@ -52,7 +52,7 @@ export function TrainModal({ project, onClose }: { project: Project; onClose: ()
         },
       });
       onClose();
-      await startProject(project.id);
+      await startProject(project.id,protect);
       return;
     }
     if (!ids.length && (!previous || !includePrevious)) { toast('اختر مجموعة بيانات واحدة على الأقل.', 'info'); return; }
@@ -72,7 +72,7 @@ export function TrainModal({ project, onClose }: { project: Project; onClose: ()
       },
     });
     onClose();
-    await startProject(project.id);
+    await startProject(project.id,protect);
   };
 
   return (
@@ -122,11 +122,11 @@ export function TrainModal({ project, onClose }: { project: Project; onClose: ()
   );
 }
 
-function TrainingSample({ text }: { text: string }) {
+export function TrainingSample({ text, historical=false }: { text: string; historical?:boolean }) {
   const [question, answer] = text.replace('### المستخدم:', '').split('### المساعد:');
   return (
     <div className="tm-sample">
-      <span className="tm-label">المثال الذي يتدرب عليه الآن</span>
+      <span className="tm-label">{historical?(getLocale()==='en'?'Previous sample':'عينة سابقة'):(getLocale()==='en'?'Latest sample':'أحدث عينة')}</span>
       <p className="tm-question" dir="auto">{question.trim()}</p>
       {answer?.trim() && <p className="tm-answer" dir="auto">{answer.trim()}</p>}
     </div>
@@ -140,7 +140,7 @@ function formatParams(n: number): string {
   return String(n);
 }
 
-export function TrainMonitor({ project }: { project: Project }) {
+export function TrainMonitor({ project, hideSample=false }: { project: Project; hideSample?:boolean }) {
   const m = project.metrics;
   const live = project.status === 'training';
   const isMedia = isClassifierTask(project.method);
@@ -212,7 +212,7 @@ export function TrainMonitor({ project }: { project: Project }) {
       <dl className="tm-details">
         {details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd dir="ltr">{value}</dd></div>)}
       </dl>
-      {live && m?.sample && <TrainingSample text={m.sample} />}
+      {!hideSample && live && m?.sample && <TrainingSample text={m.sample} />}
       {(project.loss.length > 1 || (m?.series?.length || 0) > 1) && (
         <MetricsChart project={project} />
       )}

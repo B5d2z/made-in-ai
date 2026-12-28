@@ -1,3 +1,4 @@
+import { editable, inspect, record, recover, useCenter, validShape } from './mcpCenter';
 import { api } from './bridge';
 import { useAppStore } from '../store/useAppStore';
 import { estimateScratch, buildProjectPayload, initialNewProjectForm } from './training';
@@ -17,10 +18,27 @@ const describe = (p:Project) => ({
 });
 
 const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
+  const mark=(status:string)=>record(key,name,args.projectId,status);
+  mark('running');
+  const execute=async()=>{
+
   if (!state().ready || state().bootError) return {error:'Application not ready'};
   const en = getLocale()==='en';
-  const approve = (message:string) => api.approveMcp?.(key,message,en?'Allow once':'سماح لمرة واحدة',en?'Cancel':'إلغاء');
+  const approve = async (message:string) => {
+    mark('pending');
+    const allowed=await api.approveMcp?.(key,message,en?'Allow once':'سماح لمرة واحدة',en?'Cancel':'إلغاء');
+    mark(allowed?'approved':'denied');
+    return allowed;
+  };
   const denied = {error:'Denied or expired'};
+  if(name==='prepare_dataset'){
+    const {repo,topic,count=30}=args;
+    if(!!repo===!!topic || (repo&&!/^[\w.-]+\/[\w.-]+$/.test(repo))) return {error:'Provide one topic or a namespace/dataset ID'};
+    if(useCenter.getState().proposal) return {error:'Review the existing dataset proposal first'};
+    if(!await approve((en?'Prepare dataset for review':'تجهيز بيانات للمراجعة')+' · '+count+'\n'+(repo||topic)))return denied;
+    useCenter.setState({proposal:{repo,topic,count}});
+    return {status:'awaiting_user_review',location:'MCP Center',count};
+  }
   if (name==='dataset_report') {
     const data=(await list()).find(item=>item.id===args.datasetId);
     if (!data) return {error:'Unknown dataset'};
@@ -71,6 +89,26 @@ const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
   if (!p) return {error:'Unknown project'};
   const {id,cfg}=p;
   const label=p.name+' ('+id+')\n';
+  if(name==='inspect_model') return {projectId:id,...inspect(p)};
+  if(name==='recovery_plan') return p.status==='failed'?recover(p):{error:'No failed run'};
+  if(name==='configure_architecture'){
+    const shape={layers:args.layers!,hidden:args.hidden!,heads:args.heads!,ctx:args.ctx!};
+    if(!editable(p)||!validShape(shape))return {error:'Requires an empty scratch draft and compatible dimensions'};
+    const estimate=estimateScratch(shape.layers,shape.hidden,shape.ctx,cfg.batch);
+    if(!await approve(label+JSON.stringify(shape)+'\n≈ '+estimate.params+' parameters · '+estimate.memoryGB+' GB'))return denied;
+    if(current()!==p)return {error:'Project changed'};
+    const next={...cfg,...shape};
+    state().patchProject(id,{cfg:next,cfg0:{...next}});
+    return {projectId:id,shape,estimate};
+  }
+  if(name==='set_learning_rate'){
+    if(p.method!=='scratch'||p.status!=='training'||p.stop)return {error:'Requires active scratch training'};
+    if(!await approve(label+(en?'New base learning rate':'معدل التعلم الأساسي الجديد')+' · '+args.rate))return denied;
+    const active=current();
+    if(active?.cfg!==cfg||active.status!=='training'||active.stop)return {error:'Run changed'};
+    await api.studio('setLearningRate',{id,rate:args.rate});
+    return {requested:args.rate,effective:'next optimizer step, subject to scheduling'};
+  }
   if (name==='training_history') {
     const limit=args.limit??30;
     const series=p.metrics?.series;
@@ -131,6 +169,7 @@ const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
   if (name==='plan_training') {
     const estimate=p.method==='scratch'&&cfg.layers&&cfg.hidden
       ? estimateScratch(cfg.layers,cfg.hidden,cfg.ctx,next.batch) : undefined;
+    useCenter.setState(s=>({plans:{...s.plans,[id]:{projectId:id,epochs:next.epochs,batch:next.batch,datasetIds:ids,skipPrevious,blockers,rows:selected.reduce((n,d)=>n+(d?.rows??0),0)}}}));
     return {projectId:id,method:p.method,resume,epochs:next.epochs,batch:next.batch,continuous:false,
       datasetIds:ids,libraryRows:selected.reduce((n,d)=>n+(d?.rows??0),0),
       previousFiles:skipPrevious?0:cfg.data?.length??0,previousPairs:skipPrevious?0:cfg.pairs?.length??0,
@@ -152,5 +191,11 @@ const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
     return {error:'Training failed to start. See project log.'};
   }
   return describe(updated);
+  };
+  try {
+    const result=await execute();
+    mark('error' in result ? result.error==='Denied or expired'?'denied':'failed':'done');
+    return result;
+  } catch(e) {mark('failed');throw e}
 });
 if (import.meta.hot) import.meta.hot.dispose(()=>unsubscribe?.());

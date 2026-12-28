@@ -28,6 +28,7 @@ const Deploy = lazy(() => import('./pages/Deploy').then((mod) => ({ default: mod
 const Providers = lazy(() => import('./pages/Providers').then((mod) => ({ default: mod.Providers })));
 const Library = lazy(() => import('./pages/Library').then((mod) => ({ default: mod.Library })));
 const Settings = lazy(() => import('./pages/Settings').then((mod) => ({ default: mod.Settings })));
+const McpCenter = lazy(() => import('./pages/McpCenter'));
 const Lab = lazy(() => import('./pages/Lab').then((mod) => ({ default: mod.Lab })));
 import { logoPng } from './services/logo';
 
@@ -128,6 +129,7 @@ function Shell() {
           <Route path="/models" element={<Models />} />
           <Route path="/evals" element={<Evals />} />
           <Route path="/deploy" element={<Deploy />} />
+          <Route path="/mcp" element={<McpCenter />} />
           <Route path="/lab" element={<Lab />} />
           <Route path="/providers" element={<Providers />} />
           <Route path="/library" element={<Library />} />
