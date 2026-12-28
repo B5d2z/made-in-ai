@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Eye, Pencil, Search, Shuffle, Trash2 } from 'lucide-react';
+import { Pencil, Search, Shuffle, Trash2 } from 'lucide-react';
 import { runJob, useLibrary, problem } from '../services/datasets';
 import type { DatasetMeta, DatasetRow } from '../shared/types';
 import { toast } from '../store/useUiStore';
@@ -75,10 +75,14 @@ export function DatasetViewer({ dataset, onClose }: { dataset: DatasetMeta; onCl
     );
   }
   return (
-    <Modal open title={dataset.name} icon={Eye} width={760} onClose={onClose} footer={<>
-      <Button disabled={cursors.length < 2} onClick={() => setCursors(cursors.slice(0, -1))}>السابق</Button>
-      <Button disabled={page?.next == null} onClick={() => setCursors([...cursors, page!.next!])}>التالي</Button>
-    </>}>
+    <div className="page-inner dataset-preview">
+      <div className="page-head"><div><h1 dir="auto">{dataset.name}</h1><p className="hint">{dataset.rows.toLocaleString()} · {dataset.kind} · {dataset.source}</p></div>
+        <Button onClick={onClose}>العودة للمكتبة</Button></div>
+      <div className="row-actions">
+        <Button disabled={cursors.length<2} onClick={()=>setCursors(cursors.slice(0,-1))}>السابق</Button>
+        <b>{cursors.length}</b>
+        <Button disabled={page?.next==null} onClick={()=>setCursors([...cursors,page!.next!])}>التالي</Button>
+      </div>
       <div className="row-actions wz-wrap">
         <form className="search-box ds-search" onSubmit={(e) => { e.preventDefault(); setSearch(query); setCursors([0]); }}>
           <Search size={14} />
@@ -96,12 +100,12 @@ export function DatasetViewer({ dataset, onClose }: { dataset: DatasetMeta; onCl
               else setEdit({ row: item.row, record: item.record });
             }}>
               <small>{item.row + 1}</small>
-              <span dir="auto">{Object.values(item.record).map(asText).join(' — ').slice(0, 220)}</span>
+              <span className="preview-fields">{Object.entries(item.record).map(([k,v])=><span key={k}><b>{FIELD_LABEL[k]||k}</b><span dir="auto">{asText(v).slice(0,1000)}</span></span>)}</span>
             </button>
           ))}
           {!page.items.length && <p className="hint">{page.next == null ? 'لا توجد نتائج.' : 'لا نتائج في هذا الجزء. اضغط التالي لمتابعة البحث.'}</p>}
         </div>
       )}
-    </Modal>
+    </div>
   );
 }

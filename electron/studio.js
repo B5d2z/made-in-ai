@@ -97,13 +97,48 @@ function copyTree(from, to) {
   }
 }
 
-module.exports = function registerStudio({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun }) {
+module.exports = function registerStudio({ ipcMain, runs, measuringSpeed = {active:false}, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun }) {
   const noteFile = (dir) => path.join(dir, 'project.json');
   const loadedOllama = new Set();
   const tasks = new Set();
+
   const runMedia = (args) => runTrainer(spawnPython, TRAINER, args, settingsOf(), hfToken());
 
   ipcMain.handle('studio:run', async (event, action, payload = {}) => {
+    if (action === 'importTrainingProject') {
+      const {id,name,source}=payload;
+      if(!/^p[a-z0-9]{5,40}$/.test(id)||!name||!path.isAbsolute(source))throw Error('Invalid project');
+      const folder=fs.existsSync(path.join(source,'model','model.pt'))?path.join(source,'model'):source;
+      const file=path.join(folder,'model.pt');
+      if(!fs.existsSync(file)){
+        const files=await fs.promises.readdir(folder);
+        if(!files.includes('config.json')||!files.some(x=>x.endsWith('.safetensors')&&!x.startsWith('adapter_model')))throw Error('اختر مجلد نموذج MADE IN AI أو نموذج Hugging Face كامل بصيغة Safetensors');
+        return {cfg:{method:'lora',base:folder,rank:16,alpha:32,lr:0.0002,ctx:512}};
+      }
+      const shape=await runMedia(['inspect-scratch',file]);
+      if(!shape?.layers) throw Error('Invalid checkpoint');
+      const slug=String(name).replace(/[^\w\u0600-\u06FF-]+/g,'_').slice(0,40)||'project';
+      const dir=path.join(workspace(),'Projects',slug+'-'+id);
+      const out=path.join(dir,'model');
+      await fs.promises.mkdir(dir);
+      await fs.promises.mkdir(out);
+      await fs.promises.copyFile(file,path.join(out,'model.pt'),fs.constants.COPYFILE_EXCL);
+      await fs.promises.writeFile(path.join(out,'meta.json'),JSON.stringify({method:'scratch',kind:'scratch'}));
+      return {dir,out,cfg:{method:'scratch',...shape,lr:0.0003,resume:true}};
+    }
+    if (action === 'scratchSpeed') {
+      if (measuringSpeed.active || runs.size) throw Error('Wait for the active training or benchmark to finish.');
+      measuringSpeed.active = true;
+      try {
+        const { layers, hidden, heads, ctx, batch, engine, encoding } = payload;
+        return await runTrainer((args)=>{
+          const child=spawnPython(args);
+          tasks.add(child);
+          child.once('close',()=>tasks.delete(child));
+          return child;
+        }, TRAINER, ['scratch-speed', JSON.stringify({layers,hidden,heads,ctx,batch,engine,encoding})], {}, '');
+      } finally { measuringSpeed.active = false; }
+    }
     if (action === 'hardware') return hardware();
     if (action === 'release') {
       const jobs = [...runs.values()].map((child) => finishRun(child));

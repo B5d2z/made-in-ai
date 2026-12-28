@@ -1,7 +1,7 @@
 import { DEFAULT_TRAINER_PROMPT, IMAGE_ARCH_CARDS } from '../shared/catalog';
 import type {
   AudioArch, AudioAugConfig, AudioPreprocessConfig, DpoPair, HwInfo, ImageArch, ImageAugConfig,
-  MediaInitMode, MediaLossFn, MediaOptimizer, Project, ProjectCfg, ProjectType, RagConfig, TeachConfig, TeachPair,
+  MediaInitMode, MediaLossFn, MediaOptimizer, Project, ProjectCfg, ScratchOptions, ProjectType, RagConfig, TeachConfig, TeachPair,
 } from '../shared/types';
 import type { MethodChoice } from '../shared/catalog';
 import { defaultRag, defaultTeach } from './config';
@@ -100,7 +100,7 @@ export type NewProjectForm = {
     batch: number;
     gradientCheckpointing: boolean;
   };
-  scratch: { layers: number; hidden: number; heads: number; ctx: number; batch: number; epochs: number };
+  scratch: ScratchOptions & { layers: number; hidden: number; heads: number; ctx: number; batch: number; epochs: number };
   distill: {
     batch: number;
     mode: 'local' | 'api';
@@ -197,7 +197,7 @@ export function initialNewProjectForm(projectType: ProjectType = 'text_llm'): Ne
     description: '',
     method: 'finetune',
     finetune: { type: 'lora', base: '', rank: 16, alpha: 32, epochs: 3, lr: '2e-4', batch: 4, gradientCheckpointing: false },
-    scratch: { layers: 6, hidden: 256, heads: 4, ctx: 256, batch: 8, epochs: 10 },
+    scratch: { performance:'balanced', encoding:'bpe', layers: 6, hidden: 256, heads: 4, ctx: 256, batch: 8, epochs: 10 },
     distill: { batch: 2, mode: 'local', teacher: '', student: '', teacherProviderId: '', teacherModel: '', topic: '', count: 60, temp: 4, kl: 70, epochs: 2 },
     rag: { base: '', topk: 5, size: 512 },
     rl: {
@@ -262,13 +262,13 @@ export function buildPersonaSystem(persona: NewProjectForm['persona']): string |
   return `تحدث بلهجة ${persona.dialect}. الأسلوب: ${traits}. الرسمية ${persona.formality}٪ والدعابة ${persona.humor}٪.`;
 }
 
-export function estimateScratch(layers: number, hidden: number, ctx = 256, batch = 8) {
-  const params = 12 * layers * hidden * hidden + (ctx + 512) * hidden;
+export function estimateScratch(layers: number, hidden: number, ctx = 256, batch = 8, vocab = 256) {
+  const params = 12 * layers * hidden * hidden + (ctx + 2*vocab) * hidden;
   const format = (value: number) => value >= 1e9 ? `${(value / 1e9).toFixed(2)}B` : `${Math.round(value / 1e6)}M`;
   return {
     params,
     paramsLabel: format(params),
-    memoryGB: ((params * 16 + batch * ctx * hidden * layers * 48) / 1024 ** 3).toFixed(params >= 1e9 ? 1 : 2),
+    memoryGB: ((params * 16 + batch * ctx * (hidden * layers * 48 + (vocab>256?vocab*12:0))) / 1024 ** 3).toFixed(params >= 1e9 ? 1 : 2),
     tokensLabel: `${((params * 20) / 1e9).toFixed(1)}B`,
   };
 }
@@ -432,6 +432,7 @@ export function buildProjectPayload(
     while (s.hidden % heads !== 0 && heads > 1) heads -= 1;
     const cfg: ProjectCfg = {
       method: 'scratch', engine: form.engine,
+      performance:s.performance,fp16:s.fp16,encoding:s.encoding,
       layers: s.layers, hidden: s.hidden, heads, ctx: s.ctx,
       epochs: s.epochs, lr: 3e-4, batch: s.batch,
       data: [...form.data], datasetIds: [...form.datasetIds], pairs: [],

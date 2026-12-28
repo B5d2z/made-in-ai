@@ -15,11 +15,12 @@ const trainingInput = {
   };
 const integer=(minimum,maximum)=>({type:'integer',minimum,maximum});
 const catalog = [
+  tool('add_examples','Save questions and answers directly as a training dataset. Pass parallel arrays in UTF-8. No JSONL template needed. Use Unicode escapes if the client corrupts Arabic.',{...project,name:id,questions:{type:'array',items:{...id,maxLength:2000},minItems:1,maxItems:100},answers:{type:'array',items:{...id,maxLength:6000},minItems:1,maxItems:100}},['projectId','name','questions','answers'],false),
   tool('inspect_model','Inspect architecture, recorded metrics and warning signals. No raw training samples.',project,['projectId']),
   tool('recovery_plan','Diagnose the latest failed training run and propose a safe next step.',project,['projectId']),
   tool('configure_architecture','Edit an untrained scratch draft only. Hidden width must divide evenly across heads.',{...project,layers:integer(1,48),heads:integer(1,64),hidden:integer(32,4096),ctx:integer(64,32768)},['projectId','layers','heads','hidden','ctx'],false),
   tool('set_learning_rate','Request a new base learning rate at the next scratch optimizer step. Scheduler still applies.',{...project,rate:{type:'number',minimum:1e-7,maximum:0.01}},['projectId','rate'],false),
-  tool('prepare_dataset','Propose AI generation by topic or a Hugging Face repo ID. User reviews and starts the import in MCP Center.',{topic:{...id,maxLength:500},repo:id,count:integer(1,2000)},[],false),
+  tool('prepare_dataset','Propose AI generation by topic or a Hugging Face repo ID. User reviews and starts the import in MCP Center.',{...project,topic:{...id,maxLength:500},repo:id,count:integer(1,2000)},[],false),
   tool('plan_training','Preview the exact inputs for start_training. Check metadata and blockers without changing the project. Does not check file contents or GPU availability.',trainingInput,['projectId']),
   tool('dataset_report','Review library validation, duplicates and size without exposing records or paths.',{datasetId:id},['datasetId']),
   tool('training_history','Read up to 100 recent metric samples, oldest first.',{...project,limit:{type:'integer',minimum:1,maximum:100}},['projectId']),
@@ -38,7 +39,7 @@ function valid(s,v) {
   if(s.type==='string') return typeof v==='string' && !!v.trim() && !/[\x00-\x08\x0b-\x1f\u202a-\u202e\u2066-\u2069]/.test(v) && (s.enum?s.enum.includes(v):v.length<=s.maxLength);
   if(s.type==='number') return Number.isFinite(v)&&v>=s.minimum&&v<=s.maximum;
   if(s.type==='integer') return Number.isInteger(v)&&v>=s.minimum&&v<=s.maximum;
-  if(s.type==='array') return Array.isArray(v)&&v.length>=s.minItems&&v.length<=s.maxItems&&new Set(v).size===v.length&&v.every(x=>valid(s.items,x));
+  if(s.type==='array') return Array.isArray(v)&&v.length>=s.minItems&&v.length<=s.maxItems&&(!s.uniqueItems||new Set(v).size===v.length)&&v.every(x=>valid(s.items,x));
   return v && typeof v==='object'&&!Array.isArray(v)&&s.required.every(k=>Object.hasOwn(v,k))&&
     Object.keys(v).every(k=>Object.hasOwn(s.properties,k)&&valid(s.properties[k],v[k]));
 }
@@ -47,8 +48,10 @@ module.exports = function register({ipcMain,windowOf}) {
   let server, secret, control=false, pending, starting=false;
   const host='127.0.0.1:38471';
   const trusted=e=>e.sender===windowOf()?.webContents && e.senderFrame===e.sender.mainFrame;
-  const status=()=>({running:!!secret && !!server?.listening,control,url:'http://'+host+'/mcp'});
+  let scope=null;
+  const status=()=>({scope,running:!!secret && !!server?.listening,control,url:'http://'+host+'/mcp'});
   function stop(){
+    scope=null;
     secret=null;
     control=false;
     pending?.finish({error:'Server stopped'});
@@ -58,6 +61,7 @@ module.exports = function register({ipcMain,windowOf}) {
   }
   ipcMain.handle('mcp:approve',async(e,key,message,accept,cancel)=>{
     if(!trusted(e)||!control||pending?.key!==key)return false;
+    if(scope&&pending.scope===scope&&pending.projectId===scope)return true;
     const answer=await require('electron').dialog.showMessageBox(windowOf(),{
       type:'question',title:'MADE IN AI · MCP',message:'MCP · '+pending.name,detail:message,
       buttons:[cancel,accept],defaultId:0,cancelId:0,noLink:true
@@ -73,8 +77,8 @@ module.exports = function register({ipcMain,windowOf}) {
     return new Promise(resolve=>{
       const key=randomUUID();
       const timer=setTimeout(()=>pending?.finish({error:'Timed out. Check project state before retrying.'}),120000);
-      pending={key,name,finish(result){clearTimeout(timer);pending=null;resolve(result)}};
-      try {win.webContents.send('mcp:call',{key,name,args})}
+      pending={key,name,scope,projectId:args.projectId,finish(result){clearTimeout(timer);pending=null;resolve(result)}};
+      try {win.webContents.send('mcp:call',{key,name,args,scope})}
       catch {pending.finish({error:'Window unavailable'})}
     });
   }
@@ -90,12 +94,16 @@ module.exports = function register({ipcMain,windowOf}) {
         capabilities:{tools:{}},serverInfo:{name:'made-in-ai',version:'1.0.0'}});
     }
     if(method==='ping') return result({});
-    const tools=catalog.filter(t=>control||t.annotations.readOnlyHint);
+    const tools=catalog.filter(t=>(control||t.annotations.readOnlyHint)&&(!scope||Object.hasOwn(t.inputSchema.properties,'projectId')||['hardware','list_projects','list_datasets','dataset_report'].includes(t.name)));
     if(method==='tools/list') return result({tools});
     if(method!=='tools/call') return fail(-32601,'Unknown method');
     const t=tools.find(t=>t.name===params?.name);
     const args=params?.arguments??{};
     if(!t||!valid(t.inputSchema,args)) return fail(-32602,'Tool unavailable or invalid arguments');
+    if(scope && !['hardware','list_projects','list_datasets','dataset_report'].includes(t.name) && args.projectId!==scope)
+      return result({isError:true,content:[{type:'text',text:'Access limited to the selected project.'}]});
+    if([args.name,args.topic,...(args.questions||[]),...(args.answers||[])].some(x=>x&&/[?؟]{3,}|\uFFFD/.test(x)))
+      return result({isError:true,content:[{type:'text',text:'Text appears corrupted. Resend valid UTF-8 or JSON Unicode escapes.'}]});
     const reply=await run(t.name,args);
     return result({isError:!!reply.error,content:[{type:'text',text:JSON.stringify(reply)}]});
   }
@@ -116,11 +124,15 @@ module.exports = function register({ipcMain,windowOf}) {
       let size=0;const chunks=[];
       for await(const chunk of req){size+=chunk.length;if(size>65536)return send(413);chunks.push(chunk)}
       if(listener!==server||!secret)return send(403);
-      await rpc(JSON.parse(Buffer.concat(chunks).toString()),send);
+      await rpc(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))),send);
     }catch{send(400,{jsonrpc:'2.0',id:null,error:{code:-32700,message:'Invalid request'}})}
   }
   ipcMain.handle('mcp:manage',async(e,action,allow)=>{
     if(!trusted(e))throw Error('Window unavailable');
+    if(action==='scope'){
+      if(scope||!control||!secret||pending||typeof allow!=='string'||!allow)throw Error('Enable control mode and wait for pending work.');
+      scope=allow;
+    }
     if(action==='stop')stop();
     if(action==='copy'&&secret&&server?.listening){
       const headers={Authorization:secret.toString()};

@@ -166,7 +166,7 @@ export default function McpCenter(){
         </Card>
       </div>
       <div className="mc-stack">
-        <McpCard/>
+        <McpCard project={p}/>
         <Card><CardHead title={t('طلبات الجلسة','Session activity')} icon={ShieldCheck} actions={<Button size="sm" variant="ghost" onClick={()=>useCenter.setState({events:[]})}>{t('مسح','Clear')}</Button>}/>
           {!events.length&&<p className="hint">{t('ستظهر طلبات المساعد هنا دون نصوص التدريب أو الرموز الخاصة.','Assistant requests appear here without training text or tokens.')}</p>}
           <div className="mc-events">{events.map(e=><Button key={e.key} variant="ghost" disabled={!projects.some(x=>x.id===e.projectId)} onClick={()=>set(e.projectId!)}>

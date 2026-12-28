@@ -177,14 +177,18 @@ const pickFiles = async (event, extensions) => {
 ipcMain.handle('file:pick', (event, extensions) => pickFiles(event, extensions));
 
 const runs = new Map();
+const measuringSpeed = {active:false};
 ipcMain.handle('train:start', async (event, { id, modelId, name, cfg, protectModel }) => {
   if (installing) throw Error('Update in progress');
+  if (runs.size || measuringSpeed.active) throw Error('انتظر انتهاء التدريب الحالي قبل بدء جولة أخرى.');
+  if (os.freemem()<Math.max(1.5*1024**3,os.totalmem()*.1)) throw Error('الذاكرة المتاحة قليلة. حرّر الذاكرة قبل التدريب.');
   const slug = String(name || 'project').replace(/[^\w\u0600-\u06FF-]+/g, '_').slice(0, 40) || 'project';
   const dir = path.join(workspace(), 'Projects', `${slug}-${id}`);
   const out = path.join(dir, 'model');
   if (runs.has(id)) throw Error('التدريب يعمل بالفعل');
   const linked = await library.resolveTraining(cfg.datasetIds || [], cfg.method, cfg.dpoEnabled);
   if (runs.has(id)) throw Error('التدريب يعمل بالفعل');
+  if (runs.size || measuringSpeed.active) throw Error('Another training job is active');
   const data = [...(cfg.skipPrevious ? [] : cfg.data || []), ...linked.paths];
   const pairs = cfg.skipPrevious ? [] : cfg.pairs || [];
   for (const file of data) {
@@ -208,6 +212,7 @@ ipcMain.handle('train:start', async (event, { id, modelId, name, cfg, protectMod
   const stopPath = path.join(out,'.stop');
   fs.rmSync(stopPath,{force:true});
   const child = spawnPython([TRAINER, 'train', configFile], hfToken() ? { HF_TOKEN: hfToken() } : {});
+  if(child.pid)try{os.setPriority(child.pid,os.constants.priority.PRIORITY_BELOW_NORMAL)}catch{}
   child.out = out;
   child.stopPath = stopPath;
   child.pausePath = path.join(out, '.paused');
@@ -540,7 +545,7 @@ ipcMain.handle('hw:info', () => new Promise((resolve) => {
 const library = require('./electron/datasets')({
   ipcMain, dialog, BrowserWindow, spawnPython, script: path.join(BK, 'datalib.py'), workspace, hfToken,
 });
-require('./electron/studio')({ ipcMain, runs, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun });
+require('./electron/studio')({ ipcMain, runs, measuringSpeed, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun });
 let localApiProcess = null;
 function stopLocalApi() {
   const child = localApiProcess;

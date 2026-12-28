@@ -1,3 +1,5 @@
+import { ScratchSpeed, TrainingProfile } from './ScratchSpeed';
+import type { ScratchOptions } from '../shared/types';
 import { getLocale } from '../i18n';
 import { useState } from 'react';
 import { FolderOpen, GraduationCap } from 'lucide-react';
@@ -16,6 +18,7 @@ export function TrainModal({ project, onClose, protect=false }: { project: Proje
   const patchProject = useAppStore((state) => state.patchProject);
   const startProject = useAppStore((state) => state.startProject);
   const cfg = project.cfg;
+  const [speed,setSpeed]=useState<ScratchOptions>({encoding:cfg.encoding||'bytes',performance:cfg.performance||'manual',fp16:cfg.fp16});
   const isMedia = project.method === 'image' || project.method === 'audio';
   const en = getLocale() === 'en';
   const previous = (cfg.data?.length || 0) + (cfg.pairs?.length || 0);
@@ -59,6 +62,7 @@ export function TrainModal({ project, onClose, protect=false }: { project: Proje
     patchProject(project.id, {
       cfg: {
         ...cfg,
+        ...(project.method==='scratch'?speed:{}),
         datasetIds: ids,
         skipPrevious: !includePrevious,
         continuous,
@@ -100,6 +104,7 @@ export function TrainModal({ project, onClose, protect=false }: { project: Proje
           }}>{en?'Restore saved selection':'استعادة التحديد المحفوظ'}</Button>}
         </>
       )}
+      {project.method==='scratch'&&<ScratchSpeed cfg={{...cfg,...speed,batch,epochs}} locked={!!project.hasModel||!!project.out||'growFrom' in cfg} patch={patch=>setSpeed(old=>({...old,...patch}))}/>}
       {canStage && <div className="wz-toggle"><Switch checked={staged} onChange={setStaged} label="تدريب مرحلي" /><span>تدريب مرحلي: النصوص الخام أولاً، ثم الأسئلة والأجوبة</span></div>}
       <div className="two-col">
         <Field label="عدد الدورات" hint="كم مرة يمر النموذج على البيانات كاملة."><Input type="number" min={1} value={epochs} onChange={(e) => setEpochs(Number(e.target.value))} /></Field>
@@ -224,6 +229,7 @@ export function TrainMonitor({ project, hideSample=false }: { project: Project; 
       {(project.loss.length > 1 || (m?.series?.length || 0) > 1) && (
         <MetricsChart project={project} />
       )}
+      {m?.profile&&<TrainingProfile profile={m.profile}/>}
       <details className="tm-more">
         <summary>{en?'Training details':'تفاصيل التدريب'}</summary>
         <div className="tm-sections">

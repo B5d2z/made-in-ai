@@ -180,7 +180,12 @@ export type TeachConfig = {
   runIds: string[];
 };
 
-export type ProjectCfg = {
+export type ScratchOptions = {
+  performance?: 'fast'|'balanced'|'quality'|'auto'|'manual';
+  fp16?: boolean;
+  encoding?: 'bpe'|'bytes';
+};
+export type ProjectCfg = ScratchOptions & {
   engine?: 'torch' | 'accelerate';
   method: TrainingMethod | string;
   data: string[];
@@ -392,6 +397,7 @@ export type TrainPoint = {
 };
 
 export type TrainMetrics = {
+  profile?: {prepare_s:number;batch_s:number;compute_s:number;validation_s:number;save_s:number;mode:string;precision:string;vocab:number;encoding:string};
   val_loss?: number; val_acc?: number; val_f1?: number; ppl?: number; arch?: string; epoch?: number; epochs?: number;
   tokens?: number; samples?: number; tps?: number; sps?: number; elapsed?: number; eta?: number;
   params?: number; trainable_params?: number; lr?: number; grad_norm?: number; batch_size?: number; ctx?: number;
@@ -472,10 +478,10 @@ export type UpdateNews = { show: boolean; failed: boolean; features: Array<{ ar:
 
 export type Metrics = { used: number; ram: number; gpus: Array<{ index: string; name: string; load: number; total: number; used: number }> };
 export type MadeInAiApi = {
-  studio<T>(action: 'setLearningRate' | 'pause' | 'saveCheckpoint' | 'hardware' | 'release' | 'benchmark' | 'predict' | 'ollama' | 'models' | 'importModel' | 'mediaCaps' | 'inspectImageDataset' | 'inspectAudioDataset' | 'previewImageAug' | 'inspectAudioSample' | 'predictAudioB64' | 'readImageDataUrl' | 'readEvalReport' | 'readHistory' | 'inspectDetect' | 'loadDetect' | 'saveDetect' | 'convertDetect' | 'predictDetect' | 'predictDetectVideo' | 'exportDetect' | 'exportLm' | 'modelInfo' | 'versions' | 'restore' | 'notes' | 'saveNotes' | 'stopAndKeep' | 'share' | 'trainTokenizer' | 'encodeTokenizer' | 'optionalDeps', payload?: unknown): Promise<T>;
-  mcp?(action: 'start'|'stop'|'status'|'copy', control?:boolean): Promise<{running:boolean;control:boolean;url:string}>;
+  studio<T>(action: 'importTrainingProject' | 'scratchSpeed' | 'setLearningRate' | 'pause' | 'saveCheckpoint' | 'hardware' | 'release' | 'benchmark' | 'predict' | 'ollama' | 'models' | 'importModel' | 'mediaCaps' | 'inspectImageDataset' | 'inspectAudioDataset' | 'previewImageAug' | 'inspectAudioSample' | 'predictAudioB64' | 'readImageDataUrl' | 'readEvalReport' | 'readHistory' | 'inspectDetect' | 'loadDetect' | 'saveDetect' | 'convertDetect' | 'predictDetect' | 'predictDetectVideo' | 'exportDetect' | 'exportLm' | 'modelInfo' | 'versions' | 'restore' | 'notes' | 'saveNotes' | 'stopAndKeep' | 'share' | 'trainTokenizer' | 'encodeTokenizer' | 'optionalDeps', payload?: unknown): Promise<T>;
+  mcp?(action: 'start'|'stop'|'status'|'copy'|'scope', control?:boolean|string): Promise<{running:boolean;control:boolean;url:string;scope?:string|null}>;
   approveMcp?(key:string,message:string,accept:string,cancel:string): Promise<boolean>;
-  onMcp?(callback:(request:{key:string;name:string;args:{layers?:number;hidden?:number;heads?:number;ctx?:number;rate?:number;topic?:string;count?:number;repo?:string;datasetId?:string;projectIds?:string[];limit?:number;projectId?:string;name?:string;epochs?:number;batch?:number;datasetIds?:string[];action?:string;text?:string}})=>Promise<unknown>):()=>void;
+  onMcp?(callback:(request:{key:string;name:string;scope?:string;args:{questions?:string[];answers?:string[];layers?:number;hidden?:number;heads?:number;ctx?:number;rate?:number;topic?:string;count?:number;repo?:string;datasetId?:string;projectIds?:string[];limit?:number;projectId?:string;name?:string;epochs?:number;batch?:number;datasetIds?:string[];action?:string;text?:string}})=>Promise<unknown>):()=>void;
   localApi(action: 'start' | 'stop' | 'status' | 'copyToken', payload?: { port?: number }): Promise<{ running: boolean; port: number | null }>;
   updateStartup(): Promise<UpdateNews | null>;
   checkUpdate(): Promise<UpdateResult>;

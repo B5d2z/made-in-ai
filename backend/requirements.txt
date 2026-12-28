@@ -1,5 +1,6 @@
 torch
 transformers>=4.52
+tokenizers>=0.21
 peft>=0.22.0
 accelerate
 psutil

@@ -3,11 +3,11 @@ import { api } from './bridge';
 import { useAppStore } from '../store/useAppStore';
 import { estimateScratch, buildProjectPayload, initialNewProjectForm } from './training';
 import { isLanguageTask, canResumeTraining } from '../shared/taskMetrics';
-import { compatible } from './datasets';
+import { compatible, runJob, useLibrary } from './datasets';
 import { getLocale } from '../i18n';
 import { suggestModelId } from './modelIds';
 import { uid } from '../shared/utils';
-import type { DatasetMeta, Project } from '../shared/types';
+import type { DatasetMeta, Project, ImportResult } from '../shared/types';
 
 const state = useAppStore.getState;
 const list = () => api.datasets<DatasetMeta[]>('list');
@@ -17,10 +17,14 @@ const describe = (p:Project) => ({
   epochs:p.cfg.epochs, batch:p.cfg.batch, step:p.step, total:p.total
 });
 
-const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
+const unsubscribe = api.onMcp?.(async ({key,name,args,scope}) => {
   const mark=(status:string)=>record(key,name,args.projectId,status);
   mark('running');
   const execute=async()=>{
+  const scoped=scope?state().projects.find(x=>x.id===scope):undefined;
+  if(scope&&!scoped)return {error:'Selected project no longer available'};
+  const visible=(d:DatasetMeta)=>!scoped||scoped.cfg.datasetIds?.includes(d.id);
+
 
   if (!state().ready || state().bootError) return {error:'Application not ready'};
   const en = getLocale()==='en';
@@ -40,7 +44,7 @@ const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
     return {status:'awaiting_user_review',location:'MCP Center',count};
   }
   if (name==='dataset_report') {
-    const data=(await list()).find(item=>item.id===args.datasetId);
+    const data=(await list()).find(item=>visible(item)&&item.id===args.datasetId);
     if (!data) return {error:'Unknown dataset'};
     const {id,name:title,kind,category,rows,size,status,invalid,duplicates,language,tokens}=data;
     return {id,name:title,kind,category,rows,size,status,invalid,duplicates,language,tokens,
@@ -59,8 +63,8 @@ const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
     if (!rows || rows.includes(null)) return {error:'Unknown project'};
     return {rows,evaluationSetsVerified:false};
   }
-  if (name==='list_projects') return {projects:state().projects.map(describe)};
-  if (name==='list_datasets') return {datasets:(await list()).map(({id,name,kind,category,rows,size,status})=>({id,name,kind,category,rows,size,status}))};
+  if (name==='list_projects') return {projects:(scoped?[scoped]:state().projects).map(describe)};
+  if (name==='list_datasets') return {datasets:(await list()).filter(visible).map(({id,name,kind,category,rows,size,status})=>({id,name,kind,category,rows,size,status}))};
   if (name==='hardware') {
     const {device,gpu,ram,free,cpu,cores,torch} = await api.hwInfo();
     return {device,gpu,ram,free,cpu,cores,torch};
@@ -89,6 +93,20 @@ const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
   if (!p) return {error:'Unknown project'};
   const {id,cfg}=p;
   const label=p.name+' ('+id+')\n';
+  if(name==='add_examples'){
+    const {questions,answers,name:title}=args;
+    if(!title?.trim()||!questions?.length||answers?.length!==questions.length||!isLanguageTask(p.method)||p.status==='training')return {error:'Use equal question and answer counts on an idle text project'};
+    if(!await approve(label+title+' · '+questions.length))return denied;
+    if(current()!==p)return {error:'Project changed'};
+    const records=questions.map((prompt,i)=>({prompt,response:answers[i]}));
+    const res=await runJob<ImportResult>('create',{kind:'train',name:title.trim(),source:'ai',origin:'MCP',records});
+    if(!res.dataset)return {error:'Dataset creation failed'};
+    const latest=current();
+    const linked=latest?.cfg===cfg&&latest.status!=='training';
+    if(linked)state().patchProject(id,{cfg:{...cfg,datasetIds:[...(cfg.datasetIds||[]),res.dataset.id]}});
+    await useLibrary.getState().refresh();
+    return {datasetId:res.dataset.id,rows:res.dataset.rows,linked};
+  }
   if(name==='inspect_model') return {projectId:id,...inspect(p)};
   if(name==='recovery_plan') return p.status==='failed'?recover(p):{error:'No failed run'};
   if(name==='configure_architecture'){
@@ -153,6 +171,7 @@ const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
   const blockers:string[]=[];
   if (p.method==='none'||p.status==='training'||p.status==='queued') blockers.push('Project cannot start in its current state');
   const ids=args.datasetIds??cfg.datasetIds??[];
+  if(scoped&&ids.some(ds=>!cfg.datasetIds?.includes(ds)))return {error:'Select datasets linked to this project'};
   if (!isLanguageTask(p.method)&&args.datasetIds) blockers.push('Use existing media project data');
   const skipPrevious=args.datasetIds ? true : !!cfg.skipPrevious;
   if (!ids.length&&(skipPrevious||(!cfg.data?.length&&!cfg.pairs?.length))) blockers.push('Select training data first');
@@ -168,7 +187,7 @@ const unsubscribe = api.onMcp?.(async ({key,name,args}) => {
     datasetIds:ids,skipPrevious,resume,continuous:false};
   if (name==='plan_training') {
     const estimate=p.method==='scratch'&&cfg.layers&&cfg.hidden
-      ? estimateScratch(cfg.layers,cfg.hidden,cfg.ctx,next.batch) : undefined;
+      ? estimateScratch(cfg.layers,cfg.hidden,cfg.ctx,next.batch,cfg.encoding==='bpe'?4096:256) : undefined;
     useCenter.setState(s=>({plans:{...s.plans,[id]:{projectId:id,epochs:next.epochs,batch:next.batch,datasetIds:ids,skipPrevious,blockers,rows:selected.reduce((n,d)=>n+(d?.rows??0),0)}}}));
     return {projectId:id,method:p.method,resume,epochs:next.epochs,batch:next.batch,continuous:false,
       datasetIds:ids,libraryRows:selected.reduce((n,d)=>n+(d?.rows??0),0),

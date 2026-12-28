@@ -1,3 +1,12 @@
+import { api } from '../services/bridge';
+import { defaultRag,defaultTeach } from '../services/config';
+import { suggestModelId } from '../services/modelIds';
+import { uid,errorMessage } from '../shared/utils';
+import type { ProjectCfg } from '../shared/types';
+import { toast } from '../store/useUiStore';
+import { getLocale } from '../i18n';
+import { Field,Input,Modal } from '../components/ui';
+import { FolderOpen } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -41,6 +50,24 @@ function statusText(project: { status: ProjectStatus; step: number; total: numbe
 
 export function Projects() {
   const navigate = useNavigate();
+  const [source,selectSource]=useState('');
+  const [title,renameImport]=useState('');
+  const [importing,setImporting]=useState(false);
+  const english=getLocale()==='en';
+  async function importTraining(){
+    if(importing||!title.trim())return;
+    setImporting(true);
+    try{
+      const id=uid('p'),name=title.trim(),now=Date.now();
+      const result=await api.studio<{cfg:Partial<ProjectCfg>;out?:string;dir?:string}>('importTrainingProject',{id,name,source});
+      const cfg:ProjectCfg={method:'scratch',data:[],pairs:[],datasetIds:[],epochs:1,batch:1,...result.cfg};
+      const store=useAppStore.getState();
+      store.addProject({id,name,modelId:suggestModelId(name,store.projects),method:cfg.method,cfg,cfg0:structuredClone(cfg),
+        status:result.out?'ready':'draft',hasModel:!!result.out,out:result.out||null,dir:result.dir,
+        projectType:'text_llm',step:0,total:0,phase:'',loss:[],log:[],ev:null,rag:defaultRag(),teach:defaultTeach(),created:now,updated:now});
+      navigate('/projects/'+id);
+    }catch(error){toast(errorMessage(error),'error')}finally{setImporting(false)}
+  }
   const projects = useAppStore((state) => state.projects);
   const deleteProject = useAppStore((state) => state.deleteProject);
   const setChatTrainingProject = useAppStore((state) => state.setChatTrainingProject);
@@ -95,6 +122,15 @@ export function Projects() {
           <p className="sub">كل مشاريعك في مكان واحد: تابع التدريب، أكمل بياناتك، اختبر النماذج الجاهزة وصدّرها.</p>
         </div>
         <div className="head-actions">
+          <Button icon={FolderOpen} onClick={async()=>{
+            const folder=await api.pickDir();
+            if(folder){selectSource(folder);renameImport(folder.split(/[\\/]/).pop()||'Model')}
+          }}>{english?'Import trained model':'استيراد نموذج مدرّب'}</Button>
+          {source&&<Modal open title={english?'Continue training':'متابعة تدريب نموذج'} onClose={()=>{if(!importing)selectSource('')}} footer={<Button variant="primary" loading={importing} disabled={!title.trim()||/[?؟]{3,}|\uFFFD/.test(title)} onClick={()=>void importTraining()}>{english?'Add project':'إضافة المشروع'}</Button>}>
+            <Field label={english?'Project name':'اسم المشروع'}><Input value={title} onChange={e=>renameImport(e.target.value)}/></Field>
+            <p dir="ltr" className="hint">{source}</p>
+            <p>{english?'Copies a MADE IN AI model.pt or links a complete local Safetensors model for LoRA. Select training data after import.':'ينسخ ملف model.pt الخاص بالتطبيق أو يربط نموذج Safetensors كاملًا لتدريبه عبر LoRA. اختر بيانات التدريب بعد الاستيراد.'}</p>
+          </Modal>}
           <Button variant="primary" icon={PlusCircle} onClick={() => navigate('/new')}>مشروع جديد</Button>
         </div>
       </div>

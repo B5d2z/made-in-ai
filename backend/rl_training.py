@@ -166,13 +166,15 @@ def collect_pairs(c):
     return pairs
 
 
-def _scratch_ids(text, ctx):
-    ids = list(str(text or "").encode("utf-8"))
+import scratch_performance as perf
+
+def _scratch_ids(text, ctx, model):
+    ids = perf.encode(model._codec, str(text or ""))
     return ids[-max(1, ctx - 1):]
 
 
 def generate_scratch(model, prompt, max_new, temperature, ctx, device):
-    ids = _scratch_ids(prompt, ctx)
+    ids = _scratch_ids(prompt, ctx, model)
     x = torch.tensor([ids or [10]], device=device, dtype=torch.long)
     produced = []
     model.eval()
@@ -186,12 +188,12 @@ def generate_scratch(model, prompt, max_new, temperature, ctx, device):
             if x.shape[1] >= ctx:
                 break
     model.train()
-    return bytes(produced).decode("utf-8", "ignore")
+    return perf.decode(model._codec, produced)
 
 
 def scratch_logp(model, prompt, response, ctx, device):
-    prompt_ids = list(str(prompt or "").encode("utf-8"))
-    response_ids = list(str(response or "").encode("utf-8"))
+    prompt_ids = perf.encode(model._codec, str(prompt or ""))
+    response_ids = perf.encode(model._codec, str(response or ""))
     seq = (prompt_ids + response_ids)[-ctx:]
     if len(seq) < 2 or not response_ids:
         return torch.zeros((), device=device)
@@ -254,7 +256,8 @@ def train(c):
         if not source or not os.path.isfile(os.path.join(source, "model.pt")):
             raise ValueError("التعلم المعزز من الصفر يحتاج مجلد نموذج مدرَّب يحتوي model.pt")
         ck = torch.load(os.path.join(source, "model.pt"), map_location="cpu", weights_only=False)
-        model = make_gpt()(*ck["cfg"]).to(device)
+        model = make_gpt()(*ck["cfg"],ck["sd"]["emb.weight"].shape[0]).to(device)
+        model._codec = perf.codec(ck.get("tokenizer"))
         model.load_state_dict(ck["sd"])
         model._mia_cfg = list(ck["cfg"])
         ctx = int(ck["cfg"][3])
@@ -368,7 +371,7 @@ def train(c):
     def save_policy(snapshot=False):
         if kind == "scratch":
             path = os.path.join(c["out"], "model.pt")
-            payload = {"sd": model.state_dict(), "cfg": list(getattr(model, "_mia_cfg", [len(model.blocks), hidden, model.blocks[0].nh, ctx])), "step": step, "total": total, "opt_sd": update.state_dict()}
+            payload = {"tokenizer": model._codec.to_str() if model._codec else None, "sd": model.state_dict(), "cfg": list(getattr(model, "_mia_cfg", [len(model.blocks), hidden, model.blocks[0].nh, ctx])), "step": step, "total": total, "opt_sd": update.state_dict()}
             torch.save(payload, path + ".tmp")
             os.replace(path + ".tmp", path)
             if snapshot:
@@ -383,7 +386,7 @@ def train(c):
         if value_head is None:
             return torch.zeros((), device=device)
         if kind == "scratch":
-            ids = _scratch_ids(prompt, ctx) or [10]
+            ids = _scratch_ids(prompt, ctx, model) or [10]
             x = torch.tensor([ids], device=device)
             h = model.emb(x) + model.pos(torch.arange(x.shape[1], device=device))
             for block in model.blocks:
