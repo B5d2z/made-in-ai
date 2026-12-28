@@ -1,5 +1,6 @@
+import { getLocale } from '../i18n';
 import { useMemo, useState } from 'react';
-import { Download, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { SlidersHorizontal, Download, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import type { Project, TrainPoint } from '../shared/types';
 import { formatBytes } from '../services/datasets';
 import { buildSeriesFromProject, seriesToCsv, sliceSeries, type WindowPreset } from '../services/metrics';
@@ -30,6 +31,7 @@ function formatVal(value: number, mode: ChartView, secondary = false): string {
 }
 
 export function MetricsChart({ project }: { project: Project }) {
+  const [options,showOptions]=useState(false);
   const fullSeries = useMemo(() => buildSeriesFromProject(project), [project]);
   const [preset, setPreset] = useState<WindowPreset>('all');
   const [customStart, setCustomStart] = useState<string>('');
@@ -191,6 +193,11 @@ export function MetricsChart({ project }: { project: Project }) {
           {hasRl && <button type="button" className={cx('mc-tab', view === 'rl' && 'on')} onClick={() => setView('rl')}>المكافأة وKL</button>}
         </div>
 
+        <Button size="sm" variant={options?'soft':'ghost'} icon={SlidersHorizontal} aria-expanded={options} onClick={()=>showOptions(!options)}>
+          {getLocale()==='en'?'Options & export':'الخيارات والتصدير'}
+        </Button>
+      </div>
+      {options&&<div className="mc-settings">
         <div className="mc-controls">
           <div className="mc-presets">
             {([['100', 'آخر 100'], ['500', 'آخر 500'], ['1000', 'آخر 1000'], ['all', 'الكل']] as const).map(([key, label]) => (
@@ -210,8 +217,6 @@ export function MetricsChart({ project }: { project: Project }) {
             <Button size="sm" variant="ghost" icon={RotateCcw} onClick={resetZoom} title="إعادة ضبط النطاق" aria-label="إعادة ضبط النطاق" />
           </div>
         </div>
-      </div>
-
       <div className="mc-subbar">
         <div className="mc-range" dir="ltr">
           <span className="tm-label">نطاق الخطوات</span>
@@ -260,6 +265,7 @@ export function MetricsChart({ project }: { project: Project }) {
         </div>
       </div>
 
+      </div>}
       <div
         className="mc-canvas"
         onMouseLeave={() => setHoverIdx(null)}
