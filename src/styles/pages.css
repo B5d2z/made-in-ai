@@ -5591,3 +5591,5 @@
 .lib-tools[open]{flex-basis:100%}
 .lib-tools .row-actions{flex-wrap:wrap}
 .datasets-page .lib-row{padding:18px;gap:16px}
+
+.mc-tooltip small{display:block;max-width:220px;white-space:normal;line-height:1.5;color:var(--silver-2)}

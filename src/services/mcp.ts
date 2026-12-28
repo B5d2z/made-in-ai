@@ -18,7 +18,15 @@ const describe = (p:Project) => ({
 });
 
 const unsubscribe = api.onMcp?.(async ({key,name,args,scope}) => {
-  const mark=(status:string)=>record(key,name,args.projectId,status);
+  const project=state().projects.find(x=>x.id===args.projectId);
+  const training=name==='start_training'||name==='plan_training';
+  const datasets=training?(args.datasetIds??project?.cfg.datasetIds):args.datasetId?[args.datasetId]:undefined;
+  const mark=(status:string)=>record(key,name,project?.id,status,{
+    epochs:training?args.epochs??project?.cfg.epochs??3:undefined,
+    batch:training?args.batch??project?.cfg.batch??4:undefined,
+    datasets:datasets?.filter(x=>/^ds-[a-f0-9]{12}$/.test(x)),
+    count:args.questions?.length??args.count,action:args.action,rate:args.rate
+  });
   mark('running');
   const execute=async()=>{
   const scoped=scope?state().projects.find(x=>x.id===scope):undefined;
@@ -209,11 +217,20 @@ const unsubscribe = api.onMcp?.(async ({key,name,args,scope}) => {
     if(updated) state().patchProject(id,{cfg});
     return {error:'Training failed to start. See project log.'};
   }
+  if(updated.status==='training'||updated.status==='queued'){
+    const off=useAppStore.subscribe(s=>{
+      const next=s.projects.find(x=>x.id===id);
+      if(next?.status==='training'||next?.status==='queued')return;
+      off();
+      useCenter.setState(c=>({events:c.events.map(e=>e.key===key?
+        {...e,summary:{...e.summary,outcome:next?.status??'removed'}}:e)}));
+    });
+  }
   return describe(updated);
   };
   try {
     const result=await execute();
-    mark('error' in result ? result.error==='Denied or expired'?'denied':'failed':'done');
+    mark('error' in result ? result.error==='Denied or expired'?'denied':'failed':name==='start_training'?'started':'done');
     return result;
   } catch(e) {mark('failed');throw e}
 });

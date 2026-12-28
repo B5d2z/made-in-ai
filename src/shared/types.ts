@@ -480,7 +480,7 @@ export type Metrics = { used: number; ram: number; gpus: Array<{ index: string; 
 export type McpPrompt={key:string;name:string;projectId?:string;message:string;expires:number};
 export type MadeInAiApi = {
   studio<T>(action: 'importTrainingProject' | 'scratchSpeed' | 'setLearningRate' | 'pause' | 'saveCheckpoint' | 'hardware' | 'release' | 'benchmark' | 'predict' | 'ollama' | 'models' | 'importModel' | 'mediaCaps' | 'inspectImageDataset' | 'inspectAudioDataset' | 'previewImageAug' | 'inspectAudioSample' | 'predictAudioB64' | 'readImageDataUrl' | 'readEvalReport' | 'readHistory' | 'inspectDetect' | 'loadDetect' | 'saveDetect' | 'convertDetect' | 'predictDetect' | 'predictDetectVideo' | 'exportDetect' | 'exportLm' | 'modelInfo' | 'versions' | 'restore' | 'notes' | 'saveNotes' | 'stopAndKeep' | 'share' | 'trainTokenizer' | 'encodeTokenizer' | 'optionalDeps', payload?: unknown): Promise<T>;
-  mcp?(action: 'start'|'stop'|'status'|'copy'|'scope', control?:boolean|string): Promise<{running:boolean;control:boolean;url:string;scope?:string|null}>;
+  mcp?(action: 'start'|'stop'|'status'|'copy'|'scope'|'test', control?:boolean|string): Promise<{running:boolean;control:boolean;url:string;scope?:string|null;stats?:{ok:number;failed:number;last:number;lastError:string;clientSeen:number}}>;
   onMcpPrompt?(callback:(request:McpPrompt|null)=>void):()=>void;
   decideMcp?(key:string,allowed:boolean):void;
   approveMcp?(key:string,message:string,accept:string,cancel:string): Promise<boolean>;
