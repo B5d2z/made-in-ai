@@ -2,20 +2,23 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const events=require('node:events');
 const register=require('../electron/mcp');
-test('MCP discovery, parallel reads, ordered writes, consent and permissions', async t=>{
+test('MCP discovery, parallel reads, serialized writes, consent and permissions', async t=>{
   const ipc=new events.EventEmitter();
   ipc.handle=(key,fn)=>ipc[key]=fn;
   const calls=[];
-  let active=0, peak=0;
+  let active=0, peak=0, writers=0, peakWriters=0;
   const sender={mainFrame:{},isDestroyed:()=>false,send(key,arg){
     if(key==='mcp:prompt'&&arg)ipc.emit('mcp:decision',e,arg.key,true);
     if(key!=='mcp:call')return;
+    const write=arg.name==="configure_architecture";
+    if(write)peakWriters=Math.max(peakWriters,++writers);
     calls.push(arg);
     active++;peak=Math.max(peak,active);
     setTimeout(async()=>{
       if(arg.name==='configure_architecture')
         assert.equal(await ipc['mcp:approve'](e,arg.key,'review'),true);
       active--;
+      if(write)writers--;
       ipc.emit('mcp:result',e,{key:arg.key,result:{accepted:arg.args}});
     },20);
   }};
@@ -41,7 +44,8 @@ test('MCP discovery, parallel reads, ordered writes, consent and permissions', a
     ...[49,50,51].map(layers=>rpc('configure_architecture',{...shape,layers}))]);
   assert.ok(result.every(x=>x.result&&!x.result.isError));
   assert.ok(peak>1);
-  assert.deepEqual(calls.filter(x=>x.name==='configure_architecture').map(x=>x.args.layers),[49,50,51]);
+  assert.equal(peakWriters,1);
+  assert.deepEqual(calls.filter(x=>x.name==='configure_architecture').map(x=>x.args.layers).sort(),[49,50,51]);
   assert.equal((await rpc('list_projects',{},'hardware')).error.code,-32020);
   assert.equal((await rpc('configure_architecture',{...shape,bias:123})).error.code,-32602);
   const status=await manage('status');
