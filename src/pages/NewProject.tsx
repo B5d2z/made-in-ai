@@ -1,3 +1,5 @@
+import { ArchitectureEditor } from '../components/ArchitectureEditor';
+import { invalidShape,planner } from '../services/architecture';
 import { ScratchSpeed } from '../components/ScratchSpeed';
 import { logoPng } from '../services/logo';
 import { Select } from '../components/Controls';
@@ -25,7 +27,7 @@ import { defaultTeach } from '../services/config';
 import { modelIdError, suggestModelId } from '../services/modelIds';
 import { effectiveModels, generatePairs, usableProviders } from '../services/providers';
 import {
-  applyProfile, deviceProfile, buildProjectPayload, estimateScratch, initialNewProjectForm, type FinetuneType, type NewProjectForm,
+  applyProfile, deviceProfile, buildProjectPayload, initialNewProjectForm, type FinetuneType, type NewProjectForm,
 } from '../services/training';
 import { useAppStore } from '../store/useAppStore';
 import { toast, useUiStore } from '../store/useUiStore';
@@ -205,7 +207,7 @@ export function NewProject() {
   const usableList = useMemo(() => usableProviders(providers), [providers]);
   const docCount = form.ragDocs.length;
   const needsDocsInStep3 = !isMedia && !isDetect && form.method === 'rag';
-  const scratchEstimate = useMemo(() => estimateScratch(form.scratch.layers, form.scratch.hidden, form.scratch.ctx, form.scratch.batch, form.scratch.encoding==='bpe'?4096:256), [form.scratch]);
+  const scratchEstimate = useMemo(() => planner(form.scratch), [form.scratch]);
 
   const setMethod = (method: NewProjectForm['method']) => {
     setForm((current) => ({ ...current, method }));
@@ -270,6 +272,7 @@ export function NewProject() {
   };
 
   const validateStep1 = (): string | null => {
+    if(form.method==="scratch")return invalidShape(form.scratch);
     if (isMedia || isDetect) {
       const lr = Number.parseFloat(form.media.lr);
       if (!Number.isFinite(lr) || lr <= 0) return 'معدل التعلم غير صالح. مثال صحيح: 0.001';
@@ -767,19 +770,7 @@ export function NewProject() {
                 {form.method === 'scratch' && (
                   <>
                     <ScratchSpeed cfg={{...form.scratch,engine:form.engine}} patch={patchScratch}/>
-                    <div className="scratch-estimate">
-                      <div><small>حجم النموذج (تقديري)</small><b>{scratchEstimate.paramsLabel}</b></div>
-                      <div><small>ذاكرة تقديرية</small><b dir="ltr">~{scratchEstimate.memoryGB} GB</b></div>
-                      <div><small>بيانات مطلوبة تقريباً</small><b dir="ltr">{scratchEstimate.tokensLabel} رمز</b></div>
-                    </div>
-                    <div className="two-col">
-                      <Slider label="عدد الطبقات (Layers)" value={form.scratch.layers} min={2} max={48} onChange={(value) => patchScratch({ layers: value })} />
-                      <Slider label="البعد الخفي (Hidden Size)" value={form.scratch.hidden} min={64} max={4096} step={64} onChange={(value) => patchScratch({ hidden: value })} />
-                      <Slider label="عدد الرؤوس (Heads)" value={form.scratch.heads} min={1} max={64} onChange={(value) => patchScratch({ heads: value })} hint="يُعدَّل تلقائياً ليقبل القسمة على البعد الخفي." />
-                      <Slider label="طول السياق (Context)" value={form.scratch.ctx} min={64} max={32768} step={64} unit="رمز" onChange={(value) => patchScratch({ ctx: value })} />
-                      <Slider label="حجم الدفعة (Batch Size)" value={form.scratch.batch} min={1} max={64} onChange={batch => patchScratch({ batch })} />
-                      <Slider label="الدورات (Epochs)" value={form.scratch.epochs} min={1} max={100} onChange={epochs => patchScratch({ epochs })} />
-                    </div>
+                    <ArchitectureEditor cfg={form.scratch} patch={patchScratch}/>
                     <div className="info-strip">
                       <Sparkles size={15} />
                       <span>التدريب من الصفر لا يحتاج نموذجاً أساسياً أو إنترنت: يُنشئ محرّك التدريب نموذج GPT صغيراً بمعماريتك ويتدرب على ملفات بياناتك (JSONL بصيغة prompt/response أو text).</span>

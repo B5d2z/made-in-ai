@@ -1,3 +1,4 @@
+import { nextRevision } from '../services/modelTesting';
 import { playCue } from '../services/sounds';
 import { create } from 'zustand';
 import { PROVIDER_BY_ID } from '../shared/catalog';
@@ -215,7 +216,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       : {
           status: 'training' as const, paused: false, step: 0, total: 0, phase: '', loss: [], log: [], ev: null, metrics: undefined, stop: false, updated: Date.now(),
         };
-    set((state) => ({ projects: state.projects.map((item) => item.id === id ? { ...item, ...reset } : item) }));
+    set((state) => ({ projects: state.projects.map((item) => item.id === id ? { ...item, ...reset, ...nextRevision(item) } : item) }));
     try {
       const result = await api.startTrain({ protectModel, id: project.id, modelId: project.modelId, name: project.name, cfg: project.cfg });
       get().patchProject(id, { out: result.out, dir: result.dir });

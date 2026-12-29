@@ -1,3 +1,4 @@
+import {invalidShape,planner} from './architecture';
 import { DEFAULT_TRAINER_PROMPT, IMAGE_ARCH_CARDS } from '../shared/catalog';
 import type {
   AudioArch, AudioAugConfig, AudioPreprocessConfig, DpoPair, HwInfo, ImageArch, ImageAugConfig,
@@ -263,14 +264,7 @@ export function buildPersonaSystem(persona: NewProjectForm['persona']): string |
 }
 
 export function estimateScratch(layers: number, hidden: number, ctx = 256, batch = 8, vocab = 256) {
-  const params = 12 * layers * hidden * hidden + (ctx + 2*vocab) * hidden;
-  const format = (value: number) => value >= 1e9 ? `${(value / 1e9).toFixed(2)}B` : `${Math.round(value / 1e6)}M`;
-  return {
-    params,
-    paramsLabel: format(params),
-    memoryGB: ((params * 16 + batch * ctx * (hidden * layers * 48 + (vocab>256?vocab*12:0))) / 1024 ** 3).toFixed(params >= 1e9 ? 1 : 2),
-    tokensLabel: `${((params * 20) / 1e9).toFixed(1)}B`,
-  };
+  return planner({layers,hidden,ctx,batch,vocabSize:vocab,encoding:vocab===256?'bytes':'bpe'});
 }
 
 export type BuildPayloadResult =
@@ -428,13 +422,10 @@ export function buildProjectPayload(
   if (form.method === 'scratch') {
     const s = form.scratch;
     const draft = form.data.length + form.datasetIds.length === 0;
-    let heads = Math.max(1, Math.min(s.heads, s.hidden));
-    while (s.hidden % heads !== 0 && heads > 1) heads -= 1;
-    const cfg: ProjectCfg = {
-      method: 'scratch', engine: form.engine,
-      performance:s.performance,fp16:s.fp16,encoding:s.encoding,
-      layers: s.layers, hidden: s.hidden, heads, ctx: s.ctx,
-      epochs: s.epochs, lr: 3e-4, batch: s.batch,
+    const error=invalidShape(s);
+    if(error)return {ok:false,error};
+    const cfg:ProjectCfg={
+      ...s,method:'scratch',engine:form.engine,lr:s.lr??3e-4,
       data: [...form.data], datasetIds: [...form.datasetIds], pairs: [],
       ...controlFields,
       ...(system ? { system } : {}),

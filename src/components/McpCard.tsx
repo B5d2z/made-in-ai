@@ -65,6 +65,7 @@ export function McpCard({project}:{project?:{id:string;name:string}}={}) {
         <strong>{stats.clientSeen?(en?'Last successful client request':'آخر طلب عميل ناجح')+' · '+new Date(stats.clientSeen).toLocaleTimeString():(en?'No confirmed client activity':'لم يُرصد طلب ناجح من عميل')}</strong>
         <span>{en?'Last request':'آخر طلب'} · <bdi>{stats.last?new Date(stats.last).toLocaleTimeString():'—'}</bdi></span>
         <span>{en?'Succeeded':'ناجحة'} {stats.ok} · {en?'Failed':'فاشلة'} {stats.failed}</span>
+        <span>{en?'Active':'قيد التنفيذ'} {stats.active} · {en?'Queued':'في الانتظار'} {stats.queued}</span>
         {stats.lastError&&<span>{en?'Last error':'آخر خطأ'} · <bdi>{stats.lastError}</bdi></span>}
         <Button size="sm" disabled={busy} onClick={()=>void manage('test')}>{en?'Test local connection':'اختبار الاتصال المحلي'}</Button>
         {tested&&<span role="status">{en?'Local discovery passed':'نجح اختبار الخادم المحلي'}</span>}

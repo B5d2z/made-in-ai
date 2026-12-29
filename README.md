@@ -1,6 +1,6 @@
 <div align="center">
   <img src="public/icon.png" width="96" height="96" alt="MADE IN AI logo">
-  <h1>MADE IN AI v0.9.5 • Public Beta 🧪</h1>
+  <h1>MADE IN AI v1.00</h1>
   <h2>Build your AI. Teach it. Own it.</h2>
   <p>A desktop workspace for training, comparing, and running AI models on your own computer.<br>
   Build a language model from scratch, fine-tune existing weights, or train on images and audio.</p>

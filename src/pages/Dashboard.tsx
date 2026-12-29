@@ -1,3 +1,4 @@
+import { canTest, passedTest } from '../services/modelTesting';
 import { useLibrary } from '../services/datasets';
 import { useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -45,7 +46,7 @@ export function Dashboard() {
 
   const stats = useMemo(() => {
     const training = projects.filter((project) => project.status === 'training');
-    const readyModels = projects.filter((project) => project.status === 'ready' && project.hasModel);
+    const readyModels = projects.filter(canTest);
     const ready = projects.filter((project) => project.status === 'ready');
     const pairs = projects.flatMap((project) => project.teach?.pairs || []);
     const trainedPairs = pairs.filter((pair) => pair.trained).length;
@@ -107,7 +108,7 @@ export function Dashboard() {
     { label: 'ربط مزود API واختيار نموذج', done: stats.withModels.length > 0, to: '/providers' },
     { label: 'إنشاء مشروع واختيار طريقة البناء', done: projects.length > 0, to: '/new' },
     { label: 'إضافة بيانات أو أمثلة محادثة', done: datasets.length > 0 || stats.pairs > 0 || projects.some((project) => (project.cfg.data || []).length > 0 || (project.cfg.datasetIds || []).length > 0 || (project.cfg.pairs || []).length > 0), to: '/datasets' },
-    { label: 'تدريب نموذج واختباره', done: stats.readyModels.length > 0, to: '/projects' },
+    { label: 'تجهيز النموذج واختباره', done: stats.readyModels.some(passedTest), to: '/test' },
   ];
   const doneCount = steps.filter((step) => step.done).length;
 
@@ -144,7 +145,7 @@ export function Dashboard() {
         />
         <StatCard
           icon={Boxes} label="النماذج الجاهزة" value={stats.readyModels.length} tone="success"
-          sub={stats.readyModels.length ? 'جاهزة للاختبار والتصدير' : 'ستظهر هنا بعد اكتمال التدريب'}
+          sub={stats.readyModels.length ? 'جاهزة للاختبار' : 'ستظهر هنا بعد التجهيز'}
         />
         <StatCard
           icon={MessagesSquare} label="أمثلة المحادثة" value={stats.pairs} tone="info"

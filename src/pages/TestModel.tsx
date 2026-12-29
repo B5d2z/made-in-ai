@@ -1,3 +1,4 @@
+import { canTest, testSucceeded } from '../services/modelTesting';
 import { Select } from '../components/Controls';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -64,7 +65,7 @@ export function TestModel() {
 
   const testable = useMemo(
     () => projects
-      .filter((project) => !['image','audio'].includes(project.method) && project.status === 'ready' && !!project.out)
+      .filter(canTest)
       .sort((a, b) => b.updated - a.updated),
     [projects],
   );
@@ -95,6 +96,7 @@ export function TestModel() {
   const loadSeq = useRef(0);
 
   useEffect(() => {
+    loadedRef.current = null;
     loadSeq.current += 1;
     setMessages([]);
     setDraft('');
@@ -102,7 +104,7 @@ export function TestModel() {
     setLoadState('idle');
     setLoadError('');
     setUseRag(true);
-  }, [projectId]);
+  }, [projectId, project?.modelRevision]);
 
   useEffect(() => {
     const element = bodyRef.current;
@@ -177,6 +179,10 @@ export function TestModel() {
         size: target.rag.size,
         max: 220,
       });
+      const state = useAppStore.getState();
+      if (testSucceeded(target, state.projects.find(p=>p.id===target.id), reply, ragActive)) {
+        state.patchProject(target.id, { testedAt: Date.now() });
+      }
       setMessages((previous) => previous.map((item) => (
         item.id === replyId
           ? {

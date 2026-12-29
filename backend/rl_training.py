@@ -255,8 +255,10 @@ def train(c):
         source = c["out"] if c.get("resume") and os.path.isfile(os.path.join(c["out"], "model.pt")) else c.get("base")
         if not source or not os.path.isfile(os.path.join(source, "model.pt")):
             raise ValueError("التعلم المعزز من الصفر يحتاج مجلد نموذج مدرَّب يحتوي model.pt")
-        ck = torch.load(os.path.join(source, "model.pt"), map_location="cpu", weights_only=False)
-        model = make_gpt()(*ck["cfg"],ck["sd"]["emb.weight"].shape[0]).to(device)
+        ck = torch.load(os.path.join(source, "model.pt"), map_location="cpu", weights_only=True)
+        from checkpoints import verify, state_for
+        verify(ck)
+        model = make_gpt()(*ck["cfg"],ck["sd"]["emb.weight"].shape[0], ck.get("architecture")).to(device)
         model._codec = perf.codec(ck.get("tokenizer"))
         model.load_state_dict(ck["sd"])
         model._mia_cfg = list(ck["cfg"])
@@ -293,7 +295,7 @@ def train(c):
     elif pairs:
         fitted = pair_reward.fit(pairs, steps=int(c.get("reward_steps", 60) or 60))
         emit("log", msg=f"Trained reward model from {fitted} preference pairs")
-    prior = load_train_state(c["out"]) if c.get("resume") else None
+    prior = (state_for(ck,c["out"]) if kind=="scratch" else load_train_state(c["out"])) if c.get("resume") else None
     step = int((prior or {}).get("step", 0) or 0)
     start_epoch = int((prior or {}).get("epoch", 0) or 0)
     start_index = int((prior or {}).get("batch_index", 0) or 0)
@@ -371,7 +373,10 @@ def train(c):
     def save_policy(snapshot=False):
         if kind == "scratch":
             path = os.path.join(c["out"], "model.pt")
-            payload = {"tokenizer": model._codec.to_str() if model._codec else None, "sd": model.state_dict(), "cfg": list(getattr(model, "_mia_cfg", [len(model.blocks), hidden, model.blocks[0].nh, ctx])), "step": step, "total": total, "opt_sd": update.state_dict()}
+            payload = {"architecture": model.architecture, "formatVersion": 2, "tokenizer": model._codec.to_str() if model._codec else None, "sd": model.state_dict(), "cfg": list(getattr(model, "_mia_cfg", [len(model.blocks), hidden, model.blocks[0].nh, ctx])), "step": step, "total": total, "opt_sd": update.state_dict()}
+            from checkpoints import signature
+            payload["tokenizerHash"] = signature(payload["tokenizer"])
+            payload["train_state"] = load_train_state(c["out"])
             torch.save(payload, path + ".tmp")
             os.replace(path + ".tmp", path)
             if snapshot:
@@ -388,10 +393,7 @@ def train(c):
         if kind == "scratch":
             ids = _scratch_ids(prompt, ctx, model) or [10]
             x = torch.tensor([ids], device=device)
-            h = model.emb(x) + model.pos(torch.arange(x.shape[1], device=device))
-            for block in model.blocks:
-                h = block(h)
-            pooled = model.ln(h).mean(dim=1)
+            pooled = model.features(x).mean(dim=1)
             return value_head(pooled).reshape(())
         text = (system + "\n" if system else "") + prompt
         enc = tok(text, return_tensors="pt", truncation=True, max_length=ctx).to(device)
@@ -408,8 +410,8 @@ def train(c):
         begin = start_index if epoch == start_epoch else 0
         for offset, prompt_index in enumerate(order[begin:], start=begin):
             if stopping(c):
-                save_policy(True)
                 persist(epoch, offset)
+                save_policy(True)
                 return
             prompt = prompts[prompt_index]
             responses = []
@@ -483,15 +485,15 @@ def train(c):
                 },
             )
             if save_requested(c) or meter.checkpoint_due(step) or meter.new_best:
-                save_policy(True)
                 persist(epoch, offset + 1)
+                save_policy(True)
                 meter.mark_checkpoint("checkpoint", step)
             if meter.early_stopped:
                 emit("log", msg=f"Early stopping triggered at step {step} (patience={meter.patience})")
-                save_policy(False)
                 persist(epoch, offset + 1)
+                save_policy(False)
                 return
         start_index = 0
-    save_policy(False)
     persist(epochs, 0)
+    save_policy(False)
     emit("eval", loss=float(meter.best_loss or 0), ppl=math.exp(min(float(meter.best_loss or 0), 20)))

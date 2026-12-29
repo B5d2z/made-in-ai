@@ -1,0 +1,204 @@
+{
+  "fields": {
+    "layers": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "hidden": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "heads": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "ctx": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "headDim": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "kvHeads": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "intermediate": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "vocabSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "batch": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "epochs": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "dropout": {
+      "type": "number",
+      "minimum": 0,
+      "exclusiveMaximum": 1,
+      "default": 0
+    },
+    "bias": {
+      "type": "boolean",
+      "default": true
+    },
+    "tieWeights": {
+      "type": "boolean",
+      "default": false
+    },
+    "lr": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "attention": {
+      "type": "string",
+      "enum": [
+        "mha",
+        "gqa",
+        "mqa"
+      ],
+      "default": "mha"
+    },
+    "activation": {
+      "type": "string",
+      "enum": [
+        "gelu",
+        "swiglu",
+        "silu"
+      ],
+      "default": "gelu"
+    },
+    "norm": {
+      "type": "string",
+      "enum": [
+        "layernorm",
+        "rmsnorm"
+      ],
+      "default": "layernorm"
+    },
+    "position": {
+      "type": "string",
+      "enum": [
+        "absolute",
+        "rope"
+      ],
+      "default": "absolute"
+    },
+    "encoding": {
+      "type": "string",
+      "enum": [
+        "bytes",
+        "bpe",
+        "unigram",
+        "wordpiece"
+      ],
+      "default": "bytes"
+    },
+    "optimizer": {
+      "type": "string",
+      "enum": [
+        "adamw",
+        "adam",
+        "sgd"
+      ],
+      "default": "adamw"
+    },
+    "lr_scheduler": {
+      "type": "string",
+      "enum": [
+        "constant",
+        "linear",
+        "cosine"
+      ],
+      "default": "constant"
+    },
+    "precision": {
+      "type": "string",
+      "enum": [
+        "fp32",
+        "bf16",
+        "fp16"
+      ],
+      "default": "fp32"
+    },
+    "accumulation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "default": 1
+    },
+    "warmup_steps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "default": 0
+    },
+    "gradient_checkpointing": {
+      "type": "boolean",
+      "default": false
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "default": 42
+    },
+    "validationRatio": {
+      "type": "number",
+      "minimum": 0,
+      "exclusiveMaximum": 1,
+      "default": 0.1
+    },
+    "testRatio": {
+      "type": "number",
+      "minimum": 0,
+      "exclusiveMaximum": 1,
+      "default": 0.1
+    },
+    "maskSpecial": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "defaults": {
+    "layers": 6,
+    "heads": 4,
+    "hidden": 256,
+    "ctx": 256,
+    "batch": 8,
+    "epochs": 10,
+    "lr": 0.0003
+  },
+  "ffnMultiplier": 4,
+  "vocab": {
+    "bytes": 256,
+    "bpe": 4096,
+    "unigram": 4096,
+    "wordpiece": 4096
+  },
+  "minVocab": {
+    "bytes": 256,
+    "bpe": 256,
+    "unigram": 257,
+    "wordpiece": 257
+  },
+  "maxVocab": 4294967295
+}

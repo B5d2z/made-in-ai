@@ -1,5 +1,21 @@
 # سجل التغييرات / Changelog
 
+## 1.0.0
+
+### العربية
+
+- تخصيص الانتباه والتطبيع والمواضع وحجم الشبكة الأمامية والترميز، مع تقدير الذاكرة.
+- استعادة نقاط الحفظ مع حالة التدريب وإمكانية التراجع. قد تفتقد النقاط القديمة حالة التوليد العشوائي.
+- فصل المستندات قبل التقطيع، وإخفاء مدخلات المستخدم في التدريب الموجّه وتقييم التفضيلات على بيانات مستقلة.
+- إدارة طلبات MCP المتزامنة وإكمال خطوة الاختبار بعد إجابة فعلية من النموذج أو مشروع RAG.
+
+### English
+
+- Configure attention, normalization, position encoding, feed-forward size and tokenization with memory estimates.
+- Restore training state with a checkpoint and undo the restore. Older snapshots may lack RNG state.
+- Split documents before chunking, mask prompts in supervised training and evaluate preferences on held-out data.
+- Queue concurrent MCP actions and track successful model and RAG replies in Getting Started.
+
 ## 0.9.5
 
 ### العربية

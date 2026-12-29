@@ -1,3 +1,4 @@
+import checkpoints as snapshots
 import json
 import math
 import os
@@ -292,7 +293,7 @@ def train(c, device, emit):
         model.load_state_dict(prior["weights"])
     lr = float(c.get("lr", 0.001))
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
-    prior_state = load_train_state(str(out_dir)) if c.get("resume") else None
+    prior_state = snapshots.state_for(prior, str(out_dir)) if c.get("resume") else None
     if prior and prior.get("opt_sd"):
         opt.load_state_dict(prior["opt_sd"])
     elif prior_state and prior_state.get("opt_sd"):
@@ -380,14 +381,15 @@ def train(c, device, emit):
             "best_step": best_step,
             "metrics": metrics,
         }
-        tmp = out_dir / "detector.pt.tmp"
-        torch.save(payload, tmp)
-        os.replace(tmp, out_dir / "detector.pt")
-        save_train_state(str(out_dir), pack_state(
+        payload["train_state"] = pack_state(
             kind="detect", step=step, epoch=epoch, batch_index=batch_index, total=total,
             data_seed=data_seed, opt_sd=opt.state_dict(), sched_sd=sched.state_dict(),
             best_map=best_map, best_step=best_step, bad_evals=bad, lr=float(opt.param_groups[0]["lr"]),
-        ))
+        )
+        save_train_state(str(out_dir), payload["train_state"])
+        tmp = out_dir / "detector.pt.tmp"
+        torch.save(payload, tmp)
+        os.replace(tmp, out_dir / "detector.pt")
         if snapshot:
             ck_dir = out_dir / "checkpoints"
             ck_dir.mkdir(parents=True, exist_ok=True)

@@ -13,7 +13,8 @@ import { McpCard } from '../components/McpCard';
 import { useAppStore } from '../store/useAppStore';
 import { toast } from '../store/useUiStore';
 import { architecture, editable, inspect, record, recover, useCenter, validShape } from '../services/mcpCenter';
-import { estimateScratch } from '../services/training';
+import {planner} from '../services/architecture';
+import {ArchitectureEditor} from '../components/ArchitectureEditor';
 import { api } from '../services/bridge';
 import { getLocale } from '../i18n';
 import { uid, errorMessage } from '../shared/utils';
@@ -28,24 +29,20 @@ const labels:Record<string,string>={
   unstable:'راجع البيانات وخفّض معدل التعلّم',unknown:'راجع سجل المشروع لتحديد السبب'
 };
 function Shape({p,rows}:{p:Project;rows:number}){
-  const [a,set]=useState(()=>architecture(p));
-  const estimate=estimateScratch(a.layers,a.hidden,a.ctx,p.cfg.batch,p.cfg.encoding==='bpe'?4096:256);
+  const [a,set]=useState(()=>({...architecture(p),tokenizerPath:p.cfg.tokenizerPath}));
+
   const suggestion=rows>=50000?{layers:8,hidden:512,heads:8,ctx:1024}:
     rows>=10000?{layers:6,hidden:256,heads:4,ctx:512}:{layers:4,hidden:128,heads:4,ctx:256};
-  const titles={layers:t('الطبقات','Layers'),hidden:t('العرض','Hidden size'),heads:t('الرؤوس','Heads'),ctx:t('السياق','Context')};
   const enabled=editable(p);
   return <Card>
     <CardHead title={t('معمارية النموذج','Architecture')} icon={Layers} hint={!enabled?t('التعديل متاح قبل أول تدريب فقط','Editable before the first run'):undefined}/>
     {enabled&&<div className="row-actions">
-      <Button size="sm" icon={Brain} onClick={()=>set(suggestion)}>{t('معاينة اقتراح','Preview suggestion')}</Button>
+      <Button size="sm" icon={Brain} onClick={()=>set({...a,...suggestion,headDim:undefined,kvHeads:undefined,attention:"mha"})}>{t('معاينة اقتراح','Preview suggestion')}</Button>
       <span className="hint">{rows?t('تقدير أولي حسب عدد السجلات','Starting point based on row count'):t('إعداد خفيف للتجربة','Lightweight starting point')} · <bdi>{suggestion.layers} × {suggestion.heads} heads · {suggestion.ctx} ctx</bdi></span>
     </div>}
-    <div className="mc-grid">{(Object.keys(titles) as (keyof typeof titles)[]).map(k=>
-      <Field key={k} label={titles[k]}><Input type="number" disabled={!enabled} value={a[k]||''} onChange={e=>set({...a,[k]:Number(e.target.value)})}/></Field>)}</div>
+    {enabled&&<ArchitectureEditor cfg={a} patch={patch=>set({...a,...patch})}/>}
     <div className="mc-flow" dir="ltr"><b>Input · {a.ctx}</b><span>→</span><b>{a.layers} × {a.heads} heads</b><span>→</span><b>{a.hidden} hidden</b></div>
     <div className="row-actions">
-      {validShape(a)?<span className="hint">≈ {estimate.params.toLocaleString()} {t('معامل','parameters')} · {estimate.memoryGB} GB</span>
-      :<span role="alert">{t('الطبقات 1–48، الرؤوس 1–64، السياق 64–32768 والعرض 32–4096 ويقبل القسمة على الرؤوس','Layers 1–48, heads 1–64, context 64–32768, width 32–4096 divisible by heads')}</span>}
       {enabled&&<Button disabled={!validShape(a)} onClick={()=>{
         const cfg={...p.cfg,...a};
         useAppStore.getState().patchProject(p.id,{cfg,cfg0:{...cfg}});
@@ -96,7 +93,7 @@ function Workspace({p}:{p:Project}){
   const [stage,choose]=useState(active||p.status==='failed'?3:complete?4:plan?2:0);
   useEffect(()=>{if(active)choose(3)},[active]);
   useEffect(()=>{if(plan&&!active&&!complete)choose(2)},[plan]);
-  const estimate=p.method==='scratch'?estimateScratch(architecture(p).layers,architecture(p).hidden,architecture(p).ctx,plan?.batch??p.cfg.batch,p.cfg.encoding==='bpe'?4096:256):null;
+  const estimate=p.method==='scratch'?planner({...p.cfg,batch:plan?.batch??p.cfg.batch}):null;
   const fork=()=>{
     const s=useAppStore.getState();
     const id=uid('p'),name=p.name+' · '+t('استعادة','Recovery');

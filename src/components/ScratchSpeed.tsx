@@ -1,6 +1,7 @@
+import {options} from '../services/architecture';
 import {useState} from 'react';
 import {Zap, Scale, Target, BrainCircuit, Gauge, Timer} from 'lucide-react';
-import {Button, Switch, Segmented, Progress} from './ui';
+import {Button, Progress} from './ui';
 import {getLocale} from '../i18n';
 import {api,isNativeBridge} from '../services/bridge';
 import {errorMessage} from '../shared/utils';
@@ -17,8 +18,8 @@ export function ScratchSpeed({cfg,patch,locked=false}:{cfg:Input;patch:(value:Sc
   const [report,setReport]=useState<{key:string;data:Result}>();
   const [error,setError]=useState('');
   const mode=cfg.performance??'manual';
-  const {layers,hidden,heads,batch,ctx,engine,encoding}=cfg;
-  const request={layers,hidden,heads,batch,ctx,engine,encoding};
+  const {batch,engine}=cfg;
+  const request={...options(cfg),engine};
   const key=JSON.stringify(request);
   const data=report?.key===key?report.data:null;
   const modes=[
@@ -39,11 +40,7 @@ export function ScratchSpeed({cfg,patch,locked=false}:{cfg:Input;patch:(value:Sc
     </div>
     <div className="ss-modes">{modes.map(item=><Button key={item.value} icon={item.icon} aria-pressed={mode===item.value} variant={mode===item.value?'primary':'soft'} onClick={()=>patch({performance:item.value})}>{item.label}</Button>)}</div>
     <span className="hint">{modes.find(item=>item.value===mode)?.hint??tr('إعدادات المشروع اليدوية محفوظة حتى تختار وضعًا.','Existing manual settings remain until you choose a mode.')}</span>
-    {locked?<small className="hint">{tr('يتبع الترميز نقطة الحفظ. تغيير الدفعة أو الوضع قد يعيد عدّ الخطوات.','Resume keeps the tokenizer. Changing batch or mode may reset step counts.')}</small>:
-      <div className="ss-top"><span>{tr('ترميز النص','Tokenizer')}</span>
-        <Segmented<'bpe'|'bytes'> value={encoding||'bytes'} onChange={encoding=>patch({encoding})} options={[{value:'bpe',label:'BPE · 4096'},{value:'bytes',label:'UTF-8'}]}/>
-      </div>}
-    {mode!=='auto'&&engine!=='accelerate'&&<div className="ss-top"><span>{tr('دقة مختلطة','Mixed precision')} · FP16 / CUDA</span><Switch label="FP16" checked={!!cfg.fp16} onChange={fp16=>patch({fp16})}/></div>}
+    {locked&&<small className="hint">{tr('تتبع المعمارية والترميز نقطة الحفظ','Resume keeps the saved architecture and tokenizer')}</small>}
     {error&&<span role="alert">{error}</span>}
     {data&&<div className="ss-results">
       <strong dir="ltr">{data.device.toUpperCase()} · Batch {data.best.batch} · {data.best.fp16?'FP16':'FP32'} · {data.best.tps.toLocaleString()} tok/s</strong>
