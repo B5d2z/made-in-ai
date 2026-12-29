@@ -1,5 +1,22 @@
 [
   {
+    "version": "1.0.0",
+    "features": [
+      {
+        "ar": "بناء نماذج Transformer مخصصة مع تقدير الموارد وربط مُرمّز المختبر.",
+        "en": "Customize Transformer layers, plan memory and reuse Lab tokenizers."
+      },
+      {
+        "ar": "استعادة حالة التدريب مع الأوزان والتراجع عن الاستعادة.",
+        "en": "Restore training state with weights and undo a restore."
+      },
+      {
+        "ar": "إثبات اختبار النموذج وRAG برد فعلي، مع تقارير فصل البيانات وتقييم التفضيلات.",
+        "en": "Track successful model and RAG replies, review data splits and evaluate preferences."
+      }
+    ]
+  },
+  {
     "version": "0.9.5",
     "features": [
       {

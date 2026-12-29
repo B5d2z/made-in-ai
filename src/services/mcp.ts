@@ -1,7 +1,8 @@
-import { editable, inspect, record, recover, useCenter, validShape } from './mcpCenter';
+import {options,invalidShape,planner} from './architecture';
+import { editable, inspect, record, recover, useCenter } from './mcpCenter';
 import { api } from './bridge';
 import { useAppStore } from '../store/useAppStore';
-import { estimateScratch, buildProjectPayload, initialNewProjectForm } from './training';
+import { buildProjectPayload, initialNewProjectForm } from './training';
 import { isLanguageTask, canResumeTraining } from '../shared/taskMetrics';
 import { compatible, runJob, useLibrary } from './datasets';
 import { getLocale } from '../i18n';
@@ -118,12 +119,16 @@ const unsubscribe = api.onMcp?.(async ({key,name,args,scope}) => {
   if(name==='inspect_model') return {projectId:id,...inspect(p)};
   if(name==='recovery_plan') return p.status==='failed'?recover(p):{error:'No failed run'};
   if(name==='configure_architecture'){
-    const shape={layers:args.layers!,hidden:args.hidden!,heads:args.heads!,ctx:args.ctx!};
-    if(!editable(p)||!validShape(shape))return {error:'Requires an empty scratch draft and compatible dimensions'};
-    const estimate=estimateScratch(shape.layers,shape.hidden,shape.ctx,cfg.batch);
-    if(!await approve(label+JSON.stringify(shape)+'\n≈ '+estimate.params+' parameters · '+estimate.memoryGB+' GB'))return denied;
+    if(!editable(p))return {error:'Requires an untrained scratch draft'};
+    const shape={...options(cfg),...options(args)};
+    if(args.attention&&args.kvHeads===undefined)shape.kvHeads=undefined;
+    if(args.encoding&&args.vocabSize===undefined)shape.vocabSize=undefined;
+    const error=invalidShape(shape);
+    if(error)return {error};
+    const estimate=planner(shape,await api.studio<import('../shared/types').Metrics>('hardware'),state().settings.device);
+    if(!await approve(label+JSON.stringify(shape)+'\n≈ '+estimate.params+' parameters · '+estimate.memoryGB+' GB'+(estimate.warning?' · Insufficient memory. Reduce batch or context.':'')))return denied;
     if(current()!==p)return {error:'Project changed'};
-    const next={...cfg,...shape};
+    const next={...cfg,...shape,tokenizerPath:args.encoding?undefined:cfg.tokenizerPath};
     state().patchProject(id,{cfg:next,cfg0:{...next}});
     return {projectId:id,shape,estimate};
   }
@@ -195,7 +200,7 @@ const unsubscribe = api.onMcp?.(async ({key,name,args,scope}) => {
     datasetIds:ids,skipPrevious,resume,continuous:false};
   if (name==='plan_training') {
     const estimate=p.method==='scratch'&&cfg.layers&&cfg.hidden
-      ? estimateScratch(cfg.layers,cfg.hidden,cfg.ctx,next.batch,cfg.encoding==='bpe'?4096:256) : undefined;
+      ? planner(next) : undefined;
     useCenter.setState(s=>({plans:{...s.plans,[id]:{projectId:id,epochs:next.epochs,batch:next.batch,datasetIds:ids,skipPrevious,blockers,rows:selected.reduce((n,d)=>n+(d?.rows??0),0)}}}));
     return {projectId:id,method:p.method,resume,epochs:next.epochs,batch:next.batch,continuous:false,
       datasetIds:ids,libraryRows:selected.reduce((n,d)=>n+(d?.rows??0),0),

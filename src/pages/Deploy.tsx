@@ -102,7 +102,7 @@ Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:${apiPort}/generate' -Cont
     await exportProject(project.id);
   };
 
-  const handleFormatExport = async (project: Project, format: 'safetensors' | 'onnx' | 'torchscript') => {
+  const handleFormatExport = async (project: Project, format: 'safetensors' | 'onnx' | 'torchscript' | 'export') => {
     if (!project.out) return;
     try {
       if (format === 'onnx') {
@@ -198,6 +198,7 @@ Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:${apiPort}/generate' -Cont
                           <>
                             <Button size="sm" title="سيُطلب اختيار مجلد الوجهة" onClick={() => void handleFormatExport(project, 'safetensors')}>SafeTensors</Button>
                             <Button size="sm" title="سيُطلب اختيار مجلد الوجهة" onClick={() => void handleFormatExport(project, 'torchscript')}>TorchScript</Button>
+                            <Button size="sm" onClick={() => void handleFormatExport(project, 'export')}>PyTorch Export · PT2</Button>
                             <Button size="sm" title="سيُطلب اختيار مجلد الوجهة" onClick={() => void handleFormatExport(project, 'onnx')}>ONNX</Button>
                           </>
                         )}

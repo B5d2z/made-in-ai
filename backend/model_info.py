@@ -48,16 +48,16 @@ def _memory_estimates(params):
 
 
 def _scratch_estimate(c):
-    layers = int(c.get("layers", 6) or 6)
-    hidden = int(c.get("hidden", 256) or 256)
-    ctx = int(c.get("ctx", 256) or 256)
-    params = 12 * layers * hidden * hidden + (ctx + 512) * hidden
-    rows = [
-        {"name": "emb", "shape": [256, hidden], "params": 256 * hidden, "trainable": True},
-        {"name": "pos", "shape": [ctx, hidden], "params": ctx * hidden, "trainable": True},
-        {"name": "blocks", "shape": [layers, hidden], "params": 12 * layers * hidden * hidden, "trainable": True},
-        {"name": "head", "shape": [hidden, 256], "params": hidden * 256, "trainable": True},
-    ]
+    from architecture import resolve, budget
+    a=resolve(c)
+    params,_=budget(c)
+    h,v=a["hidden"],a["vocabSize"]
+    rows=[{"name":"emb","shape":[v,h],"params":v*h,"trainable":True}]
+    if a["position"]=="absolute":
+        rows.append({"name":"pos","shape":[a["ctx"],h],"params":a["ctx"]*h,"trainable":True})
+    if not a["tieWeights"]:
+        rows.append({"name":"head","shape":[v,h],"params":v*h,"trainable":True})
+    rows.append({"name":"blocks + norm","shape":[a["layers"],h],"params":params-sum(r["params"] for r in rows),"trainable":True})
     return params, params, rows
 
 
@@ -105,7 +105,7 @@ def _load_saved(c, out):
     if method in ("scratch", "rl") and (out / "model.pt").is_file():
         ck = torch.load(out / "model.pt", map_location="cpu", weights_only=False)
         from trainer import make_gpt
-        model = make_gpt()(*ck["cfg"], ck["sd"]["emb.weight"].shape[0])
+        model = make_gpt()(*ck["cfg"], ck["sd"]["emb.weight"].shape[0], ck.get("architecture"))
         model.load_state_dict(ck["sd"])
         total, trainable, rows = _count_module(model)
         return {
@@ -293,8 +293,9 @@ def inspect_project_model(c, out=None):
     tokenizer = None
     if method == "scratch" or (method == "rl" and c.get("rl_base") == "scratch"):
         params, trainable, rows = _scratch_estimate(c)
-        vocab = 256
-        tokenizer = "byte-level"
+        from architecture import resolve
+        vocab = resolve(c)["vocabSize"]
+        tokenizer = resolve(c)["encoding"]
     elif method in ("image", "audio"):
         params, trainable, rows = _media_estimate(c)
     elif method == "detect":

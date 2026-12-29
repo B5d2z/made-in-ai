@@ -183,7 +183,30 @@ export type TeachConfig = {
 export type ScratchOptions = {
   performance?: 'fast'|'balanced'|'quality'|'auto'|'manual';
   fp16?: boolean;
-  encoding?: 'bpe'|'bytes';
+  encoding?: 'bpe'|'bytes'|'unigram'|'wordpiece';
+  tokenizerPath?: string;
+  vocabSize?: number;
+  attention?: 'mha'|'mqa'|'gqa';
+  activation?: 'gelu'|'swiglu'|'silu';
+  norm?: 'layernorm'|'rmsnorm';
+  position?: 'absolute'|'rope';
+  headDim?: number;
+  kvHeads?: number;
+  intermediate?: number;
+  dropout?: number;
+  bias?: boolean;
+  tieWeights?: boolean;
+  accumulation?: number;
+  precision?: 'fp16'|'fp32'|'bf16';
+  optimizer?: MediaOptimizer;
+  gradient_checkpointing?: boolean;
+  lr_scheduler?: 'constant'|'linear'|'cosine';
+  warmup_steps?: number;
+  lr?: number;
+  seed?: number;
+  validationRatio?: number;
+  testRatio?: number;
+  maskSpecial?: boolean;
 };
 export type ProjectCfg = ScratchOptions & {
   engine?: 'torch' | 'accelerate';
@@ -246,6 +269,8 @@ export type ProjectCfg = ScratchOptions & {
 };
 
 export type Project = {
+  testedAt?: number;
+  modelRevision?: number;
   avatar?: string;
   birthday?: string;
   paused?: boolean;
@@ -480,11 +505,11 @@ export type Metrics = { used: number; ram: number; gpus: Array<{ index: string; 
 export type McpPrompt={key:string;name:string;projectId?:string;message:string;expires:number};
 export type MadeInAiApi = {
   studio<T>(action: 'importTrainingProject' | 'scratchSpeed' | 'setLearningRate' | 'pause' | 'saveCheckpoint' | 'hardware' | 'release' | 'benchmark' | 'predict' | 'ollama' | 'models' | 'importModel' | 'mediaCaps' | 'inspectImageDataset' | 'inspectAudioDataset' | 'previewImageAug' | 'inspectAudioSample' | 'predictAudioB64' | 'readImageDataUrl' | 'readEvalReport' | 'readHistory' | 'inspectDetect' | 'loadDetect' | 'saveDetect' | 'convertDetect' | 'predictDetect' | 'predictDetectVideo' | 'exportDetect' | 'exportLm' | 'modelInfo' | 'versions' | 'restore' | 'notes' | 'saveNotes' | 'stopAndKeep' | 'share' | 'trainTokenizer' | 'encodeTokenizer' | 'optionalDeps', payload?: unknown): Promise<T>;
-  mcp?(action: 'start'|'stop'|'status'|'copy'|'scope'|'test', control?:boolean|string): Promise<{running:boolean;control:boolean;url:string;scope?:string|null;stats?:{ok:number;failed:number;last:number;lastError:string;clientSeen:number}}>;
+  mcp?(action: 'start'|'stop'|'status'|'copy'|'scope'|'test', control?:boolean|string): Promise<{running:boolean;control:boolean;url:string;scope?:string|null;stats?:{queued:number;active:number;ok:number;failed:number;last:number;lastError:string;clientSeen:number}}>;
   onMcpPrompt?(callback:(request:McpPrompt|null)=>void):()=>void;
   decideMcp?(key:string,allowed:boolean):void;
   approveMcp?(key:string,message:string,accept:string,cancel:string): Promise<boolean>;
-  onMcp?(callback:(request:{key:string;name:string;scope?:string;args:{questions?:string[];answers?:string[];layers?:number;hidden?:number;heads?:number;ctx?:number;rate?:number;topic?:string;count?:number;repo?:string;datasetId?:string;projectIds?:string[];limit?:number;projectId?:string;name?:string;epochs?:number;batch?:number;datasetIds?:string[];action?:string;text?:string}})=>Promise<unknown>):()=>void;
+  onMcp?(callback:(request:{key:string;name:string;scope?:string;args:ScratchOptions & {questions?:string[];answers?:string[];layers?:number;hidden?:number;heads?:number;ctx?:number;rate?:number;topic?:string;count?:number;repo?:string;datasetId?:string;projectIds?:string[];limit?:number;projectId?:string;name?:string;epochs?:number;batch?:number;datasetIds?:string[];action?:string;text?:string}})=>Promise<unknown>):()=>void;
   localApi(action: 'start' | 'stop' | 'status' | 'copyToken', payload?: { port?: number }): Promise<{ running: boolean; port: number | null }>;
   updateStartup(): Promise<UpdateNews | null>;
   checkUpdate(): Promise<UpdateResult>;

@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 import type { Project } from '../shared/types';
-import { estimateScratch } from './training';
+import { options,planner,invalidShape,type Config } from './architecture';
 
-export type Architecture={layers:number;hidden:number;heads:number;ctx:number};
+export type Architecture=Config & {layers:number;hidden:number;heads:number;ctx:number};
 export type Proposal={topic?:string;repo?:string;count:number};
 export type Plan={projectId:string;epochs:number;batch:number;datasetIds:string[];skipPrevious:boolean;blockers:string[];rows:number};
 export type Summary={epochs?:number;batch?:number;datasets?:string[];count?:number;action?:string;rate?:number;outcome?:string};
@@ -14,18 +14,17 @@ export function record(key:string,name:string,projectId?:string,status='running'
 }
 export function architecture(p:Project):Architecture{
   const {layers=6,hidden=256,heads=4,ctx=256}=p.cfg;
-  return {layers,hidden,heads,ctx};
+  return {...options(p.cfg),layers,hidden,heads,ctx};
 }
 export function editable(p:Project){
   return p.method==='scratch'&&p.status==='draft'&&!p.hasModel&&!p.out&&!('growFrom' in p.cfg && p.cfg.growFrom);
 }
 export function validShape(a:Architecture){
-  return [[a.layers,1,48],[a.hidden,32,4096],[a.heads,1,64],[a.ctx,64,32768]]
-    .every(([x,min,max])=>Number.isInteger(x)&&x>=min&&x<=max)&&a.hidden%a.heads===0;
+  return !invalidShape(a);
 }
 export function inspect(p:Project){
   const m=p.metrics, a=architecture(p);
-  const estimate=p.method==='scratch'?estimateScratch(a.layers,a.hidden,a.ctx,p.cfg.batch):undefined;
+  const estimate=p.method==='scratch'?planner(a):undefined;
   const loss=p.loss.at(-1), validation=m?.val_loss??p.ev?.loss;
   const history=(m?.series||[]).filter(x=>x.val_loss!=null).slice(-3);
   const warnings:string[]=[];

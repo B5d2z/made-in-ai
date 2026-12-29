@@ -4068,3 +4068,12 @@ html[dir="ltr"] .lucide-chevron-right {
 @media(max-width:810px){.workflow{grid-template-columns:1fr}.workflow button{display:flex;align-items:center;gap:12px;padding:10px}.workflow small{margin-inline-start:auto}}
 @media(prefers-reduced-motion:no-preference){.workflow button,.tm .progress i{transition:background-color .2s,width .3s}.tm-hero,.workflow [aria-current]{animation:popIn .2s ease}}
 @media(prefers-reduced-motion:reduce){.nav-item,.workflow button,.tm .progress i{transition:none}}
+
+.arch-editor,.arch-budget{display:grid;gap:14px;min-width:0}
+.arch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:12px;align-items:center}
+.arch-budget{background:#a994ef09;padding:16px;border-radius:14px;border:1px solid var(--line)}
+.arch-budget strong{display:flex;align-items:center;gap:8px}
+.arch-budget small{display:block;color:var(--silver-2);line-height:1.75}
+.arch-budget b{font-size:13px;display:block;text-align:start;font-variant-numeric:tabular-nums}
+.arch-editor [role=alert],.arch-budget [role=alert]{color:var(--status-warn);line-height:1.8}
+.arch-editor bdi{overflow-wrap:anywhere}

@@ -11,7 +11,7 @@ STATE_NAME = "train_state.pt"
 def capture_rng():
     state = {
         "python": random.getstate(),
-        "numpy": np.random.get_state(),
+        "numpy": tuple(x.tolist() if isinstance(x, np.ndarray) else x for x in np.random.get_state()),
         "torch": torch.get_rng_state(),
     }
     if torch.cuda.is_available():
@@ -56,7 +56,7 @@ def load_train_state(out):
     if not os.path.isfile(path):
         return None
     try:
-        return torch.load(path, map_location="cpu", weights_only=False)
+        return torch.load(path, map_location="cpu", weights_only=True)
     except Exception:
         return None
 
@@ -78,9 +78,9 @@ def build_scheduler(optimizer, c, total_steps):
                 return float(step + 1) / float(warmup)
             progress = float(step - warmup) / float(max(1, total - warmup))
             progress = min(1.0, max(0.0, progress))
-            return 0.5 * (1.0 + np.cos(np.pi * progress))
+            return float(0.5 * (1.0 + np.cos(np.pi * progress)))
         return torch.optim.lr_scheduler.LambdaLR(optimizer, fn)
-    return torch.optim.lr_scheduler.LambdaLR(optimizer, lambda _: 1.0)
+    return torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: min(1.0, (step + 1) / max(1, warmup)))
 
 
 def tokenizer_signature(tok):

@@ -1,3 +1,4 @@
+from architecture import resolve, budget
 import gc
 import os
 import time
@@ -11,13 +12,20 @@ def codec(serialized):
     return None
 
 
-def train_codec(rows):
+def train_codec(rows, encoding="bpe", size=4096):
     from tokenizers import Tokenizer, decoders, models, pre_tokenizers, trainers
-    tok = Tokenizer(models.BPE())
+    common = dict(vocab_size=size, show_progress=False, initial_alphabet=pre_tokenizers.ByteLevel.alphabet())
+    if encoding == "unigram":
+        tok = Tokenizer(models.Unigram())
+        trainer = trainers.UnigramTrainer(**common, unk_token="<unk>", special_tokens=["<unk>"])
+    elif encoding == "wordpiece":
+        tok = Tokenizer(models.WordPiece(unk_token="<unk>", continuing_subword_prefix=""))
+        trainer = trainers.WordPieceTrainer(**common, continuing_subword_prefix="", special_tokens=["<unk>"])
+    else:
+        tok = Tokenizer(models.BPE())
+        trainer = trainers.BpeTrainer(**common, min_frequency=2)
     tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
     tok.decoder = decoders.ByteLevel()
-    trainer = trainers.BpeTrainer(vocab_size=4096, min_frequency=2, show_progress=False,
-                                  initial_alphabet=pre_tokenizers.ByteLevel.alphabet())
     tok.train_from_iterator(rows, trainer=trainer)
     return tok
 
@@ -40,25 +48,25 @@ def precision(enabled):
 def capacity(c, device, vocab):
     import torch
     import psutil
-    layers, width, ctx = (int(c[k]) for k in ("layers", "hidden", "ctx"))
-    if not (1 <= layers <= 96 and 1 <= width <= 8192 and 1 <= ctx <= 32768):
-        raise ValueError("Invalid model dimensions")
-    free = torch.cuda.mem_get_info()[0] if device == "cuda" else psutil.virtual_memory().available
-    params = 12 * layers * width ** 2 + (ctx + 2 * vocab) * width
-    if device=="cuda":
-        free=min(free,torch.cuda.mem_get_info()[1]*.82)
+    params, per_item = budget(c, vocab)
+    ram = psutil.virtual_memory()
+    host = max(0, ram.available - max(1024**3, ram.total*.07))
+    fixed = 10 if c.get('optimizer')=='sgd' else 18
+    if device == "cuda":
+        free, total = torch.cuda.mem_get_info()
+        hybrid = os.getenv("MIA_DEVICE", "").startswith("hybrid")
+        if host < params * (18 if hybrid else 4):
+            return 0
+        available = min(free, total*.82)*.80 - params*(10 if hybrid else fixed)
     else:
-        free=max(0,free-max(1536*1024**2,psutil.virtual_memory().total*.1))
-    available = free * .80 - params * 18
-    per_item = ctx * (width * layers * 48 + vocab * 12)
+        available = host*.80 - params*fixed
     return max(0, int(available / per_item))
 
 
 def benchmark(c, device, factory, vocab):
     import torch
     width, layers, heads, ctx = (int(c[k]) for k in ("hidden", "layers", "heads", "ctx"))
-    if heads < 1 or width % heads:
-        raise ValueError("Invalid attention heads")
+    resolve(c)
     cap = min(64, max(1, int(c["batch"])), capacity(c, device, vocab))
     if not cap:
         raise ValueError("Insufficient memory for one sequence. Reduce context or width.")
@@ -68,7 +76,7 @@ def benchmark(c, device, factory, vocab):
     torch.set_num_threads(max(1,min(8,(os.cpu_count() or 2)//2)))
     results = []
     def trial(batch, half):
-        model = factory(layers, width, heads, ctx, vocab).to(device)
+        model = factory(layers, width, heads, ctx, vocab, c).to(device)
         opt = torch.optim.AdamW(model.parameters(), lr=0.0003)
         scaler = torch.amp.GradScaler("cuda", enabled=half, init_scale=1024)
         tokens = torch.randint(vocab, (batch, ctx), device=device)

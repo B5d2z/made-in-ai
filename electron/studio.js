@@ -110,33 +110,37 @@ module.exports = function registerStudio({ ipcMain, runs, measuringSpeed = {acti
       if(!/^p[a-z0-9]{5,40}$/.test(id)||!name||!path.isAbsolute(source))throw Error('Invalid project');
       const folder=fs.existsSync(path.join(source,'model','model.pt'))?path.join(source,'model'):source;
       const file=path.join(folder,'model.pt');
-      if(!fs.existsSync(file)){
+      const bundle=!fs.existsSync(file)&&fs.existsSync(path.join(folder,'config.json'))&&
+        JSON.parse(await fs.promises.readFile(path.join(folder,'config.json'),'utf8')).model_type==='made_in_ai';
+      if(!bundle&&!fs.existsSync(file)){
         const files=await fs.promises.readdir(folder);
         if(!files.includes('config.json')||!files.some(x=>x.endsWith('.safetensors')&&!x.startsWith('adapter_model')))throw Error('اختر مجلد نموذج MADE IN AI أو نموذج Hugging Face كامل بصيغة Safetensors');
         return {cfg:{method:'lora',base:folder,rank:16,alpha:32,lr:0.0002,ctx:512}};
       }
-      const shape=await runMedia(['inspect-scratch',file]);
+      let shape=bundle?{layers:1}:await runMedia(['inspect-scratch',file]);
       if(!shape?.layers) throw Error('Invalid checkpoint');
       const slug=String(name).replace(/[^\w\u0600-\u06FF-]+/g,'_').slice(0,40)||'project';
       const dir=path.join(workspace(),'Projects',slug+'-'+id);
       const out=path.join(dir,'model');
       await fs.promises.mkdir(dir);
       await fs.promises.mkdir(out);
-      await fs.promises.copyFile(file,path.join(out,'model.pt'),fs.constants.COPYFILE_EXCL);
+      if(bundle)shape=await runMedia(['import-scratch',folder,path.join(out,'model.pt')]);
+      else await fs.promises.copyFile(file,path.join(out,'model.pt'),fs.constants.COPYFILE_EXCL);
       await fs.promises.writeFile(path.join(out,'meta.json'),JSON.stringify({method:'scratch',kind:'scratch'}));
-      return {dir,out,cfg:{method:'scratch',...shape,lr:0.0003,resume:true}};
+      return {dir,out,cfg:{method:'scratch',lr:0.0003,...shape,resume:true}};
     }
     if (action === 'scratchSpeed') {
       if (measuringSpeed.active || runs.size) throw Error('Wait for the active training or benchmark to finish.');
       measuringSpeed.active = true;
       try {
-        const { layers, hidden, heads, ctx, batch, engine, encoding } = payload;
+        const keys=Object.keys(require('../backend/architecture.json').fields);
+        const config=Object.fromEntries([...keys,'engine'].map(k=>[k,payload[k]]));
         return await runTrainer((args)=>{
           const child=spawnPython(args);
           tasks.add(child);
           child.once('close',()=>tasks.delete(child));
           return child;
-        }, TRAINER, ['scratch-speed', JSON.stringify({layers,hidden,heads,ctx,batch,engine,encoding})], {}, '');
+        }, TRAINER, ['scratch-speed', JSON.stringify(config)], {}, '');
       } finally { measuringSpeed.active = false; }
     }
     if (action === 'hardware') return hardware();
@@ -310,19 +314,23 @@ module.exports = function registerStudio({ ipcMain, runs, measuringSpeed = {acti
     }
     if (action === 'versions') {
       const folder = path.join(payload.dir, 'checkpoints');
-      if (!fs.existsSync(folder)) return [];
-      return fs.readdirSync(folder).filter((name) => name.endsWith('.pt')).sort().reverse().map((name) => ({
+      const undo=path.join(payload.dir,'.undo.pt');
+      const items=(fs.existsSync(folder)?fs.readdirSync(folder):[]).filter((name) => name.endsWith('.pt')).sort().reverse().map((name) => ({
         name,
         path: path.join(folder, name),
         bytes: fs.statSync(path.join(folder, name)).size,
         mtime: fs.statSync(path.join(folder, name)).mtimeMs,
       }));
+      if(fs.existsSync(undo)) items.unshift({name:'undo',path:undo,bytes:fs.statSync(undo).size,mtime:fs.statSync(undo).mtimeMs});
+      return items;
     }
     if (action === 'restore') {
-      unload();
-      const target = path.join(payload.dir, fs.existsSync(path.join(payload.dir, 'detector.pt')) ? 'detector.pt' : (fs.existsSync(path.join(payload.dir, 'classifier.pt')) ? 'classifier.pt' : 'model.pt'));
-      fs.copyFileSync(payload.file, target);
-      return true;
+      if (runs.size || measuringSpeed.active) throw Error('Wait until training has stopped.');
+      measuringSpeed.active = true;
+      try {
+        unload();
+        return await runMedia(['restore-checkpoint', payload.dir, payload.undo ? 'undo' : payload.file]);
+      } finally { measuringSpeed.active = false; }
     }
     if (action === 'share') {
       const target = path.join(app.getPath('downloads'), `${payload.name || 'model'}-share`);

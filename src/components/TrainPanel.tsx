@@ -1,3 +1,4 @@
+import {ResourcePlan} from './ArchitectureEditor';
 import { ScratchSpeed, TrainingProfile } from './ScratchSpeed';
 import type { ScratchOptions } from '../shared/types';
 import { getLocale } from '../i18n';
@@ -104,6 +105,7 @@ export function TrainModal({ project, onClose, protect=false }: { project: Proje
           }}>{en?'Restore saved selection':'استعادة التحديد المحفوظ'}</Button>}
         </>
       )}
+      {project.method==='scratch'&&<ResourcePlan cfg={{...cfg,...speed,batch,epochs}}/>}
       {project.method==='scratch'&&<ScratchSpeed cfg={{...cfg,...speed,batch,epochs}} locked={!!project.hasModel||!!project.out||'growFrom' in cfg} patch={patch=>setSpeed(old=>({...old,...patch}))}/>}
       {canStage && <div className="wz-toggle"><Switch checked={staged} onChange={setStaged} label="تدريب مرحلي" /><span>تدريب مرحلي: النصوص الخام أولاً، ثم الأسئلة والأجوبة</span></div>}
       <div className="two-col">

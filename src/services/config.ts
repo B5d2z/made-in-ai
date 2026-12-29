@@ -229,6 +229,8 @@ function fixProject(raw: any, index: number, providers: Record<string, ProviderS
     ...(typeof raw.dir === 'string' ? { dir: raw.dir } : {}),
     rag: fixRag(raw.rag),
     teach: fixTeach(raw.teach, legacyPv, providers),
+    testedAt: status==='ready' && Number.isFinite(raw.testedAt) && raw.testedAt>0 ? raw.testedAt : undefined,
+    modelRevision: Number.isSafeInteger(raw.modelRevision) ? raw.modelRevision : 0,
     hasModel: raw.hasModel == null ? status === 'ready' && method !== 'none' : !!raw.hasModel,
     created,
     updated: Number(raw.updated) || created,

@@ -1,3 +1,6 @@
+import data_quality as quality
+from pathlib import Path
+import checkpoints as snapshots
 import sys, os, json, re, math, random, traceback, time, shutil, tempfile
 from array import array
 import datalib
@@ -65,12 +68,16 @@ class Rows:
                     excluded.add(clean_key(json.loads(line).get("question", "")))
         cache = os.path.join(c.get("out") or tempfile.mkdtemp(), ".cache")
         os.makedirs(cache, exist_ok=True)
+        audit = quality.Partition()
         sources = []
+        documents = {}
         for n, p in enumerate(c.get("data", [])):
             if p.lower().endswith(".jsonl"):
                 sources.append(p)
                 continue
             target = os.path.join(cache, f"{n}.jsonl")
+            if p.lower().endswith((".txt",".md")):
+                documents[target] = str(n)
             reader = datalib.records(p, "train") if p.lower().endswith(datalib.FORMATS) else datalib.read_txt(p, "train")
             with open(target, "w", encoding="utf-8") as out:
                 for _, value, error, _ in reader:
@@ -94,14 +101,18 @@ class Rows:
                     break
                 start, position = position, position + len(line)
                 try:
-                    row = norm(json.loads(line.decode("utf-8-sig", "ignore")))
+                    raw = json.loads(line.decode("utf-8-sig", "ignore"))
+                    row = norm(raw)
                 except ValueError:
                     row = None
                 if not row:
+                    audit.invalid += 1
                     continue
                 asked = [m["content"] for m in row.get("messages", []) if m["role"] == "user"] or [row.get("prompt", "")]
                 if excluded and any(clean_key(q) in excluded for q in asked):
                     skipped += 1
+                    continue
+                if not audit.add(raw, row, documents.get(p)):
                     continue
                 index = len(self.offset)
                 self.where.append(number)
@@ -112,6 +123,10 @@ class Rows:
                     self.raw.append(index)
                 if "response" in row or "messages" in row:
                     self.sft.append(index)
+        self.split = audit.finish(c)
+        if not c["_quality"]["reliableValidation"]:
+            emit("log",msg="Few independent validation documents. Metrics may be unreliable or unavailable.")
+        emit("log",msg="Dataset report: "+json.dumps({k:c["_quality"][k] for k in ("counts","duplicates","nearDuplicates","invalid","lowQuality")}))
         if skipped:
             emit("log", msg=f"Skipped {skipped} rows that match test questions")
 
@@ -298,7 +313,8 @@ class Meter:
         if not os.path.isfile(hp):
             return []
         try:
-            data = json.load(open(hp, encoding="utf-8"))
+            with open(hp, encoding="utf-8") as stream:
+                data = json.load(stream)
             return data if isinstance(data, list) else []
         except Exception:
             return []
@@ -429,45 +445,21 @@ def save_checkpoint(c, model, tok, extra):
     save_meta(c, extra)
 
 def save_meta(c, extra):
-    json.dump({"method": c["method"], **extra}, open(os.path.join(c["out"], "meta.json"), "w", encoding="utf-8"))
+    with open(os.path.join(c["out"], "meta.json"), "w", encoding="utf-8") as output:
+        json.dump({"method": c["method"], **extra}, output)
 
 import scratch_performance as perf
 
+import architecture as arch
+
+
 def make_gpt():
-    import torch, torch.nn as nn, torch.nn.functional as F
-
-    class Block(nn.Module):
-        def __init__(s, H, nh):
-            super().__init__()
-            s.nh = nh; s.l1 = nn.LayerNorm(H); s.qkv = nn.Linear(H, 3 * H); s.o = nn.Linear(H, H)
-            s.l2 = nn.LayerNorm(H); s.ff = nn.Sequential(nn.Linear(H, 4 * H), nn.GELU(), nn.Linear(4 * H, H))
-
-        def forward(s, x):
-            B, T, C = x.shape
-            q, k, v = s.qkv(s.l1(x)).split(C, 2)
-            sh = lambda t: t.view(B, T, s.nh, C // s.nh).transpose(1, 2)
-            a = F.scaled_dot_product_attention(sh(q), sh(k), sh(v), is_causal=True).transpose(1, 2).reshape(B, T, C)
-            x = x + s.o(a)
-            return x + s.ff(s.l2(x))
-
-    class GPT(nn.Module):
-        def __init__(s, L, H, nh, ctx, vocab=256):
-            super().__init__()
-            s.ctx = ctx; s.emb = nn.Embedding(vocab, H); s.pos = nn.Embedding(ctx, H)
-            s.blocks = nn.ModuleList([Block(H, nh) for _ in range(L)]); s.ln = nn.LayerNorm(H)
-            s.head = nn.Linear(H, vocab, bias=False)
-
-        def forward(s, x, y=None):
-            h = s.emb(x) + s.pos(torch.arange(x.shape[1], device=x.device))
-            for b in s.blocks:
-                h = b(h)
-            lo = s.head(s.ln(h))
-            return lo, (F.cross_entropy(lo.reshape(-1, lo.shape[-1]), y.reshape(-1)) if y is not None else None)
-
+    from scratch_model import GPT
     return GPT
 
+
 def sequence_length(c, *models):
-    requested = max(64, min(int(c.get("ctx", 512)), 32768))
+    requested = max(2, int(c.get("ctx", 512)))
     limits = [getattr(model.config, "max_position_embeddings", None) for model in models]
     length = min([requested] + [v for v in limits if isinstance(v, int) and v > 0])
     if length < requested:
@@ -479,14 +471,15 @@ def optimizer_step(c, parameters, lr):
     params = list(parameters)
     hybrid = os.getenv("MIA_DEVICE", "").startswith("hybrid") and dev() == "cuda"
     weights = [torch.nn.Parameter(p.detach().float().cpu().clone()) for p in params] if hybrid else params
-    opt = torch.optim.AdamW(weights, lr=lr)
+    choice = c.get("optimizer", "adamw") if c.get("method") == "scratch" else "adamw"
+    opt = {"adamw":torch.optim.AdamW, "adam":torch.optim.Adam, "sgd":torch.optim.SGD}[choice](weights, lr=lr)
     accelerator = None
     if c.get("engine") == "accelerate":
         from accelerate import Accelerator
         accelerator = Accelerator(mixed_precision="no")
         opt = accelerator.prepare_optimizer(opt, device_placement=not hybrid)
     scaler = torch.amp.GradScaler("cuda", init_scale=1024) if c.get("_half") else None
-    def update(loss):
+    def update(loss, first=True, last=True):
         flag = os.path.join(c["out"], ".paused")
         if os.path.isfile(flag) and not stopping(c):
             t0 = time.time()
@@ -509,20 +502,22 @@ def optimizer_step(c, parameters, lr):
                     emit("log", msg=f"Base learning rate: {rate:g}")
             except (OSError, ValueError):
                 emit("log", msg="Could not process learning rate request")
-        opt.zero_grad()
-        if hybrid:
-            for p in params:
-                p.grad = None
+        if first:
+            opt.zero_grad()
+            if hybrid:
+                for p in params:
+                    p.grad = None
         if accelerator:
             accelerator.backward(loss)
-            norm_val = accelerator.clip_grad_norm_(params, 1.0)
+        elif scaler:
+            scaler.scale(loss).backward()
         else:
-            if scaler:
-                scaler.scale(loss).backward()
-                scaler.unscale_(opt)
-            else:
-                loss.backward()
-            norm_val = torch.nn.utils.clip_grad_norm_(params, 1.0)
+            loss.backward()
+        if not last:
+            return
+        if scaler:
+            scaler.unscale_(opt)
+        norm_val = accelerator.clip_grad_norm_(params, 1.0) if accelerator else torch.nn.utils.clip_grad_norm_(params, 1.0)
         try:
             update.grad_norm = float(norm_val.item() if hasattr(norm_val, "item") else norm_val)
         except Exception:
@@ -566,22 +561,34 @@ def stopping(c):
 
 def expand(model, ck, dims):
     import torch
-    if any(a < b for a, b in zip(dims, ck["cfg"])) or dims[1] % dims[2]:
-        raise ValueError("اختر أبعاداً أكبر وعرضاً يقبل القسمة على الرؤوس")
+    if any(a < b for a, b in zip(dims, ck["cfg"])):
+        raise ValueError("Growing a model cannot shrink its dimensions")
+    prev = arch.checkpoint_config(ck)
+    new = model.architecture
+
+    def segments(a, name):
+        if ".qkv." in name:
+            return [a[k]*a["headDim"] for k in ("heads", "kvHeads", "kvHeads")]
+        if ".ff.0." in name and a["activation"] == "swiglu":
+            return [a["intermediate"]]*2
+
     with torch.no_grad():
         target = model.state_dict()
         for name, old in ck["sd"].items():
             dest = target[name]
-            if ".qkv." in name:
-                dest = dest.view(3, -1, *dest.shape[1:])
-                old = old.view(3, -1, *old.shape[1:])
-            if name.endswith("weight") and old.ndim >= 2:
-                dest[..., :old.shape[-2], old.shape[-1]:].zero_()
-            dest[tuple(slice(0, n) for n in old.shape)].copy_(old)
+            before, after = segments(prev, name), segments(new, name)
+            chunks = zip(dest.split(after), old.split(before)) if before else [(dest, old)]
+            for dst, src in chunks:
+                if any(x < y for x, y in zip(dst.shape, src.shape)):
+                    raise ValueError(f"Growth would shrink {name}. Increase headDim or kvHeads.")
+                if src.ndim == 2:
+                    dst[:src.shape[0], src.shape[1]:].zero_()
+                dst[tuple(slice(0, n) for n in src.shape)].copy_(src)
         for block in model.blocks[ck["cfg"][0]:]:
             for layer in (block.o, block.ff[2]):
                 layer.weight.zero_()
-                layer.bias.zero_()
+                if layer.bias is not None:
+                    layer.bias.zero_()
 
 def record_at(corpus, start, tok=None):
     chunk = perf.decode(tok, corpus[max(0,start-600):start+1800].tolist())
@@ -600,58 +607,102 @@ def train_scratch(c):
     import torch
     GPT = make_gpt()
     import numpy as np
-    parts = stages(c)
-    if not parts:
-        raise ValueError("لا توجد بيانات تدريب صالحة")
-    train_file, eval_file = [os.path.join(c["out"], ".cache", n) for n in ("corpus.bin", "eval.bin")]
     began_at = time.perf_counter()
     mode = c.get("performance", "manual")
     smart = mode != "manual"
     source = c["out"] if c.get("resume") else c.get("growFrom")
     saved = torch.load(os.path.join(source, "model.pt"), map_location="cpu", weights_only=True) if source else None
+    if saved:
+        snapshots.verify(saved)
     ck = saved if c.get("resume") else None
     tok = perf.codec(saved.get("tokenizer")) if saved else None
-    if saved is None and c.get("encoding") == "bpe":
+    if ck:
+        shape = arch.checkpoint_config(ck)
+        if ck.get("step",0) < ck.get("total",0):
+            c.update(ck.get("training", {}))
+            mode = c.get("performance", mode)
+            smart = mode != "manual"
+    elif saved:
+        shape = arch.checkpoint_config(saved)
+        for key in ("layers", "hidden", "heads", "ctx"):
+            shape[key] = c[key]
+        if shape["attention"] == "mha":
+            shape["kvHeads"] = shape["heads"]
+        for key in ("headDim", "intermediate"):
+            if key in c:
+                shape[key] = c[key]
+            else:
+                shape.pop(key, None)
+        shape = arch.resolve(shape)
+    else:
+        shape = arch.resolve(c)
+    quality.initialize(c)
+    rows = data(c)
+    parts = [(name,[i for i in ids if rows.split[i]=="train"]) for name,ids in stages(c)]
+    parts = [(name, ids) for name,ids in parts if ids]
+    if not parts:
+        raise ValueError("لا توجد بيانات تدريب صالحة")
+    train_file, eval_file = [os.path.join(c["out"], ".cache", n) for n in ("corpus.bin", "eval.bin")]
+    d = dev()
+    knobs = ("epochs","batch","lr","seed","validationRatio","testRatio","maskSpecial","accumulation","optimizer","precision","lr_scheduler","warmup_steps","gradient_checkpointing")
+    if ck and not ck.get("training"):
+        shape["optimizer"] = "adamw"
+    settings = {**c, **shape, **{k:c[k] for k in knobs if k in c}}
+    settings.update(batch=c.get("batch",8), epochs=c.get("epochs",1), lr=c.get("lr",3e-4))
+    actual = arch.resolve(settings)
+    accumulation = actual["accumulation"]
+    if not saved and c.get("tokenizerPath"):
+        from tokenizers import Tokenizer
+        tok = Tokenizer.from_file(c["tokenizerPath"])
+        if shape["encoding"] != "bpe" or json.loads(tok.to_str())["model"]["type"] != "BPE":
+            raise ValueError("Select a BPE tokenizer from Lab")
+        shape["vocabSize"] = tok.get_vocab_size()
+    if ck and c.get("tokenizerPath") and os.path.isfile(c["tokenizerPath"]):
+        from tokenizers import Tokenizer
+        if snapshots.signature(Tokenizer.from_file(c["tokenizerPath"]).to_str()) != snapshots.signature(ck.get("tokenizer")):
+            raise ValueError("Tokenizer differs from saved model")
+    expected = tok.get_vocab_size() if tok else shape["vocabSize"]
+    if perf.capacity(settings, d, expected) < 1:
+        raise ValueError("Insufficient RAM or VRAM. Reduce context, vocabulary, width or layers.")
+    if saved is None and tok is None and shape["encoding"] != "bytes":
         def training_text():
             remaining = 16000000
             for _, indices in parts:
                 for i, text in enumerate(texts_of(c, indices)):
                     if stopping(c) or remaining <= 0:
                         return
-                    if i % 10 != 9:
-                        sample = (text + "\n\n")[:remaining]
-                        remaining -= len(sample)
-                        yield sample
-        emit("log", msg="Training byte-level BPE on the training split")
-        tok = perf.train_codec(training_text())
+                    sample = (text + "\n\n")[:remaining]
+                    remaining -= len(sample)
+                    yield sample
+        emit("log", msg="Training tokenizer: " + shape["encoding"])
+        tok = perf.train_codec(training_text(), shape["encoding"], shape["vocabSize"])
     vocab = tok.get_vocab_size() if tok else 256
     serialized = tok.to_str() if tok else None
-    dtype = np.uint16 if tok else np.uint8
-    bounds, position = [], 0
-    with open(train_file, "wb") as f, open(eval_file, "wb") as held:
+    dtype = (np.uint32 if vocab > 65536 else np.uint16) if tok else np.uint8
+    bounds, position, lengths = [], 0, []
+    actual["vocabSize"] = vocab
+    mask_file = train_file + ".mask"
+    with open(train_file,"wb") as f, open(mask_file,"wb") as labels:
         for name, indices in parts:
             began = position
-            for i, text in enumerate(texts_of(c, indices)):
-                text += "\n\n"
-                chunk = np.asarray(tok.encode(text).ids, dtype=dtype) if tok else text.encode("utf-8")
-                if i % 10 == 9:
-                    held.write(chunk)
-                else:
-                    f.write(chunk)
-                    position += len(chunk)
+            for i in indices:
+                values, use = quality.targets(rows[i],c,tok)
+                f.write(np.asarray(values,dtype=dtype))
+                labels.write(use)
+                lengths.append(len(values))
+                position += len(values)
                 if i % 2000 == 0 and stopping(c):
                     return
-            bounds.append((name, began, position))
-    ids = np.memmap(train_file, dtype=dtype, mode="r")
-    L, H, ctx, nh = int(c["layers"]), int(c["hidden"]), sequence_length(c), max(1, int(c["heads"]))
-    while H % nh:
-        nh -= 1
-    if ck:
-        L, H, nh, ctx = ck["cfg"]
-    d = dev()
-    bs = max(1,int(c.get("batch",8)))
-    settings = dict(c, layers=L, hidden=H, heads=nh, ctx=ctx, batch=bs)
-    half = bool(c.get("fp16"))
+            bounds.append((name,began,position))
+    c["_quality"]["tokens"] = quality.distribution(lengths)
+    quality.write_json(Path(c["out"])/"dataset-report.json",c["_quality"])
+    quality.manifest(c,snapshots.signature(serialized))
+    ids = np.memmap(train_file,dtype=dtype,mode="r")
+    masks = np.memmap(mask_file,dtype=np.uint8,mode="r")
+    held = {k:[i for i in rows.raw+rows.sft if rows.split[i]==k] for k in ("validation","test")}
+    L, H, nh, ctx = (shape[k] for k in ("layers","hidden","heads","ctx"))
+    bs = settings["batch"]
+    half = c.get("precision") == "fp16" if "precision" in c else bool(c.get("fp16"))
     continuing = ck and ck.get("step",0)<ck.get("total",0)
     if continuing and ck.get("performance") and ck.get("requested_batch",ck["batch"]) == bs and ck["performance"] == mode:
         mode = ck["performance"]
@@ -670,30 +721,33 @@ def train_scratch(c):
     if bs > perf.capacity(settings,d,vocab):
         raise ValueError("Not enough memory for this batch. Reduce batch size or context.")
     c["_half"] = half and d == "cuda" and c.get("engine") != "accelerate" and not os.getenv("MIA_DEVICE","").startswith("hybrid")
-    emit("log", msg=f"Mode {mode}, batch {bs}, vocabulary {vocab}, FP16 {c['_half']}")
+    bf16 = c.get("precision") == "bf16" and (mode != "auto" or continuing)
+    if bf16:
+        c["_half"] = False
+        if d not in ("cpu","cuda") or (d == "cuda" and not torch.cuda.is_bf16_supported()):
+            raise ValueError("BF16 unsupported on this device. Use FP32.")
+    if c.get("precision") == "fp16" and mode != "auto" and not c["_half"]:
+        raise ValueError("FP16 requires CUDA and the native torch engine. Use FP32.")
+    precision = "bf16" if bf16 else "fp16" if c["_half"] else "fp32"
+    def autocast():
+        return torch.autocast(d, dtype=torch.bfloat16) if bf16 else perf.precision(c["_half"])
+    emit("log", msg=f"Mode {mode}, batch {bs}, accumulation {accumulation}, vocabulary {vocab}, {precision}")
     if len(ids) < ctx * 2 + 2:
-        ids = np.tile(np.asarray(ids), (ctx * 2 + 2) // len(ids) + 1)
+        repeat_data = (ctx * 2 + 2) // len(ids) + 1
+        ids = np.tile(np.asarray(ids), repeat_data)
+        masks = np.tile(np.asarray(masks), repeat_data)
         bounds = [(bounds[0][0], 0, len(ids))]
     tr = ids
-    ev = np.memmap(eval_file, dtype=dtype, mode="r") if os.path.getsize(eval_file) >= (ctx + 2) * np.dtype(dtype).itemsize else tr
-    m = GPT(L, H, nh, ctx, vocab).to(d)
+    m = GPT(L, H, nh, ctx, vocab, actual).to(d)
     if ck:
         m.load_state_dict(ck.pop("sd"))
     elif c.get("growFrom"):
         expand(m, saved, [L, H, nh, ctx])
     del saved
     update = optimizer_step(c, m.parameters(), float(c.get("lr", 3e-4)))
-    prior_state = load_train_state(c["out"]) if c.get("resume") else None
-    if ck and ck.get("opt_sd"):
-        try:
-            update.load_state_dict(ck.pop("opt_sd"))
-        except Exception:
-            pass
-    elif prior_state and prior_state.get("opt_sd"):
-        try:
-            update.load_state_dict(prior_state["opt_sd"])
-        except Exception:
-            pass
+    prior_state = snapshots.state_for(ck, c["out"])
+    if prior_state and prior_state.get("opt_sd") and ck.get("training",{}).get("optimizer","adamw") == actual["optimizer"]:
+        update.load_state_dict(prior_state["opt_sd"])
     if prior_state:
         prior_state.pop("opt_sd",None)
     if ck and update.scaler and ck.get("scaler"):
@@ -709,26 +763,33 @@ def train_scratch(c):
             limit = max(1,(len(tr)-1)//length)
             first_window = min(limit-1,began//length)
             count = max(1,min(limit,ended//length)-first_window)
+            valid_windows = array("q",(k for k in range(first_window, first_window+count)
+                                        if masks[k*length+1:(k+1)*length+1].any()))
+            count = len(valid_windows)
+            if not count:
+                continue
             stride = max(1,int(count*0.6180339887))
             while math.gcd(stride,count)!=1:
                 stride += 1
-            steps = max(30,math.ceil(count/bs))
+            steps = max(30,math.ceil(count/(bs*accumulation)))
             if mode == "fast":
                 steps = min(steps,100)
-            plan.append((name,first_window,count,stride,steps,length,offset,repeat))
+            plan.append((name,valid_windows,count,stride,steps,length,offset,repeat))
+    if not plan:
+        raise ValueError("No trainable targets. Increase context or check assistant messages.")
     total = sum(row[4]*row[7] for row in plan)
     per = max(1,total//epochs)
     max_ckpts = max(1, int(c.get("max_checkpoints", 3) or 3))
 
-    def schedule(number):
+    def schedule(number, micro=0):
         cycle, rest = divmod(number-1,total)
         for name,first_window,count,stride,steps,length,offset,repeat in plan:
             if rest < steps*repeat:
                 epoch, q = divmod(rest,steps)
-                index = q*bs
+                index = (q*accumulation+micro)*bs
                 if mode=="fast":
-                    index += (cycle*epochs+offset+epoch)*steps*bs
-                starts = [(first_window+(index+i)%count*stride%count)*length for i in range(bs)]
+                    index += (cycle*epochs+offset+epoch)*steps*bs*accumulation
+                starts = [first_window[(index+i)%count*stride%count]*length for i in range(bs)]
                 return name,offset+epoch+1+cycle*epochs,starts,length
             rest -= steps*repeat
 
@@ -737,7 +798,8 @@ def train_scratch(c):
             starts = torch.randint(0,len(src)-length,(bs,)).tolist()
         array = np.stack([src[i:i+length+1] for i in starts]).astype(np.int64)
         windows = torch.from_numpy(array).to(d)
-        return windows[:,:-1],windows[:,1:]
+        use = torch.from_numpy(np.stack([masks[i+1:i+length+1] for i in starts])).to(d)
+        return windows[:,:-1],windows[:,1:].masked_fill(use==0,-100)
 
     step = first = ck.get("step", 0) if ck and ck.get("total") == total and ck.get("step", 0) < total else 0
     if prior_state and c.get("resume"):
@@ -748,10 +810,9 @@ def train_scratch(c):
             step = first = 0
     update.bind_scheduler(total if not c.get("continuous") else max(total, step + per))
     if prior_state and prior_state.get("sched_sd") and c.get("resume") and step:
-        try:
-            update.load_sched(prior_state["sched_sd"])
-        except Exception:
-            pass
+        update.load_sched(prior_state["sched_sd"])
+        for group, rate in zip(update.opt.param_groups, update.scheduler.get_last_lr()):
+            group["lr"] = rate
     if prior_state and prior_state.get("rng") and c.get("resume") and step:
         restore_rng(prior_state["rng"])
     meter_prior = dict(ck or {})
@@ -762,7 +823,7 @@ def train_scratch(c):
         meter.bad_evals = int(prior_state.get("bad_evals", 0) or 0)
 
     profile = dict(prepare_s=round(time.perf_counter()-began_at,2), batch_s=0., compute_s=0., validation_s=0., save_s=0.,
-                   precision="FP16" if c["_half"] else "FP32", vocab=vocab, encoding="BPE" if tok else "UTF-8", mode=mode)
+                   precision=precision.upper(), vocab=vocab, encoding=shape["encoding"].upper(), mode=mode)
     meter.profile = profile
     last_saved = -1
 
@@ -779,8 +840,9 @@ def train_scratch(c):
             except Exception:
                 epoch_now = 0
         payload = {
-            "cfg": [L, H, nh, ctx],
-            "tokenizer": serialized, "performance": mode, "requested_batch": settings["batch"], "batch": bs, "fp16": c["_half"],
+            "cfg": [L, H, nh, ctx], "architecture": m.architecture, "formatVersion": 2,
+            "training": {**{k:actual[k] for k in knobs}, "precision":precision,"performance":mode},
+            "tokenizerHash": snapshots.signature(serialized), "tokenizer": serialized, "performance": mode, "requested_batch": settings["batch"], "batch": bs, "fp16": c["_half"],
             "scaler": update.scaler.state_dict() if update.scaler else None,
             "sd": m.state_dict(),
             "opt_sd": update.state_dict(),
@@ -795,8 +857,8 @@ def train_scratch(c):
             "best_step": meter.best_step,
             "bad_evals": meter.bad_evals,
         }
-        save_train_state(c["out"], pack_state(
-            kind="scratch",
+        payload["train_state"] = pack_state(
+            kind="scratch", history=meter.series[-2000:], scaler=payload["scaler"],
             step=step,
             epoch=epoch_now,
             data_pos=data_pos,
@@ -808,7 +870,8 @@ def train_scratch(c):
             best_val_loss=meter.best_val_loss,
             best_step=meter.best_step,
             bad_evals=meter.bad_evals,
-        ))
+        )
+        save_train_state(c["out"], payload["train_state"])
         torch.save(payload, f + ".tmp")
         os.replace(f + ".tmp", f)
         name_saved = "model.pt"
@@ -826,14 +889,25 @@ def train_scratch(c):
         last_saved = step
         meter.saved = time.time()
 
-    def validate():
+    def validate(split="validation"):
+        if not held[split]:
+            return None
         started = time.perf_counter()
         m.eval()
-        with torch.no_grad(), perf.precision(c["_half"]):
-            value = sum(m(*batch(ev))[1].item() for _ in range(3)) / 3
+        total_loss = count = 0
+        with torch.no_grad(), autocast():
+            for i in held[split][:32]:
+                seq, use = quality.targets(rows[i],c,tok)
+                for start in range(0,len(seq)-1,ctx):
+                    values=torch.tensor(seq[start:start+ctx+1],device=d)
+                    target=values[1:].masked_fill(torch.tensor(use[start+1:start+ctx+1],device=d)==0,-100)
+                    n=int((target!=-100).sum())
+                    if n:
+                        total_loss+=m(values[None,:-1],target[None,:])[1].item()*n
+                        count+=n
         m.train()
         profile["validation_s"] += time.perf_counter()-started
-        return value
+        return total_loss/count if count else None
 
     while step < total or c.get("continuous"):
         step += 1
@@ -849,22 +923,29 @@ def train_scratch(c):
                 raise RuntimeError("Low system memory. Training stopped safely.")
         meter.ctx = length
         started = time.perf_counter()
-        x, y = batch(tr, starts, length)
-        profile["batch_s"] += time.perf_counter()-started
-        started = time.perf_counter()
         paused = update.paused_total
-        with perf.precision(c["_half"]):
-            _, loss = m(x, y)
-        update(loss)
-        scalar = loss.item()
+        scalar = 0.
+        for micro in range(accumulation):
+            if micro:
+                starts = schedule(step, micro)[2]
+            x, y = batch(tr, starts, length)
+            profile["batch_s"] += time.perf_counter()-started
+            started = time.perf_counter()
+            with autocast():
+                _, loss = m(x, y)
+                loss = loss / accumulation
+            update(loss, first=micro == 0, last=micro+1 == accumulation)
+            scalar += loss.item()
+            profile["compute_s"] += max(0,time.perf_counter()-started-(update.paused_total-paused))
+            paused = update.paused_total
+            started = time.perf_counter()
         if getattr(update, "skipped", False):
             step -= 1
             if update.scaler.get_scale() < 1:
                 raise ValueError("FP16 overflow. Retry with FP32.")
             continue
-        profile["compute_s"] += max(0,time.perf_counter()-started-(update.paused_total-paused))
-        meter.report(step,total,scalar,epoch,"pretrain" if name=="pretrain" else "scratch",x.numel(),validate,
-                     done=step-first,sample=lambda:record_at(tr,starts[0],tok),samples=bs)
+        meter.report(step,total,scalar,epoch,"pretrain" if name=="pretrain" else "scratch",x.numel()*accumulation,validate,
+                     done=step-first,sample=lambda:record_at(tr,starts[0],tok),samples=bs*accumulation)
         manual = save_requested(c)
         best = meter.new_best and meter.best_val_loss is not None
         if smart and not c.get("checkpoint_steps"):
@@ -880,10 +961,11 @@ def train_scratch(c):
             break
         if stopping(c):
             break
-    m.eval()
-    with torch.no_grad():
-        el = sum(m(*batch(ev))[1].item() for _ in range(10)) / 10
-    emit("eval", loss=round(el, 4), ppl=round(math.exp(min(el, 20)), 2))
+    el = validate()
+    if el is not None:
+        emit("eval", loss=round(el,4),ppl=round(math.exp(min(el,20)),2))
+    if not stopping(c):
+        quality.write_json(Path(c["out"])/"evaluation.json",dict(validation=el,test=validate("test")))
     if last_saved != step:
         checkpoint(snapshot=False, is_best=False)
 
@@ -928,12 +1010,17 @@ def batches(tok, texts, bs, maxlen, d, shuffle=True, seed=None, start_batch=0):
         rng.shuffle(idx)
     start = max(0, int(start_batch or 0)) * max(1, int(bs))
     for i in range(start, len(idx), bs):
+        if isinstance(texts[idx[i]],tuple):
+            yield quality.collate([texts[j] for j in idx[i:i+bs]],tok.pad_token_id or 0,d)
+            continue
         enc = tok([texts[j] for j in idx[i:i + bs]], return_tensors="pt", padding=True, truncation=True, max_length=maxlen)
         lab = enc["input_ids"].clone(); lab[enc["attention_mask"] == 0] = -100
         yield {k: v.to(d) for k, v in enc.items()}, lab.to(d)
 
 def evaluate(model, tok, ev, d, c):
     l = mean_loss(model, tok, ev, d, c, 200)
+    if "_test_examples" in c:
+        quality.write_json(Path(c["out"])/"evaluation.json",dict(validation=l,test=mean_loss(model,tok,c["_test_examples"],d,c,200)))
     if l is not None:
         emit("eval", loss=round(l, 4), ppl=round(math.exp(min(l, 20)), 2))
 
@@ -974,12 +1061,25 @@ def _persist_hf_state(c, update, meter, step, epoch, batch_index, total, data_se
     ))
 
 
+def partition_examples(c,tok,texts,length):
+    rows=texts.source
+    def build(name):
+        return quality.examples(rows,[i for i in texts.indices if rows.split[i]==name],c,tok,length)
+    tr, ev, test = build("train"), build("validation"), build("test")
+    if not tr:
+        raise ValueError("No trainable records in training split")
+    c["_test_examples"]=test
+    quality.write_json(Path(c["out"])/"dataset-report.json",c["_quality"])
+    quality.manifest(c,quality.digest(json.dumps(tok.get_vocab(),sort_keys=True)))
+    return tr,ev
+
+
 def sft_loop(model, tok, texts, c, d, phase="sft"):
     import torch
     ps = [p for p in model.parameters() if p.requires_grad]
     update = optimizer_step(c, ps, float(c["lr"]))
     length = sequence_length(c, model)
-    tr, ev = split(Chunks(c, tok, texts, length))
+    tr, ev = partition_examples(c,tok,texts,length)
     bs, epochs = int(c.get("batch", 4)), int(c["epochs"])
     per = math.ceil(max(1, len(tr)) / bs); total = per * epochs; step = 0
     prior = _resume_blob(c)
@@ -1086,6 +1186,29 @@ def dpo_loop(model, tok, pref, c, d):
     meter = Meter(c, model=model, updater=update, ctx=length, batch_size=bs, prior=prior)
     if prior:
         meter.bad_evals = int(prior.get("bad_evals", 0) or 0)
+    rows = data(c)
+    def score(split):
+        subset = [i for i in rows.pref if rows.split[i]==split]
+        if not subset:
+            return None
+        was = model.training
+        model.eval()
+        metrics=[]
+        with torch.no_grad():
+            for idx in subset:
+                row=rows[idx]
+                def pair():
+                    return [logp(model,tok,[pfx(s,row["prompt"])],[row[k]],d,length).item() for k in ("chosen","rejected")]
+                pc,pr=pair()
+                with model.disable_adapter():
+                    rc,rr=pair()
+                margin=beta*((pc-rc)-(pr-rr))
+                metrics.append([float(pc>pr),margin,pc,pr,F.softplus(torch.tensor(-margin)).item(),float(margin>0)])
+        model.train(was)
+        return dict(zip(("preferenceAccuracy","rewardMargin","chosenLogP","rejectedLogP","loss","rewardAccuracy"),
+                        [sum(v)/len(v) for v in zip(*metrics)]))
+    report=dict(before=score("validation"))
+    quality.manifest(c,quality.digest(json.dumps(tok.get_vocab(),sort_keys=True)))
     order = array("q", range(len(pref)))
     for e in range(start_epoch, epochs):
         rng = random.Random(data_seed + e)
@@ -1116,6 +1239,10 @@ def dpo_loop(model, tok, pref, c, d):
         start_batch = 0
     save_checkpoint(c, model, tok, {"kind": "hf", "base": c.get("base")})
     _persist_hf_state(c, update, meter, step, max(0, epochs - 1), 0, total, data_seed, "dpo")
+    report.update(after=score("validation"),test=score("test"))
+    quality.write_json(Path(c["out"])/"dpo-evaluation.json",report)
+    if report["after"]:
+        emit("log", msg="DPO validation "+json.dumps(report["after"]))
 
 def train_hf(c):
     m_ = c["method"]
@@ -1147,7 +1274,7 @@ def train_hf(c):
             ev = sft_loop(model, tok, texts_of(c, indices), c, d, name)
             if stopping(c):
                 break
-    pref = View(data(c), data(c).pref)
+    pref = View(data(c), [i for i in data(c).pref if data(c).split[i]=="train"])
     if pref and not stopping(c) and m_ in ("lora", "qlora", "dpo"):
         dpo_loop(model, tok, pref, c, d)
     elif not pref and m_ == "dpo":
@@ -1165,7 +1292,7 @@ def train_distill(c):
     if not len(rows.raw) + len(rows.sft):
         raise ValueError("لا توجد بيانات تدريب صالحة")
     texts = texts_of(c, rows.raw + rows.sft)
-    tr, ev = split(Chunks(c, tok, texts, sequence_length(c, st, te)))
+    tr, ev = partition_examples(c,tok,texts,sequence_length(c,st,te))
     ps = [p for p in st.parameters() if p.requires_grad]
     update = optimizer_step(c, ps, float(c["lr"]))
     bs, epochs, T, a = int(c.get("batch", 2)), int(c["epochs"]), float(c["temp"]), float(c["kl"])
@@ -1208,7 +1335,8 @@ def train_distill(c):
             out = st(**enc, labels=lab); sl = out.logits
             if tl.size(-1) != sl.size(-1):
                 raise ValueError("المعلّم والطالب لا يشتركان في نفس المُرمِّز")
-            mk = enc["attention_mask"].unsqueeze(-1)
+            mk = (lab[:,1:]!=-100).unsqueeze(-1)
+            sl, tl = sl[:,:-1], tl[:,:-1]
             kl = (F.kl_div(F.log_softmax(sl.float() / T, -1), F.softmax(tl.float() / T, -1), reduction="none") * mk).sum() / mk.sum() * T * T
             loss = a * kl + (1 - a) * out.loss
             update(loss); step += 1
@@ -1240,6 +1368,9 @@ def train(c):
     try:
         os.makedirs(c["out"], exist_ok=True)
         m = c["method"]
+        quality.initialize(c)
+        c["_run"] = "manifest-"+str(time.time_ns())+".json"
+        quality.manifest(c)
         import torch
         torch.set_num_threads(max(1,min(8,(os.cpu_count() or 2)//2)))
         if dev()=="cuda":
@@ -1323,10 +1454,13 @@ def load_model(dr, raw=False):
         tok, model, device = hf_load(dr, local=True)
         model.eval()
         return {"kind": "chat", "tok": tok, "m": model, "d": device}
-    meta = json.load(open(os.path.join(dr, "meta.json"), encoding="utf-8")); d = dev()
+    with open(os.path.join(dr, "meta.json"), encoding="utf-8") as stream:
+        meta = json.load(stream)
+    d = dev()
     if meta["kind"] == "scratch":
         ck = torch.load(os.path.join(dr, "model.pt"), map_location=d, weights_only=True)
-        m = make_gpt()(*ck["cfg"], ck["sd"]["emb.weight"].shape[0]).to(d); m.load_state_dict(ck["sd"]); m.eval()
+        snapshots.verify(ck)
+        m = make_gpt()(*ck["cfg"], ck["sd"]["emb.weight"].shape[0], ck.get("architecture")).to(d); m.load_state_dict(ck["sd"]); m.eval()
         return {"kind": "scratch", "m": m, "d": d, "codec":perf.codec(ck.get("tokenizer"))}
     if meta.get("method") in ("lora", "qlora", "dpo", "none") or (meta.get("method") == "rl" and meta.get("kind") == "hf"):
         adapter = os.path.isfile(os.path.join(dr, "adapter_config.json"))
@@ -1490,30 +1624,45 @@ def download(repo, dest, filename=None):
 
 def _cli_main(cmd):
     if cmd == "check": check()
+    elif cmd == "restore-checkpoint":
+        emit("result", result=snapshots.restore(sys.argv[2], sys.argv[3]))
+    elif cmd=="import-scratch":
+        from export_lm import load_scratch_bundle
+        import torch
+        model,tok=load_scratch_bundle(sys.argv[2])
+        a=model.architecture
+        serialized=tok.to_str() if tok else None
+        torch.save(dict(cfg=[a[k] for k in ("layers","hidden","heads","ctx")],architecture=a,
+                        sd=model.state_dict(),step=0,total=0,formatVersion=2,tokenizer=serialized,
+                        tokenizerHash=snapshots.signature(serialized)),sys.argv[3])
+        emit("result",result=a)
     elif cmd == "inspect-scratch":
         import torch
         ck=torch.load(sys.argv[2],map_location="meta",weights_only=True)
+        snapshots.verify(ck)
         layers,width,heads,ctx=map(int,ck["cfg"])
         vocab=int(ck["sd"]["emb.weight"].shape[0])
         tok=perf.codec(ck.get("tokenizer"))
-        if vocab!=(tok.get_vocab_size() if tok else 256) or not (1<=layers<=96 and 1<=width<=8192 and heads>0 and width%heads==0 and 64<=ctx<=32768):
+        if vocab!=(tok.get_vocab_size() if tok else 256):
             raise ValueError("Incompatible MADE IN AI checkpoint")
-        emit("result",result=dict(layers=layers,hidden=width,heads=heads,ctx=ctx,encoding="bpe" if tok else "bytes"))
+        shape = arch.checkpoint_config(ck)
+        settings={k:v for k,v in ck.get("training",{}).items() if k in arch.FIELDS}
+        emit("result", result={**{k:v for k,v in shape.items() if k not in ("epochs","lr","batch")},**settings})
     elif cmd == "scratch-speed":
         config = json.loads(sys.argv[2])
-        emit("result", result=perf.benchmark(config, dev(), make_gpt(), 4096 if config.get("encoding")=="bpe" else 256))
+        emit("result", result=perf.benchmark(config, dev(), make_gpt(), arch.resolve(config)["vocabSize"]))
     elif cmd == "benchmark":
         import torch
         torch.set_num_threads(2)
         ck = torch.load(os.path.join(sys.argv[2], "model.pt"), map_location="cpu", weights_only=True)
-        model = make_gpt()(*ck["cfg"], ck["sd"]["emb.weight"].shape[0])
+        model = make_gpt()(*ck["cfg"], ck["sd"]["emb.weight"].shape[0], ck.get("architecture"))
         model.load_state_dict(ck["sd"])
         model.eval()
         tokens = torch.tensor(perf.encode(perf.codec(ck.get("tokenizer")),sys.argv[3]))
         losses = []
         with torch.inference_mode():
-            for start in range(0, len(tokens)-1, 64):
-                part = tokens[start:start+65]
+            for start in range(0, len(tokens)-1, min(64, model.ctx)):
+                part = tokens[start:start+min(64, model.ctx)+1]
                 losses.extend([model(part[None,:-1],part[None,1:])[1].item()] * (len(part)-1))
             if not losses: raise ValueError("Sample too short")
         emit("result", result=sum(losses)/len(losses))

@@ -1,3 +1,4 @@
+import checkpoints as snapshots
 import base64
 import hashlib
 import json
@@ -563,7 +564,7 @@ def train(c, device, update_fn, emit):
 
     lr = float(c.get("lr", 0.001))
     opt = _build_optimizer(opt_name, model.parameters(), lr)
-    prior_state = load_train_state(str(out_dir)) if c.get("resume") else None
+    prior_state = snapshots.state_for(prior, str(out_dir)) if c.get("resume") else None
     if prior and prior.get("opt_sd"):
         try:
             opt.load_state_dict(prior["opt_sd"])
@@ -709,7 +710,7 @@ def train(c, device, update_fn, emit):
             lr=float(opt.param_groups[0]["lr"]),
             eval_report=eval_report or last_eval_report,
         )
-        save_train_state(str(out_dir), pack_state(
+        payload["train_state"] = pack_state(
             kind=kind,
             step=step,
             epoch=epoch,
@@ -724,7 +725,8 @@ def train(c, device, update_fn, emit):
             best_val_loss=best_val_loss,
             best_step=best_step,
             bad_evals=bad_evals,
-        ))
+        )
+        save_train_state(str(out_dir), payload["train_state"])
         tmp = out_dir / (tag + ".tmp")
         torch.save(payload, tmp)
         os.replace(tmp, out_dir / tag)
