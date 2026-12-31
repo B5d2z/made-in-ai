@@ -21,7 +21,7 @@
     "dist": "npm run build && npm exec --yes --package=electron-builder@26.18.0 -- electron-builder"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-sans-arabic": "^5.2.6",
+    "@fontsource/ibm-plex-sans-arabic": "^6.0.0",
     "@fontsource/space-grotesk": "^5.2.6",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
