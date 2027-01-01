@@ -1,10 +1,10 @@
 import checkpoints as snapshots
+import data_quality as quality
 import base64
 import hashlib
 import json
 import math
 import os
-import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -26,7 +26,7 @@ from media_tools import (
     pil_to_tensor,
     preprocess_audio,
 )
-from train_state import build_scheduler, load_train_state, pack_state, restore_rng, save_train_state
+from train_state import build_scheduler, pack_state, restore_rng
 
 
 class ResidualBlock2d(nn.Module):
@@ -427,7 +427,8 @@ def _collect_dataset(c, kind, emit):
     split_long = bool((c.get("audio_preprocess") or {}).get("splitLong", False)) if kind == "audio" else False
     sr = int(c.get("sample_rate", 16000) or 16000)
 
-    seen_hashes = set()
+    seen_hashes = {}
+    hashes = {}
     groups = []
     data_bytes = 0
     skipped_corrupt = 0
@@ -444,16 +445,17 @@ def _collect_dataset(c, kind, emit):
             continue
         valid_entries = []
         for p in files:
+            quality.check_stop(c)
             try:
-                if skip_dups:
-                    digest = _file_sha256(p)
-                    if digest in seen_hashes:
-                        skipped_dup += 1
-                        continue
-                    seen_hashes.add(digest)
+                digest = _file_sha256(p)
+                if digest in seen_hashes and skip_dups:
+                    skipped_dup += 1
+                    continue
+                hashes[p] = digest
+                seen_hashes.setdefault(digest, set()).add(folder.name)
                 if kind == "image":
-                    from PIL import Image
-                    with Image.open(p) as im:
+                    from image_input import open_image
+                    with open_image(p) as im:
                         im.verify()
                     valid_entries.append((p, 0.0))
                 else:
@@ -491,38 +493,22 @@ def _collect_dataset(c, kind, emit):
         raise ValueError("ضع ملفات كل فئة في مجلد فرعي منفصل. تحتاج إلى فئتين على الأقل.")
 
     labels = [name for name, _ in groups]
-    val_ratio = max(0.0, min(0.4, float(c.get("val_split", 15) or 15) / 100.0))
-    test_ratio = max(0.0, min(0.4, float(c.get("test_split", 15) or 15) / 100.0))
-    if val_ratio + test_ratio > 0.6:
-        test_ratio = max(0.0, 0.6 - val_ratio)
-
+    val_ratio = float(c.get("val_split", 15)) / 100.0
+    test_ratio = float(c.get("test_split", 15)) / 100.0
     train_samples, val_samples, test_samples = [], [], []
     for i, (_, entries) in enumerate(groups):
-        n = len(entries)
-        if n >= 5:
-            n_test = max(1, int(round(n * test_ratio))) if test_ratio > 0 else 0
-            n_val = max(1, int(round(n * val_ratio))) if val_ratio > 0 else 0
-            while n - n_test - n_val < 2:
-                if n_test > 0:
-                    n_test -= 1
-                elif n_val > 0:
-                    n_val -= 1
-                else:
-                    break
-            test_samples.extend((p, off, i) for p, off in entries[:n_test])
-            val_samples.extend((p, off, i) for p, off in entries[n_test : n_test + n_val])
-            train_samples.extend((p, off, i) for p, off in entries[n_test + n_val :])
-        elif n >= 3:
-            val_samples.append((entries[0][0], entries[0][1], i))
-            train_samples.extend((p, off, i) for p, off in entries[1:])
-        else:
-            train_samples.extend((p, off, i) for p, off in entries)
-
-    if not val_samples:
-        val_samples = list(train_samples[: min(len(train_samples), 16)])
-    if not test_samples:
-        test_samples = list(val_samples)
-
+        sources = {}
+        for p, off in entries:
+            key = hashes[p]
+            if len(seen_hashes[key]) > 1:
+                raise ValueError("ملفات متطابقة لها فئات مختلفة. راجع تصنيف الملف " + p.name)
+            sources.setdefault(key, []).append((p, off, i))
+        tr, val, test = quality.split_media(sources, val_ratio, test_ratio, int(c.get("seed",42))+i)
+        train_samples.extend(tr)
+        val_samples.extend(val)
+        test_samples.extend(test)
+    if not val_samples or not test_samples:
+        emit("log", msg="Independent validation or test data unavailable. Missing metrics will be omitted.")
     return labels, train_samples, val_samples, test_samples, data_bytes
 
 
@@ -669,6 +655,9 @@ def train(c, device, update_fn, emit):
         y_true, y_pred = [], []
         with torch.inference_mode():
             for vx, vy in target_loader:
+                if stop_flag.exists():
+                    model.train()
+                    return None, None
                 vx, vy = vx.to(device), vy.to(device)
                 logits = model(vx)
                 total_loss += compute_loss(logits, vy, loss_fn).item() * int(vy.numel())
@@ -726,22 +715,6 @@ def train(c, device, update_fn, emit):
             best_step=best_step,
             bad_evals=bad_evals,
         )
-        save_train_state(str(out_dir), payload["train_state"])
-        tmp = out_dir / (tag + ".tmp")
-        torch.save(payload, tmp)
-        os.replace(tmp, out_dir / tag)
-        if snapshot:
-            ck_dir.mkdir(parents=True, exist_ok=True)
-            snap_name = f"step-{step:06d}.pt"
-            shutil.copy2(out_dir / tag, ck_dir / snap_name)
-            _prune(ck_dir, max_ckpts)
-            last_ckpt_name = snap_name
-        else:
-            last_ckpt_name = tag
-        if is_best:
-            shutil.copy2(out_dir / tag, out_dir / "best_classifier.pt")
-        last_ckpt_step = step
-        _save_history(out_dir, series)
         meta = dict(
             kind=kind,
             method=kind,
@@ -755,7 +728,20 @@ def train(c, device, update_fn, emit):
             best_val_loss=best_val_loss,
             eval_report=eval_report or last_eval_report,
         )
-        (out_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf8")
+        snapshots.save_native(out_dir / tag, payload, meta)
+        if snapshot:
+            ck_dir.mkdir(parents=True, exist_ok=True)
+            snap_name = f"step-{step:06d}.pt"
+            snapshots.copy_snapshot(out_dir / tag, ck_dir / snap_name)
+            _prune(ck_dir, max_ckpts)
+            last_ckpt_name = snap_name
+        else:
+            last_ckpt_name = tag
+        if is_best:
+            snapshots.copy_snapshot(out_dir / tag, out_dir / "best_classifier.pt")
+        last_ckpt_step = step
+        _save_history(out_dir, series)
+
 
     def system_stats():
         stats = {}
@@ -797,18 +783,24 @@ def train(c, device, update_fn, emit):
             else:
                 logits = model(x)
                 loss = compute_loss(logits, y, loss_fn)
+                if not torch.isfinite(loss.detach()).item():
+                    raise ValueError("Non-finite classification loss")
                 (loss / grad_accum).backward()
 
             accum_counter += 1
             is_epoch_end = idx == len(loader) - 1
             if accum_counter >= grad_accum or is_epoch_end or stop_flag.exists():
+                if accum_counter < grad_accum:
+                    for param in model.parameters():
+                        if param.grad is not None:
+                            param.grad.mul_(grad_accum/accum_counter)
                 if use_amp and scaler is not None:
                     scaler.unscale_(opt)
                     gn = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                     scaler.step(opt)
                     scaler.update()
                 else:
-                    gn = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    gn = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
                     opt.step()
                 sched.step()
                 opt.zero_grad()
@@ -829,7 +821,7 @@ def train(c, device, update_fn, emit):
 
             val_loss, val_acc, val_f1 = None, None, None
             new_best = False
-            if is_epoch_end or step == total or stop_flag.exists():
+            if (is_epoch_end or step == total) and not stop_flag.exists():
                 vl, vm = evaluate_loader(val_loader)
                 if vl is not None and vm is not None:
                     val_loss = round(vl, 4)
@@ -926,6 +918,8 @@ def train(c, device, update_fn, emit):
         start_batch = 0
         batch_index = 0
 
+    if stop_flag.exists():
+        return
     final_vl, final_vm = evaluate_loader(test_loader)
     if final_vl is not None and final_vm is not None:
         last_eval_report = final_vm

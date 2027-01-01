@@ -42,7 +42,7 @@ export function createMockBridge(): MadeInAiApi {
       if (action === 'optionalDeps') return { onnx: false, onnxscript: false, safetensors: true } as T;
       if (action === 'exportLm') {
         const data = (payload && typeof payload === 'object' ? payload : {}) as { dest?: string; format?: string };
-        return { path: `${data.dest || 'preview'}/model.${data.format === 'onnx' ? 'onnx' : data.format === 'torchscript' ? 'pt2' : 'safetensors'}`, format: data.format || 'safetensors', bytes: 1024 } as T;
+        return { path: `${data.dest || 'preview'}/model.${data.format === 'onnx' ? 'onnx' : data.format === 'torchscript' ? 'torchscript.pt' : data.format === 'export' ? 'pt2' : 'safetensors'}`, format: data.format || 'safetensors', bytes: 1024 } as T;
       }
       if (action === 'modelInfo') {
         const cfg = (payload && typeof payload === 'object' && 'cfg' in (payload as Record<string, unknown>)

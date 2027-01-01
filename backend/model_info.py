@@ -103,9 +103,10 @@ def _load_saved(c, out):
     if not out or not out.is_dir():
         return None
     if method in ("scratch", "rl") and (out / "model.pt").is_file():
-        ck = torch.load(out / "model.pt", map_location="cpu", weights_only=False)
+        ck = torch.load(out / "model.pt", map_location="meta", weights_only=True)
         from trainer import make_gpt
-        model = make_gpt()(*ck["cfg"], ck["sd"]["emb.weight"].shape[0], ck.get("architecture"))
+        with torch.device("meta"):
+            model = make_gpt()(*ck["cfg"], ck["sd"]["emb.weight"].shape[0], ck.get("architecture"))
         model.load_state_dict(ck["sd"])
         total, trainable, rows = _count_module(model)
         return {
@@ -118,7 +119,7 @@ def _load_saved(c, out):
             "cfg": ck.get("cfg"),
             "vocab": model.emb.num_embeddings,
             "ctx": ck["cfg"][3] if isinstance(ck.get("cfg"), (list, tuple)) and len(ck["cfg"]) > 3 else c.get("ctx"),
-            "tokenizer": "BPE" if ck.get("tokenizer") else "byte-level",
+            "tokenizer": (ck.get("architecture") or {}).get("encoding", "BPE") if ck.get("tokenizer") else "byte-level",
         }
     if method in ("image", "audio") and (out / "classifier.pt").is_file():
         ck = torch.load(out / "classifier.pt", map_location="cpu", weights_only=True)
@@ -138,7 +139,7 @@ def _load_saved(c, out):
         }
     if method == "detect" and ((out / "best_detector.pt").is_file() or (out / "detector.pt").is_file()):
         path = out / "best_detector.pt" if (out / "best_detector.pt").is_file() else out / "detector.pt"
-        ck = torch.load(path, map_location="cpu", weights_only=False)
+        ck = torch.load(path, map_location="cpu", weights_only=True)
         from detect_training import build_detector
         model = build_detector(ck.get("arch") or "tinydet", len(ck["classes"]))
         model.load_state_dict(ck["weights"])
@@ -221,9 +222,9 @@ def _inspect_hf(out, c):
             tokenizer = None
     weight_files = list(out.glob("*.safetensors")) + list(out.glob("pytorch_model*.bin")) + list(out.glob("adapter_model*.safetensors")) + list(out.glob("adapter_model.bin"))
     try:
-        from safetensors.torch import load_file
+        from safetensors import safe_open
     except Exception:
-        load_file = None
+        safe_open = None
     seen = set()
     for path in weight_files:
         if path.name in seen:
@@ -231,10 +232,12 @@ def _inspect_hf(out, c):
         seen.add(path.name)
         tensors = {}
         try:
-            if path.suffix == ".safetensors" and load_file:
-                tensors = load_file(str(path), device="cpu")
+            if path.suffix == ".safetensors" and safe_open:
+                with safe_open(str(path), framework="pt", device="cpu") as handle:
+                    tensors = {key: torch.empty(handle.get_slice(key).get_shape(), device="meta")
+                               for key in handle.keys()}
             elif path.suffix == ".bin":
-                tensors = torch.load(path, map_location="cpu", weights_only=True)
+                tensors = torch.load(path, map_location="meta", weights_only=True)
         except Exception:
             continue
         if not isinstance(tensors, dict):

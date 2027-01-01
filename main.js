@@ -1,7 +1,7 @@
 'use strict';
 
 require('node:tls').setDefaultCACertificates?.(require('node:tls').getCACertificates('system').concat(require('node:tls').getCACertificates('default')));
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain:electronIpc, dialog, safeStorage, shell, nativeImage } = require('electron');
 const { spawn } = require('child_process');
 const os = require('os');
 const path = require('path');
@@ -12,16 +12,10 @@ const BK = path.join(__dirname, 'backend').replace('app.asar', 'app.asar.unpacke
 const TRAINER = path.join(BK, 'trainer.py');
 const WORKSPACE_DIRS = ['Projects', 'Downloads', 'Datasets', 'Exports'];
 
-const dirSize = (dir) => {
-  let total = 0;
-  try {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const target = path.join(dir, entry.name);
-      total += entry.isDirectory() ? dirSize(target) : fs.statSync(target).size;
-    }
-  } catch {}
-  return total;
-};
+let mainWindow = null;
+const storage = require('./electron/storage');
+const {secureIpc,stopTraining:finishRun,singleFlight} = require('./electron/lifecycle');
+const ipcMain = secureIpc(electronIpc,()=>mainWindow);
 
 const dataDirectory = app.getPath('userData');
 const userFile = (name) => path.join(dataDirectory, name);
@@ -32,27 +26,17 @@ if (process.platform === 'win32') {
   app.setPath('sessionData', profile);
 }
 
-function readJson(name, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(userFile(name), 'utf8'));
-  } catch {
-    return fallback;
+const readJson = (name,fallback) => storage.readJson(userFile(name),fallback);
+const writeJson = (name,value) => storage.atomicJson(userFile(name),value);
+let cachedConfig;
+function readConfig() {
+  if (!cachedConfig) {
+    const config = readJson('config.json',{});
+    if (!config || typeof config!=='object' || Array.isArray(config)) throw Error('Invalid config.json');
+    cachedConfig=config;
   }
+  return cachedConfig;
 }
-
-function writeJson(name, value) {
-  const target = userFile(name);
-  const temp = `${target}.tmp`;
-  try {
-    fs.writeFileSync(temp, JSON.stringify(value));
-    fs.renameSync(temp, target);
-  } catch {
-    try { fs.unlinkSync(temp); } catch {}
-    fs.writeFileSync(target, JSON.stringify(value));
-  }
-}
-
-const readConfig = () => readJson('config.json', {});
 const settingsOf = () => {
   const config = readConfig();
   return { ...(config.SV || {}), ...(config.settings || {}) };
@@ -84,7 +68,8 @@ function iconFromDataUrl(value) {
   } catch { return null; }
 }
 function currentAppIcon() {
-  return iconFromDataUrl(settingsOf().logo) || defaultAppIcon() || undefined;
+  try { return iconFromDataUrl(settingsOf().logo) || defaultAppIcon() || undefined; }
+  catch { return defaultAppIcon() || undefined; }
 }
 ipcMain.handle('app:set-icon', (_event, dataUrl) => {
   const image = dataUrl ? iconFromDataUrl(dataUrl) : defaultAppIcon();
@@ -133,7 +118,7 @@ const encryptionAvailable = async () => {
 ipcMain.handle('secret:save', async (_event, name, value) => {
   if (!await encryptionAvailable()) throw new Error('encryption-unavailable');
   const key = String(name || '').trim();
-  if (!key) throw new Error('اسم المزود مطلوب');
+  if (!key || ['__proto__','constructor','prototype'].includes(key)) throw new Error('اسم المزود مطلوب');
   const secrets = readJson('secrets.json', {});
   secrets[key] = safeStorage.encryptString(String(value)).toString('base64');
   writeJson('secrets.json', secrets);
@@ -153,6 +138,7 @@ ipcMain.handle('config:load', () => readConfig());
 ipcMain.handle('config:save', (_event, config) => {
   const previous = settingsOf();
   writeJson('config.json', config);
+  cachedConfig=config;
   const next = settingsOf();
   if (previous.device !== next.device || previous.py !== next.py) resetInference();
   return true;
@@ -182,9 +168,9 @@ ipcMain.handle('train:start', async (event, { id, modelId, name, cfg, protectMod
   if (installing) throw Error('Update in progress');
   if (runs.size || measuringSpeed.active) throw Error('انتظر انتهاء التدريب الحالي قبل بدء جولة أخرى.');
   if (os.freemem()<Math.max(1.5*1024**3,os.totalmem()*.1)) throw Error('الذاكرة المتاحة قليلة. حرّر الذاكرة قبل التدريب.');
-  const slug = String(name || 'project').replace(/[^\w\u0600-\u06FF-]+/g, '_').slice(0, 40) || 'project';
-  const dir = path.join(workspace(), 'Projects', `${slug}-${id}`);
-  const out = path.join(dir, 'model');
+  const root=workspace();
+  const previous=readConfig().projects?.find(p=>p.id===id);
+  const {dir,out}=storage.projectPaths(root,id,name,previous);
   if (runs.has(id)) throw Error('التدريب يعمل بالفعل');
   const linked = await library.resolveTraining(cfg.datasetIds || [], cfg.method, cfg.dpoEnabled);
   if (runs.has(id)) throw Error('التدريب يعمل بالفعل');
@@ -194,53 +180,67 @@ ipcMain.handle('train:start', async (event, { id, modelId, name, cfg, protectMod
   for (const file of data) {
     if (!fs.existsSync(file)) throw Error('ملف التدريب محذوف أو تغيّر مساره: ' + file);
   }
-  if (cfg.resume && !fs.existsSync(path.join(out, 'meta.json'))) {
-    if (protectModel) throw Error('MCP: Saved model metadata missing. Resume cancelled.');
-    cfg.resume = false;
-  }
+  if (library.editing()) throw Error('انتظر اكتمال تعديل البيانات أولاً');
+  if (root!==workspace()) throw Error('Workspace changed. Retry training.');
   if (cfg.growFrom && !cfg.resume && !fs.existsSync(path.join(cfg.growFrom,'model.pt'))) throw Error('ملف النموذج الأصلي غير موجود');
-  if (protectModel && !cfg.resume && fs.existsSync(out) && fs.readdirSync(out).length) {
-    throw Error('MCP: Cannot overwrite existing model files. Review checkpoints in MADE IN AI.');
+  if (cfg.method==='scratch' && !cfg.resume && !cfg.growFrom && !(data.length || pairs.length)) throw Error('اختر بيانات التدريب أولاً');
+  const archive=storage.prepareOutput({dir,out},cfg.resume,protectModel);
+  let child;
+  try {
+    const configFile = path.join(dir, 'train.json');
+    fs.mkdirSync(path.join(dir, 'data'), {recursive:true});
+    if (pairs.length) {
+      const file = path.join(dir,'data','pairs-'+require('node:crypto').randomUUID()+'.jsonl');
+      fs.writeFileSync(file,pairs.map(item=>JSON.stringify(item)).join('\n'),{mode:0o600,flag:'wx'});
+    }
+    storage.atomicJson(configFile,{...cfg,data,pairs,exclude:linked.exclude,out});
+    storage.atomicJson(path.join(dir,'project.json'),{name,id,modelId,created:previous?.created??Date.now(),cfg});
+    fs.mkdirSync(out, { recursive: true });
+    for (const flag of ['.stop','.paused','.save','.lr-request']) fs.rmSync(path.join(out,flag),{force:true});
+    const token=['scratch','detect','image','audio'].includes(cfg.method)?null:hfToken();
+    child = spawnPython([TRAINER, 'train', configFile], token ? { HF_TOKEN: token } : {});
+  } catch(error) {
+    storage.restorePrevious(out,archive);
+    throw error;
   }
-  if (!cfg.resume && !protectModel) fs.rmSync(out, { recursive: true, force: true });
-  fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
-  fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'data', `pairs-${Date.now()}.jsonl`), pairs.map((item) => JSON.stringify(item)).join('\n'));
-  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({ name, id, modelId, created: Date.now(), cfg }, null, 2));
-  const configFile = path.join(dir, 'train.json');
-  fs.writeFileSync(configFile, JSON.stringify({ ...cfg, data, pairs, exclude: linked.exclude, out }));
-  const stopPath = path.join(out,'.stop');
-  fs.rmSync(stopPath,{force:true});
-  const child = spawnPython([TRAINER, 'train', configFile], hfToken() ? { HF_TOKEN: hfToken() } : {});
   if(child.pid)try{os.setPriority(child.pid,os.constants.priority.PRIORITY_BELOW_NORMAL)}catch{}
   child.out = out;
-  child.stopPath = stopPath;
+  child.stopPath = path.join(out,'.stop');
   child.pausePath = path.join(out, '.paused');
-  if (cfg.method === 'scratch') {
-    child.ratePath = path.join(out, '.lr-request');
-    fs.rmSync(child.ratePath, {force:true});
-  }
+  if (cfg.method === 'scratch') child.ratePath = path.join(out, '.lr-request');
   child.savePath = path.join(out, '.save');
-  fs.rmSync(child.pausePath, { force: true });
-  fs.rmSync(child.savePath, { force: true });
   runs.set(id, child);
-  const send = (payload) => { if (!event.sender.isDestroyed()) event.sender.send('train:event', { id, ...payload }); };
+  const send = (payload) => {
+    if (event.sender.isDestroyed()) return;
+    if(typeof payload.msg==='string') payload.msg = payload.msg.slice(-4096).replace(/hf_[a-zA-Z0-9]{10,}/g,'[hidden]');
+    event.sender.send('train:event', { ...payload, id });
+  };
+  let completed=false;
+  if(archive) setImmediate(()=>send({type:'log',msg:'حُفظت النسخة السابقة في '+archive}));
   readLines(child.stdout, (line) => {
-    try { send(JSON.parse(line)); } catch { send({ type: 'log', msg: line }); }
+    try {
+      const payload=JSON.parse(line);
+      if(payload.type==='done'){ completed=true; return; }
+      send(payload);
+    } catch { send({ type: 'log', msg: line.slice(-2000) }); }
   });
   readLines(child.stderr, (line) => send({ type: 'log', msg: line }));
   child.on('error', (error) => send({ type: 'error', msg: 'تعذّر تشغيل Python: ' + error.message }));
-  child.on('close', (code) => { runs.delete(id); send({ type: 'exit', code }); });
+  child.on('close', (code) => {
+    runs.delete(id);
+    const stopped=fs.existsSync(child.stopPath);
+    const saved=()=>fs.existsSync(path.join(out,'meta.json'));
+    const produced=saved();
+    try {
+      if(storage.restorePrevious(out,archive))send({type:'log',msg:'لم تُحفظ نسخة جديدة. استُعيدت النسخة السابقة.'});
+    } catch {
+      send({type:'error',msg:'تعذرت الاستعادة التلقائية. النسخة السابقة في '+archive});
+    }
+    if(completed && code===0 && (produced || stopped)) send({type:'done',saved:saved(),stopped});
+    send({ type: 'exit', code, saved: saved() && cfg.method!=='none' });
+  });
   return { out, dir };
 });
-function finishRun(child) {
-  if (child.exitCode !== null || child.signalCode) return Promise.resolve();
-  return new Promise(resolve => {
-    child.once('close',resolve);
-    fs.writeFileSync(child.stopPath,'1');
-    fs.rmSync(child.pausePath,{force:true});
-  });
-}
 ipcMain.handle('train:stop', async (_event, id) => {
   const child = runs.get(id);
   if (child) await finishRun(child);
@@ -251,14 +251,14 @@ let inferenceServer = null;
 let requestSeq = 0;
 const pending = new Map();
 const failPending = (error) => {
-  pending.forEach((item) => item.reject(error));
+  pending.forEach((item) => {clearTimeout(item.timer);item.reject(error)});
   pending.clear();
   inferenceServer = null;
 };
 function resetInference() {
-  if (inferenceServer && !pending.size) {
+  if (inferenceServer) {
     const old = inferenceServer;
-    inferenceServer = null;
+    failPending(Error("تغيرت بيئة النموذج. أعد تحميله."));
     old.kill();
   }
 }
@@ -270,6 +270,7 @@ function ensureInferenceServer() {
       const payload = JSON.parse(line);
       const item = pending.get(payload.id);
       if (item) {
+        clearTimeout(item.timer);
         pending.delete(payload.id);
         if (payload.type === 'error') item.reject(new Error(payload.msg));
         else item.resolve(payload);
@@ -278,7 +279,7 @@ function ensureInferenceServer() {
   });
   inferenceServer.stderr.on('data', () => {});
   const running = inferenceServer;
-  const failed = error => { if (inferenceServer === running) failPending(error); };
+  const failed = error => { if (inferenceServer === running) { failPending(error); if(running.exitCode===null)running.kill(); } };
   running.on('error', failed);
   running.stdin.on('error', failed);
   running.on('close', () => failed(new Error('انتهت عملية النموذج المحلي')));
@@ -286,10 +287,18 @@ function ensureInferenceServer() {
 }
 const inferenceCall = (payload) => new Promise((resolve, reject) => {
   const id = ++requestSeq;
-  pending.set(id, { resolve, reject });
+  if (pending.size>=8) return reject(Error('توجد طلبات كثيرة. انتظر اكتمال الرد الحالي.'));
+  const timer=setTimeout(()=>{
+    const child=inferenceServer;
+    if (!pending.has(id)) return;
+    failPending(Error('انتهت مهلة النموذج المحلي. جرّب سياقاً أقصر.'));
+    child?.kill();
+  },payload.cmd==='load'?300000:600000);
+  pending.set(id, {resolve,reject,timer});
   try {
     ensureInferenceServer().stdin.write(JSON.stringify({ ...payload, id }) + '\n');
   } catch (error) {
+    clearTimeout(timer);
     pending.delete(id);
     reject(error);
   }
@@ -305,16 +314,37 @@ async function unload() {
 ipcMain.handle('chat:unload', unload);
 ipcMain.handle('chat:gen', (_event, query) => inferenceCall({ ...query, cmd: 'gen' }).then((payload) => payload.text));
 
-ipcMain.handle('env:check', () => new Promise((resolve) => {
-  const child = spawnPython([TRAINER, 'check']);
-  let output = '';
-  child.stdout.on('data', (chunk) => { output += chunk; });
-  child.on('error', (error) => resolve({ ok: false, msg: 'Python غير موجود: ' + error.message }));
-  child.on('close', () => {
-    try { resolve(JSON.parse(output.trim().split('\n').pop())); }
-    catch { resolve({ ok: false, msg: 'تعذّر فحص بيئة التدريب' }); }
+function checkPython() {
+  return new Promise((resolve) => {
+    const child = spawnPython([TRAINER, 'check']);
+    let output = '';
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve({ok:false,msg:'انتهت مهلة فحص بيئة التدريب.'});
+    }, 90000);
+    child.stdout.setEncoding('utf8').on('data', chunk => { output=(output+chunk).slice(-16384); });
+    child.stderr.resume();
+    child.on('error', error => {
+      clearTimeout(timer);
+      resolve({ok:false,msg:'Python غير متاح: '+error.message});
+    });
+    child.on('close', () => {
+      clearTimeout(timer);
+      try { resolve(JSON.parse(output.trim().split('\n').pop())); }
+      catch { resolve({ok:false,msg:'تعذّر فحص بيئة التدريب'}); }
+    });
   });
-}));
+}
+let checkKey, checkShared;
+function environmentReport() {
+  const key = JSON.stringify([pythonCommand(), settingsOf().device]);
+  if (key !== checkKey) {
+    checkKey = key;
+    checkShared = singleFlight(checkPython, 3000);
+  }
+  return checkShared();
+}
+ipcMain.handle('env:check', environmentReport);
 let envBusy = false;
 ipcMain.handle('env:installOptional', (_event, names) => new Promise((resolve) => {
   if (envBusy || installing) return resolve(false);
@@ -323,8 +353,10 @@ ipcMain.handle('env:installOptional', (_event, names) => new Promise((resolve) =
   if (!packages.length) return resolve(false);
   envBusy = true;
   const child = spawnPython(['-m', 'pip', 'install', ...packages]);
+  child.stdout.resume();
+  child.stderr.resume();
   child.on('error', () => { envBusy = false; resolve(false); });
-  child.on('close', (code) => { envBusy = false; resolve(code === 0); });
+  child.on('close', (code) => { envBusy = false; checkKey=null; resolve(code === 0); });
 }));
 ipcMain.handle('env:install', (event) => new Promise((resolve) => {
   if (envBusy || installing) return resolve(false);
@@ -334,16 +366,22 @@ ipcMain.handle('env:install', (event) => new Promise((resolve) => {
   readLines(child.stdout, send);
   readLines(child.stderr, send);
   child.on('error', (error) => { send(error.message); resolve(false); });
-  child.on('close', (code) => { envBusy = false; resolve(code === 0); });
+  child.on('close', (code) => { envBusy = false; checkKey=null; resolve(code === 0); });
 }));
-const isAllowedModelDir = (dir) => {
-  if (!dir || typeof dir !== 'string') return false;
-  const resolved = path.resolve(dir);
-  return [userFile('models'), workspace()].some((base) => resolved.startsWith(path.resolve(base) + path.sep));
-};
+function modelPath(dir) {
+  const root=workspace();
+  if (storage.inside(path.join(root,'Projects'),dir)) {
+    const target=storage.checkedPath(root,dir);
+    const parts=path.relative(path.join(root,'Projects'),target).split(path.sep);
+    if(parts.length===1 || (parts.length===2&&parts[1]==='model'))return target;
+  }
+  const legacy=userFile('models');
+  if(storage.inside(legacy,dir))return storage.checkedPath(legacy,dir);
+  throw Error('مسار المشروع غير صالح');
+}
 ipcMain.handle('model:export', async (event, dir, modelId) => {
-  if (!isAllowedModelDir(dir)) throw new Error('مسار النموذج خارج مساحة العمل');
-  const resolvedDir = path.resolve(dir);
+  const resolvedDir=modelPath(dir);
+  if(runs.size||measuringSpeed.active)throw Error('انتظر انتهاء التدريب أو الاستعادة قبل التصدير');
   const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
     defaultPath: path.join(workspace(), 'Exports'),
     properties: ['openDirectory', 'createDirectory'],
@@ -352,14 +390,14 @@ ipcMain.handle('model:export', async (event, dir, modelId) => {
   const base = path.join(result.filePaths[0], path.basename(resolvedDir));
   let destination = base;
   for (let n = 2; fs.existsSync(destination); n++) destination = base + '-' + n;
-  fs.cpSync(resolvedDir, destination, { recursive: true, force: false, errorOnExist: true });
+  await storage.copyModel(resolvedDir,destination);
   fs.writeFileSync(path.join(destination, 'made-in-ai.json'), JSON.stringify({ modelId }, null, 2));
   return destination;
 });
-ipcMain.handle('dir:remove', (_event, dir) => {
-  if (isAllowedModelDir(dir)) {
-    fs.rmSync(path.resolve(dir), { recursive: true, force: true });
-  }
+ipcMain.handle('dir:remove', async (_event, dir) => {
+  if(runs.size||measuringSpeed.active) throw Error('انتظر اكتمال العملية الحالية قبل الحذف.');
+  const target=modelPath(dir);
+  if(fs.existsSync(target))await shell.trashItem(target);
   return true;
 });
 
@@ -399,20 +437,27 @@ ipcMain.handle('hf:download', (event, { repo, expected, filename }) => new Promi
   if (downloadProcess) return resolve({ error: 'يوجد تنزيل آخر قيد التنفيذ' });
   if (!/^[\w-][\w.-]*(\/[\w-][\w.-]*)?$/.test(repo)) return resolve({ error: 'Invalid model ID' });
   if (filename && !/^[\w.-]+\.gguf$/i.test(filename)) return resolve({ error: 'Invalid GGUF file' });
-  const destination = path.join(workspace(), 'Downloads', repo.replace('/', '--'));
+  const destination = storage.checkedPath(workspace(),path.join(workspace(), 'Downloads', repo.replace('/', '--')));
+  if(filename)storage.checkedPath(workspace(),path.join(destination,filename));
   const selectedFile = filename ? path.join(destination, filename) : destination;
   fs.mkdirSync(destination, { recursive: true });
   const token = hfToken();
   let errorMessage = '';
   let finished = false;
   const send = (payload) => { if (!event.sender.isDestroyed()) event.sender.send('hf:progress', { repo, ...payload }); };
-  const interval = setInterval(() => send({ bytes: dirSize(destination), expected }), 1000);
+  let measuring=false;
+  const interval=setInterval(async()=>{
+    if(measuring)return;
+    measuring=true;
+    try { const bytes=await storage.directorySize(destination);if(!finished)send({bytes,expected}); }
+    catch {} finally { measuring=false; }
+  },2000);
   const finish = (ok) => {
     if (finished) return;
     finished = true;
     clearInterval(interval);
     downloadProcess = null;
-    const message = errorMessage || 'فشل التنزيل';
+    const message = token ? String(errorMessage || 'فشل التنزيل').replaceAll(token,'[hidden]') : errorMessage || 'فشل التنزيل';
     send(ok ? { done: true, path: destination } : { error: message });
     resolve(ok ? { path: selectedFile } : { error: message });
   };
@@ -472,43 +517,59 @@ ipcMain.handle('llm:chat', async (_event, payload) => {
   });
 });
 
-const insideWorkspace = (candidate) => candidate && path.resolve(candidate).startsWith(workspace() + path.sep);
+
 ipcMain.handle('file:import', (_event, paths) => Promise.all(paths.map(async (source) => {
   const directory = path.join(workspace(), 'Datasets');
-  let target = path.join(directory, path.basename(source));
-  if (path.resolve(source) === path.resolve(target)) return target;
-  if (fs.existsSync(target)) target = path.join(directory, `${Date.now()}-${path.basename(source)}`);
-  await fs.promises.copyFile(source, target);
-  return target;
+  const name = path.basename(source);
+  for (let i=0; ; i++) {
+    const target = storage.checkedPath(path.dirname(directory),path.join(directory, i ? i+'-'+name : name));
+    if (path.relative(source,target)==='') return target;
+    try {
+      await fs.promises.copyFile(source, target, fs.constants.COPYFILE_EXCL);
+      return target;
+    } catch (error) {
+      if(error.code!=='EEXIST') throw error;
+    }
+  }
 })));
-ipcMain.handle('lib:list', () => {
-  const root = workspace();
-  const section = (name) => {
-    const dir = path.join(root, name);
-    return {
-      name,
-      path: dir,
-      items: fs.readdirSync(dir, { withFileTypes: true }).map((entry) => {
-        const target = path.join(dir, entry.name);
-        try {
-          const stat = fs.statSync(target);
-          let label = entry.name;
-          if (name === 'Datasets' && /^ds-[a-f0-9]{12}$/.test(entry.name)) {
-            try { label = JSON.parse(fs.readFileSync(path.join(target, 'meta.json'), 'utf8')).name; } catch {}
-          }
-          return { name: label, path: target, size: entry.isDirectory() ? dirSize(target) : stat.size, mtime: stat.mtimeMs };
-        } catch { return null; }
-      }).filter(Boolean).sort((a, b) => b.mtime - a.mtime),
-    };
-  };
-  return { root, sections: WORKSPACE_DIRS.map(section) };
+const scanLibrary=singleFlight(async()=>{
+  const root=workspace(), sections=[];
+  for(const name of WORKSPACE_DIRS){
+    const dir=storage.checkedPath(root,path.join(root,name));
+    const items=[];
+    for(const entry of await fs.promises.readdir(dir,{withFileTypes:true})){
+      if(entry.isSymbolicLink())continue;
+      const target=path.join(dir,entry.name);
+      try{
+        const stat=await fs.promises.lstat(target);
+        let label=entry.name;
+        if(name==='Datasets'&&/^ds-[a-f0-9]{12}$/.test(label)){
+          try{label=JSON.parse(await fs.promises.readFile(path.join(target,'meta.json'),'utf8')).name||label}catch{}
+        }
+        items.push({name:label,path:target,size:stat.isDirectory()?await storage.directorySize(target):stat.size,mtime:stat.mtimeMs});
+      } catch{}
+    }
+    sections.push({name,path:dir,items:items.sort((a,b)=>b.mtime-a.mtime)});
+  }
+  return {root,sections};
 });
-ipcMain.handle('lib:open', (_event, target) => {
-  if (target === workspace() || insideWorkspace(target)) shell.openPath(target);
+ipcMain.handle('lib:list',()=>scanLibrary());
+ipcMain.handle('lib:open', async (_event,target)=>{
+  const root=workspace();
+  const file=target===root?root:storage.checkedPath(root,target);
+  if((await fs.promises.stat(file)).isDirectory()){
+    const error=await shell.openPath(file);
+    if(error)throw Error(error);
+  }else shell.showItemInFolder(file);
   return true;
 });
-ipcMain.handle('lib:remove', (_event, target) => {
-  if (insideWorkspace(target)) fs.rmSync(target, { recursive: true, force: true });
+ipcMain.handle('lib:remove', async (_event,target)=>{
+  const root=workspace();
+  const file=storage.checkedPath(root,target);
+  const parts=path.relative(root,file).split(path.sep);
+  if(parts.length!==2||!WORKSPACE_DIRS.includes(parts[0]))throw Error('Invalid library item');
+  if(runs.size||measuringSpeed.active||library.busy()||downloadProcess)throw Error('انتظر انتهاء العمل الحالي قبل الحذف.');
+  await shell.trashItem(file);
   return true;
 });
 ipcMain.handle('dir:pick', async (event) => {
@@ -516,7 +577,7 @@ ipcMain.handle('dir:pick', async (event) => {
   return result.canceled ? null : result.filePaths[0];
 });
 
-ipcMain.handle('hw:info', () => new Promise((resolve) => {
+ipcMain.handle('hw:info', async () => {
   let disk = null;
   try {
     const stat = fs.statfsSync(workspace());
@@ -527,23 +588,15 @@ ipcMain.handle('hw:info', () => new Promise((resolve) => {
     platform: process.platform, release: os.release(), ws: workspace(), disk, py: pythonCommand(),
     gpu: null, torch: null, torchv: '', device: 'cpu',
   };
-  const child = spawnPython([TRAINER, 'check']);
-  let output = '';
-  child.stdout.on('data', (chunk) => { output += chunk; });
-  child.on('error', () => resolve(base));
-  child.on('close', () => {
-    try {
-      const report = JSON.parse(output.trim().split('\n').pop());
-      resolve({
-        ...base, torch: report.ok, torchv: report.torch || '', device: report.device || 'cpu',
-        gpu: report.gpu ? { name: report.gpu, vram: report.vram } : null, hf: !!report.hf,
-      });
-    } catch { resolve(base); }
-  });
-}));
+  const report = await environmentReport();
+  return {
+    ...base, torch: !!report.ok, torchv: report.torch || '', device: report.device || 'cpu',
+    gpu: report.gpu ? {name:report.gpu, vram:report.vram} : null, hf: !!report.hf,
+  };
+});
 
 const library = require('./electron/datasets')({
-  ipcMain, dialog, BrowserWindow, spawnPython, script: path.join(BK, 'datalib.py'), workspace, hfToken,
+  ipcMain, dialog, BrowserWindow, spawnPython, script: path.join(BK, 'datalib.py'), workspace, hfToken, training:()=>runs.size>0,
 });
 require('./electron/studio')({ ipcMain, runs, measuringSpeed, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun });
 let localApiProcess = null;
@@ -598,7 +651,7 @@ const updates = require('./electron/updates');
 const canUpdate = !app.isPackaged && process.platform === 'win32';
 let offer = null;
 let installing = false;
-const busy = () => runs.size > 0 || library.busy() || !!downloadProcess || pending.size > 0 || envBusy;
+const busy = () => measuringSpeed.active || runs.size > 0 || library.busy() || !!downloadProcess || pending.size > 0 || envBusy;
 ipcMain.handle('updates:startup', () => canUpdate ? updates.startup(__dirname) : null);
 ipcMain.handle('updates:check', async () => {
   if (!canUpdate) return { status: 'unsupported' };
@@ -646,9 +699,29 @@ ipcMain.handle('updates:install', async (event, sha) => {
   }
 });
 
-let mainWindow = null;
+
 const stopMcp = require('./electron/mcp')({ ipcMain, windowOf: () => mainWindow });
 app.on('before-quit', stopMcp);
+let configReady = false;
+let closeRequest;
+ipcMain.on('config:ready', () => { configReady = true; });
+ipcMain.on('config:flushed', (_event, key, ok) => {
+  if (closeRequest?.key === key) closeRequest.finish(ok === true);
+});
+function requestFlush(win) {
+  return new Promise(resolve => {
+    const key = require('node:crypto').randomUUID();
+    const finish = ok => {
+      clearTimeout(timer);
+      closeRequest = null;
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), 10000);
+    closeRequest = { key, finish };
+    win.webContents.send('config:flush', key);
+  });
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     show: false, width: 1400, height: 900, minWidth: 420, minHeight: 560,
@@ -660,9 +733,37 @@ function createWindow() {
     },
   });
   const win = mainWindow;
-  win.once('closed', stopMcp);
+  let closing=false, allowClose=false;
+  win.on('close',async event=>{
+    if (allowClose || (!configReady && !runs.size)) return;
+    event.preventDefault();
+    if(closing)return;
+    closing=true;
+    try {
+      if (runs.size) {
+        const answer=await dialog.showMessageBox(win,{type:'question',title:'MADE IN AI',
+          message:'يوجد تدريب يعمل الآن. هل تريد إيقافه بأمان قبل الإغلاق؟',
+          buttons:['متابعة التدريب','إيقاف ثم إغلاق'],defaultId:0,cancelId:0});
+        if(answer.response!==1)return;
+        await Promise.all([...runs.values()].map(child=>finishRun(child)));
+      }
+      if (configReady && !await requestFlush(win)) {
+        if (win.isDestroyed()) return;
+        const answer=await dialog.showMessageBox(win,{type:'warning',title:'MADE IN AI',
+          message:'تعذّر تأكيد حفظ آخر التغييرات. هل تريد الإغلاق رغم ذلك؟',
+          buttons:['العودة للتطبيق','إغلاق دون حفظ'],defaultId:0,cancelId:0});
+        if(answer.response!==1)return;
+      }
+      if(!win.isDestroyed()&&!runs.size){
+        allowClose=true;
+        win.close();
+      }
+    } catch(err){dialog.showErrorBox('MADE IN AI',err.message)}
+    finally{closing=false}
+  });
+  win.once('closed', () => {configReady=false;closeRequest?.finish(false);stopMcp();});
   win.webContents.on('did-start-navigation', (_e, _url, sameDocument, mainFrame) => {
-    if (mainFrame && !sameDocument) stopMcp();
+    if (mainFrame && !sameDocument) { configReady=false; stopMcp(); }
   });
   win.once('ready-to-show', () => {
     if (!win.isDestroyed()) win.show();
@@ -683,7 +784,7 @@ function createWindow() {
   });
   mainWindow.webContents.on('will-navigate', (event, url) => {
     const current = mainWindow.webContents.getURL();
-    if (url !== current && !url.startsWith(current.split('#')[0])) {
+    if (url.split('#')[0] !== current.split('#')[0]) {
       event.preventDefault();
       if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     }
@@ -716,7 +817,7 @@ if (!hasLock) {
 }
 
 app.on('window-all-closed', () => {
-  runs.forEach((child) => child.kill());
+  runs.forEach(child=>{void finishRun(child).catch(()=>{});});
   if (downloadProcess) downloadProcess.kill();
   if (inferenceServer) inferenceServer.kill();
   library.killAll();

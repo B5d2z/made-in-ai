@@ -77,11 +77,11 @@ export function Library() {
   const confirmDelete = (sectionName: string, item: LibraryItem) => {
     const isProject = sectionName === 'Projects';
     askConfirm({
-      title: `حذف «${item.name}» نهائياً؟`,
+      title: `نقل «${item.name}» إلى سلة المحذوفات؟`,
       body: isProject
-        ? 'سيُحذف مجلد المشروع وكل ما فيه (البيانات والنموذج المدرَّب) من القرص، وستُزال المشاريع المرتبطة به من قائمة مشاريعك. لا يمكن التراجع.'
-        : `سيُحذف «${item.name}» (${formatBytes(item.size)}) من القرص داخل مساحة العمل. لا يمكن التراجع.`,
-      confirmLabel: 'حذف نهائي',
+        ? 'سيُنقل مجلد المشروع بكل محتوياته إلى سلة المحذوفات، وستُزال المشاريع المرتبطة به من القائمة.'
+        : `سيُنقل «${item.name}» (${formatBytes(item.size)}) إلى سلة المحذوفات.`,
+      confirmLabel: 'نقل إلى السلة',
       danger: true,
       onConfirm: async () => {
         setBusyPath(item.path);
@@ -244,7 +244,7 @@ export function Library() {
 
               <div className="ds-foot">
                 <TriangleAlert size={13} />
-                <span>الحذف من المكتبة يمسح العنصر من القرص داخل مساحة العمل نهائياً. حذف مجلد مشروع يُزيل المشروع المرتبط به من التطبيق أيضاً.</span>
+                <span>الحذف من المكتبة ينقل العنصر إلى سلة المحذوفات. حذف مجلد مشروع يُزيل المشروع المرتبط به من التطبيق أيضاً.</span>
               </div>
             </Card>
           )}

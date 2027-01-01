@@ -706,9 +706,9 @@ def open_url(url, headers=None):
         return urllib.request.build_opener(SafeRedirect).open(urllib.request.Request(url, headers=headers), timeout=60)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
-            raise ValueError("تتطلب هذه البيانات صلاحية وصول: وافق على شروطها في صفحتها وأضف HF Token صالحاً")
+            raise ValueError("تتطلب هذه البيانات صلاحية وصول: وافق على شروطها في صفحتها وأضف HF Token صالحاً") from e
         if e.code == 404:
-            raise ValueError("لم يتم العثور على مجموعة البيانات أو الملف")
+            raise ValueError("لم يتم العثور على مجموعة البيانات أو الملف") from e
         raise
 
 def get_json(url, optional=False):

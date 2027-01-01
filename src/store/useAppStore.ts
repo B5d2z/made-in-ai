@@ -41,7 +41,7 @@ type AppState = {
   addProject: (project: Project) => void;
   patchProject: (id: string, patch: Partial<Project>) => void;
   setTeach: (id: string, updater: (teach: TeachConfig) => TeachConfig) => void;
-  startProject: (id: string, protectModel?:boolean) => Promise<void>;
+  startProject: (id: string, protectModel?:boolean) => Promise<boolean>;
   startTeachTraining: (id: string) => Promise<boolean>;
   stopProject: (id: string) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
@@ -73,7 +73,6 @@ const emptyState = () => ({
 
 let persistenceStarted = false;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
-let lastSerialized = '';
 let trainListenerAttached = false;
 
 function currentConfig(): AppConfig {
@@ -88,7 +87,6 @@ export async function flushConfig(): Promise<boolean> {
   const config = currentConfig();
   try {
     if (!await api.saveConfig(config)) throw new Error('saveConfig');
-    lastSerialized = JSON.stringify(config);
     return true;
   } catch (error) {
     console.warn('config save failed', error);
@@ -100,7 +98,7 @@ export async function flushConfig(): Promise<boolean> {
 export function startPersistence(): void {
   if (persistenceStarted) return;
   persistenceStarted = true;
-  lastSerialized = JSON.stringify(currentConfig());
+  api.onSaveBeforeClose?.(flushConfig);
   useAppStore.subscribe((state, previous) => {
     if (!state.ready) return;
     const changed = state.settings !== previous.settings
@@ -109,14 +107,14 @@ export function startPersistence(): void {
       || state.datasets !== previous.datasets
       || state.chatTrainingProjectId !== previous.chatTrainingProjectId;
     if (!changed) return;
+    const progressOnly = state.settings === previous.settings && state.providers === previous.providers
+      && state.datasets === previous.datasets && state.chatTrainingProjectId === previous.chatTrainingProjectId
+      && state.projects.length === previous.projects.length
+      && state.projects.every((p, i) => p === previous.projects[i] ||
+        (p.status === 'training' && previous.projects[i].status === 'training' && p.id === previous.projects[i].id && p.cfg === previous.projects[i].cfg));
+    if (progressOnly && saveTimer) return;
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      const config = currentConfig();
-      const serialized = JSON.stringify(config);
-      if (serialized === lastSerialized) return;
-      void flushConfig();
-    }, 450);
+    saveTimer = setTimeout(() => { void flushConfig(); }, progressOnly ? 5000 : 450);
   });
   if (typeof window !== 'undefined') {
     window.addEventListener('beforeunload', () => {
@@ -201,34 +199,34 @@ export const useAppStore = create<AppState>()((set, get) => ({
   })),
 
   startProject: async (id, protectModel=false) => {
-    const project = get().projects.find((item) => item.id === id);
-    if (!project) return;
-    if (project.cfg.resume && !project.hasModel) {
-      get().patchProject(id, { cfg: { ...project.cfg, resume: false } });
-      project.cfg.resume = false;
-    }
+    const original = get().projects.find((item) => item.id === id);
+    if (!original || original.status === 'training') return false;
+    const project = original.cfg.resume && !original.hasModel
+      ? { ...original, cfg: { ...original.cfg, resume: false } } : original;
     const resuming = !!project.cfg.resume;
     const reset = resuming
       ? {
-          status: 'training' as const, paused: false, stop: false, updated: Date.now(),
+          status: 'training' as const, paused: false, stop: false, ev: null, updated: Date.now(),
           metrics: project.metrics ? { ...project.metrics, early_stopped: false } : undefined,
         }
       : {
-          status: 'training' as const, paused: false, step: 0, total: 0, phase: '', loss: [], log: [], ev: null, metrics: undefined, stop: false, updated: Date.now(),
+          status: 'training' as const, paused: false, hasModel: false, step: 0, total: 0, phase: '', loss: [], log: [], ev: null, metrics: undefined, stop: false, updated: Date.now(),
         };
-    set((state) => ({ projects: state.projects.map((item) => item.id === id ? { ...item, ...reset, ...nextRevision(item) } : item) }));
+    set((state) => ({ projects: state.projects.map((item) => item.id === id ? { ...item, cfg: project.cfg, ...reset, ...nextRevision(item) } : item) }));
     try {
       const result = await api.startTrain({ protectModel, id: project.id, modelId: project.modelId, name: project.name, cfg: project.cfg });
       get().patchProject(id, { out: result.out, dir: result.dir });
+      return true;
     } catch (error) {
       const message = errorMessage(error);
       set((state) => ({
         projects: state.projects.map((item) => item.id === id
-          ? { ...(protectModel ? project : item), status: 'failed', log: [...item.log.slice(-190), message], updated: Date.now() }
+          ? { ...original, status: original.hasModel ? original.status : 'failed', log: [...original.log.slice(-190), message], updated: Date.now() }
           : item),
       }));
       toast('تعذّر بدء التدريب: ' + message, 'error');
       notifyTrainFailed(id, project.name, message);
+      return false;
     }
   },
 
@@ -250,8 +248,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
         ? { ...item, cfg0: project.cfg0 || built.baseCfg, cfg: built.cfg, method: String(built.cfg.method), teach: nextTeach, updated: Date.now() }
         : item),
     }));
+    if (!await get().startProject(id)) {
+      get().patchProject(id, { cfg: project.cfg, cfg0: project.cfg0, method: project.method, teach });
+      return false;
+    }
     toast(project.hasModel ? 'بدأ إكمال تدريب النموذج من آخر نسخة.' : 'بدأ تدريب النموذج.', 'info');
-    await get().startProject(id);
     return true;
   },
 
@@ -263,12 +264,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
   deleteProject: async (id) => {
     const project = get().projects.find((item) => item.id === id);
     if (!project) return;
-    if (project.status === 'training') {
-      try { await api.stopTrain(id); } catch {}
-    }
-    const dir = project.dir || project.out;
-    if (dir) {
-      try { await api.removeDir(dir); } catch {}
+    try {
+      if (project.status === 'training' && !await api.stopTrain(id)) throw Error('لم يتوقف التدريب');
+      const dir = project.dir || project.out;
+      if (dir && !await api.removeDir(dir)) throw Error('تعذّر نقل المجلد إلى سلة المحذوفات');
+    } catch (error) {
+      toast('تعذّر حذف المشروع: ' + errorMessage(error), 'error');
+      return;
     }
     set((state) => ({
       projects: state.projects.filter((item) => item.id !== id),
@@ -606,7 +608,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       };
     } else if (event.type === 'done') {
       const teach = project.teach ? { ...project.teach } : undefined;
-      const halted = !!project.stop && !project.cfg.continuous;
+      const halted = !!project.stop || !!event.stopped || event.saved === false;
       if (teach && !halted) {
         const ids = new Set(teach.runIds || []);
         teach.pairs = teach.pairs.map((pair) => ids.has(pair.id) ? { ...pair, trained: true } : pair);
@@ -615,8 +617,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       next = {
         ...project,
         status: halted ? 'stopped' : 'ready', paused:false, cfg:{...project.cfg,continuous:false},
-        hasModel: project.method !== 'none',
-        ev: project.ev || (project.loss.length ? { loss: project.loss[project.loss.length - 1], ppl: ['image', 'audio', 'detect'].includes(project.method) ? 0 : Math.exp(Math.min(project.loss[project.loss.length - 1], 20)) } : null),
+        hasModel: project.method !== 'none' && event.saved !== false,
         teach,
         stop: false,
         updated: Date.now(),
@@ -630,8 +631,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
       };
       notifyError = String(event.msg || 'فشل التدريب');
     } else if (event.type === 'exit') {
+      if (event.saved !== undefined) next = { ...project, hasModel: event.saved };
       if (project.status === 'training') {
-        next = { ...project, status: project.stop ? 'stopped' : 'failed', stop: false, updated: Date.now() };
+        next = { ...next, status: project.stop ? 'stopped' : 'failed', stop: false, updated: Date.now() };
         if (!project.stop) {
           const teach = project.teach ? { ...project.teach, runIds: [] } : undefined;
           next = { ...next, teach };

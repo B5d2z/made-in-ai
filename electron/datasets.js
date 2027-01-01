@@ -4,7 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 
-module.exports = ({ ipcMain, dialog, BrowserWindow, spawnPython, script, workspace, hfToken }) => {
+module.exports = ({ ipcMain, dialog, BrowserWindow, spawnPython, script, workspace, hfToken, training = () => false }) => {
   const jobs = new Map();
   const root = () => path.join(workspace(), 'Datasets');
   const cache = () => path.join(workspace(), 'Downloads', 'hf-datasets');
@@ -26,15 +26,16 @@ module.exports = ({ ipcMain, dialog, BrowserWindow, spawnPython, script, workspa
   function run(sender, { command, args = {}, job }) {
     if (!commands.has(command)) throw Error('Unknown action');
     if (!/^[\w-]{6,60}$/.test(job || '') || jobs.has(job)) throw Error('Invalid job');
+    if (mutating.has(command) && training()) throw Error('لا يمكن تعديل البيانات أثناء التدريب');
     if (mutating.has(command) && [...jobs.values()].some(j => j.id === args.id)) throw Error('توجد عملية أخرى على هذه المجموعة');
     fs.mkdirSync(root(), { recursive: true });
     fs.mkdirSync(cache(), { recursive: true });
-    const argsFile = path.join(os.tmpdir(), `mia-job-${process.pid}-${job}.json`);
+    const argsFile = path.join(os.tmpdir(), `mia-job-${crypto.randomUUID()}.json`);
     if(/[?؟]{3,}|\uFFFD/.test(args.name||'')) throw Error('اسم البيانات غير مقروء. أعد إرساله بترميز UTF-8');
-    fs.writeFileSync(argsFile, JSON.stringify({ ...args, root: root(), cache: cache(), job }));
-    const token = hfToken();
+    fs.writeFileSync(argsFile, JSON.stringify({ ...args, root: root(), cache: cache(), job }), {mode:0o600,flag:'wx'});
+    const token = command.startsWith('hf-') ? hfToken() : null;
     const child = spawnPython([script, command, argsFile], token ? { HF_TOKEN: token } : {});
-    const entry = { child, id: args.id, cancelled: false };
+    const entry = { child, id: args.id, cancelled: false, editing:mutating.has(command) };
     jobs.set(job, entry);
     return new Promise((resolve, reject) => {
       let buffer = '', stderr = '', result, failure;
@@ -79,6 +80,7 @@ module.exports = ({ ipcMain, dialog, BrowserWindow, spawnPython, script, workspa
     },
     run: (event, payload) => run(event.sender, payload),
     async remove(_event, { id }) {
+      if (training()) throw Error('لا يمكن حذف البيانات أثناء التدريب');
       if ([...jobs.values()].some(j => j.id === id)) throw Error('توجد عملية أخرى على هذه المجموعة');
       await fs.promises.rm(path.join(root(), checkId(id)), { recursive: true, force: true });
       return true;
@@ -116,11 +118,12 @@ module.exports = ({ ipcMain, dialog, BrowserWindow, spawnPython, script, workspa
   } catch {}
   return {
     busy: () => jobs.size > 0,
+    editing: () => [...jobs.values()].some(j=>j.editing),
     killAll: () => jobs.forEach(j => j.child.kill()),
     newJob: () => crypto.randomUUID(),
     async resolveTraining(ids, method, dpoEnabled) {
       const chosen = [];
-      for (const id of ids.filter(value => /^ds-[a-f0-9]{12}$/.test(value))) {
+      for (const id of new Set(ids.map(checkId))) {
         const meta = await readMeta(id).catch(() => { throw Error('مجموعة بيانات مرتبطة بالمشروع غير موجودة في المكتبة: ' + id); });
         if (meta.kind !== 'train') throw Error('لا يمكن التدريب على بنوك الأسئلة مباشرة: ' + meta.name);
         const category = meta.category || 'unknown';

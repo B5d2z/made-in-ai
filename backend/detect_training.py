@@ -1,7 +1,6 @@
 import checkpoints as snapshots
 import json
 import math
-import os
 import shutil
 import time
 from pathlib import Path
@@ -9,16 +8,14 @@ from pathlib import Path
 import torch
 from torch import nn
 import torch.nn.functional as F
-from PIL import Image
-from torchvision.ops import nms
+from image_input import open_image
 
 from detect_data import (
     find_split_leakage,
-    inspect_detection_dataset,
     load_detection_dataset,
     split_detection_dataset,
 )
-from train_state import build_scheduler, load_train_state, pack_state, restore_rng, save_train_state
+from train_state import build_scheduler, pack_state, restore_rng
 
 
 def has_torchvision_detection():
@@ -63,7 +60,7 @@ def build_detector(arch, classes, pretrained=False):
 
 
 def image_tensor(path, size):
-    with Image.open(path) as im:
+    with open_image(path) as im:
         im = im.convert("RGB").resize((size, size))
         arr = torch.frombuffer(bytearray(im.tobytes()), dtype=torch.uint8).clone()
         ten = arr.view(size, size, 3).permute(2, 0, 1).float() / 255.0
@@ -91,7 +88,7 @@ def encode_targets(boxes, width, height, grid, classes):
 
 
 def decode_tiny(pred, size, conf=0.25, iou=0.45):
-    classes = pred.shape[0] - 5
+    pred = pred.detach().cpu()
     grid = pred.shape[-1]
     boxes, scores, labels = [], [], []
     obj = torch.sigmoid(pred[0])
@@ -118,9 +115,12 @@ def decode_tiny(pred, size, conf=0.25, iou=0.45):
             labels.append(cls)
     if not boxes:
         return []
-    keep = nms(torch.tensor(boxes), torch.tensor(scores), iou)
+    keep = []
+    for i in sorted(range(len(boxes)), key=scores.__getitem__, reverse=True):
+        if not any(labels[i] == labels[j] and box_iou(boxes[i], boxes[j]) > iou for j in keep):
+            keep.append(i)
     out = []
-    for i in keep.tolist():
+    for i in keep:
         out.append({"cls": labels[i], "score": scores[i], "x1": boxes[i][0], "y1": boxes[i][1], "x2": boxes[i][2], "y2": boxes[i][3]})
     return out
 
@@ -267,7 +267,7 @@ def train(c, device, emit):
     for im in images:
         try:
             if not im["width"] or not im["height"]:
-                with Image.open(im["file"]) as pic:
+                with open_image(im["file"]) as pic:
                     im["width"], im["height"] = pic.size
             usable.append(im)
         except Exception:
@@ -275,11 +275,13 @@ def train(c, device, emit):
     if len(usable) < 2:
         raise ValueError("تحتاج مجموعة اكتشاف العناصر إلى صورتين صالحتين على الأقل.")
     train_items, val_items, test_items = split_detection_dataset(
-        usable, float(c.get("val_split", 15) or 15) / 100.0, float(c.get("test_split", 15) or 15) / 100.0
+        usable, float(c.get("val_split", 15)) / 100.0, float(c.get("test_split", 15)) / 100.0, int(c.get("seed",42))
     )
     leaks = find_split_leakage(train_items, test_items)
     if leaks:
-        emit("log", msg=f"Detected {len(leaks)} identical images across train and test splits")
+        raise ValueError("Duplicate detection images across splits")
+    if not val_items or not test_items:
+        emit("log", msg="Insufficient independent images for all evaluation splits.")
 
     size = int(c.get("size", 128) or 128)
     arch = c.get("arch") or "tinydet"
@@ -289,7 +291,7 @@ def train(c, device, emit):
     ckpt = out_dir / "detector.pt"
     prior = None
     if c.get("resume") and ckpt.is_file():
-        prior = torch.load(ckpt, map_location="cpu", weights_only=False)
+        prior = torch.load(ckpt, map_location="cpu", weights_only=True)
         model.load_state_dict(prior["weights"])
     lr = float(c.get("lr", 0.001))
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
@@ -336,7 +338,7 @@ def train(c, device, emit):
     pause_flag = out_dir / ".paused"
     save_flag = out_dir / ".save"
     params = sum(p.numel() for p in model.parameters())
-    data_seed = int((prior_state or {}).get("data_seed") or 13)
+    data_seed = int((prior_state or {}).get("data_seed", c.get("seed", 42)))
     conf = float(c.get("conf", 0.25) or 0.25)
     iou_thr = float(c.get("iou", 0.45) or 0.45)
 
@@ -386,29 +388,24 @@ def train(c, device, emit):
             data_seed=data_seed, opt_sd=opt.state_dict(), sched_sd=sched.state_dict(),
             best_map=best_map, best_step=best_step, bad_evals=bad, lr=float(opt.param_groups[0]["lr"]),
         )
-        save_train_state(str(out_dir), payload["train_state"])
-        tmp = out_dir / "detector.pt.tmp"
-        torch.save(payload, tmp)
-        os.replace(tmp, out_dir / "detector.pt")
+        snapshots.save_native(out_dir / "detector.pt", payload, {
+            "kind": "detect", "method": "detect", "arch": arch, "classes": classes, "size": size,
+            "step": step, "best_map": best_map, "eval_report": metrics,
+        })
         if snapshot:
             ck_dir = out_dir / "checkpoints"
             ck_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(out_dir / "detector.pt", ck_dir / f"step-{step:06d}.pt")
+            snapshots.copy_snapshot(out_dir / "detector.pt", ck_dir / f"step-{step:06d}.pt")
             files = sorted(ck_dir.glob("step-*.pt"), key=lambda p: p.stat().st_mtime)
             for old in files[:-max_ckpts]:
                 old.unlink()
         if is_best:
-            shutil.copy2(out_dir / "detector.pt", out_dir / "best_detector.pt")
+            snapshots.copy_snapshot(out_dir / "detector.pt", out_dir / "best_detector.pt")
         hist.write_text(json.dumps(series[-2000:]), encoding="utf-8")
-        (out_dir / "meta.json").write_text(json.dumps({
-            "kind": "detect", "method": "detect", "arch": arch, "classes": classes, "size": size,
-            "step": step, "best_map": best_map, "eval_report": metrics,
-        }, ensure_ascii=False), encoding="utf-8")
 
     model.train()
     epoch = start_epoch
     last_metrics = None
-    started = time.time()
     rng_order = list(range(len(train_items)))
     while epoch < epochs or c.get("continuous"):
         order = list(rng_order)
@@ -451,15 +448,17 @@ def train(c, device, emit):
                 box_loss = float(box_l)
                 cls_loss = float(cls_l)
             opt.zero_grad()
+            if not torch.isfinite(loss.detach()).item():
+                raise ValueError("Non-finite detection loss")
             loss.backward()
-            gn = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            gn = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
             opt.step()
             sched.step()
             step += 1
             batch_index += 1
             metrics = None
             new_best = False
-            if batch_index >= math.ceil(len(order) / bs) or step == total or stop_flag.exists():
+            if val_items and not stop_flag.exists() and (batch_index >= math.ceil(len(order) / bs) or step == total):
                 gts, preds = predict_items(val_items)
                 metrics = evaluate_detections(gts, preds, len(classes), [0.5 + 0.05 * i for i in range(10)])
                 last_metrics = metrics
@@ -516,6 +515,8 @@ def train(c, device, emit):
         epoch += 1
         start_batch = 0
 
+    if stop_flag.exists() or not test_items:
+        return
     gts, preds = predict_items(test_items)
     report = evaluate_detections(gts, preds, len(classes), [0.5 + 0.05 * i for i in range(10)])
     report["labels"] = classes
@@ -530,7 +531,7 @@ def load_detector(folder, device):
     target = folder / "best_detector.pt"
     if not target.is_file():
         target = folder / "detector.pt"
-    info = torch.load(target, map_location="cpu", weights_only=False)
+    info = torch.load(target, map_location="cpu", weights_only=True)
     model = build_detector(info.get("arch") or "tinydet", len(info["classes"]))
     model.load_state_dict(info["weights"])
     model.to(device).eval()
@@ -563,7 +564,7 @@ def predict_image(folder, filename, device, conf=0.25, iou=0.45):
                 name = info["classes"][item["cls"]] if 0 <= item["cls"] < len(info["classes"]) else str(item["cls"])
                 dets.append({**item, "name": name})
     elapsed = time.time() - t0
-    with Image.open(filename) as im:
+    with open_image(filename) as im:
         width, height = im.size
     scaled = []
     for det in dets:
@@ -607,13 +608,18 @@ def export_detector(folder, dest, fmt="torchscript"):
     dummy = torch.zeros(1, 3, size, size)
     if fmt == "onnx":
         try:
-            import onnx
+            __import__("onnx")
         except ImportError as exc:
             raise ValueError("تصدير ONNX يتطلب حزمة onnx. ثبّتها اختيارياً لهذا المشروع.") from exc
         torch.onnx.export(model, dummy, str(dest), input_names=["images"], output_names=["pred"], opset_version=17)
-    elif fmt == "torchscript":
+    elif fmt == "export":
         exported = torch.export.export(model.eval(), (dummy,))
         torch.export.save(exported, str(dest))
-    else:
+    elif fmt == "torchscript":
+        from export_lm import save_torchscript
+        save_torchscript(model.eval(), dummy, dest)
+    elif fmt in ("pt","pytorch"):
         torch.save(info, dest)
+    else:
+        raise ValueError("Unknown detector export format")
     return {"path": str(dest), "format": fmt, "bytes": dest.stat().st_size}

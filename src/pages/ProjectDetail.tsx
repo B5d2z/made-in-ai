@@ -185,10 +185,10 @@ export function ProjectDetail() {
   const handleDelete = () => {
     askConfirm({
       title: `حذف مشروع «${project.name}»؟`,
-      body: 'سيُحذف المشروع وملفات النموذج المدرَّب والأمثلة المحفوظة من مساحة العمل. لا يمكن التراجع.',
+      body: 'ستُنقل ملفات المشروع إلى سلة المحذوفات، وسيُزال سجل المشروع وأمثلة المحادثة من التطبيق.',
       confirmLabel: 'حذف المشروع',
       danger: true,
-      onConfirm: async () => { await deleteProject(project.id); navigate('/projects'); },
+      onConfirm: async () => { await deleteProject(project.id); if (!useAppStore.getState().projects.some(p => p.id === project.id)) navigate('/projects'); },
     });
   };
 

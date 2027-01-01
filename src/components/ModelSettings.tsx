@@ -60,9 +60,15 @@ export function ModelSettings({ project }: { project: Project }) {
   const started = !!project.out || project.status === 'training' || project.status === 'ready' || !!project.hasModel;
   const cfg = project.cfg;
 
-  useEffect(() => { setDraft(project.cfg); }, [project.id, project.updated]);
+  useEffect(() => { setDraft(project.cfg); }, [project.id, project.cfg]);
 
   useEffect(() => {
+    if (project.status === 'training') {
+      setInfo(null);
+      setLoading(false);
+      setLoadError('');
+      return;
+    }
     let active = true;
     setLoading(true);
     setLoadError('');
@@ -77,7 +83,7 @@ export function ModelSettings({ project }: { project: Project }) {
       setLoading(false);
     });
     return () => { active = false; };
-  }, [project.id, project.out, project.cfg, project.metrics?.params]);
+  }, [project.id, project.out, project.cfg, project.status]);
 
   const fields = useMemo(() => {
     const keys = new Set<string>([

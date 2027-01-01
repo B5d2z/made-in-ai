@@ -96,7 +96,10 @@ class Engine(unittest.TestCase):
                         trainer._cli_main("import-scratch")
                     checkpoints.verify(self.load("imported.pt"))
                 elif fmt=="torchscript":
-                    model=torch.jit.load(result["path"])
+                    load = getattr(torch.jit, "load", None)
+                    if load is None:
+                        from torch.jit._serialization import load
+                    model=load(result["path"])
                 else:
                     model=torch.export.load(result["path"]).module()
                 for b,n in [(1,5),(3,12)]:

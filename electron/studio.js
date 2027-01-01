@@ -51,14 +51,15 @@ async function hardware() {
   return { ram, used, gpus };
 }
 
-function runTrainer(spawnPython, trainer, args, settings, token, target) {
+function runTrainer(spawnPython, trainer, args, token, target) {
   return new Promise((resolve, reject) => {
-    const child = spawnPython([trainer, ...args], settings, token);
+    const child = spawnPython([trainer, ...args], token ? { HF_TOKEN: token } : {});
     let buffer = '';
     let result;
     let error = '';
-    child.stdout.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk) => {
+      buffer += chunk;
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop();
       for (const line of lines) {
@@ -71,30 +72,19 @@ function runTrainer(spawnPython, trainer, args, settings, token, target) {
         } catch {}
       }
     });
-    child.stderr.on('data', (chunk) => { error += chunk.toString('utf8'); });
+    child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr = (stderr + chunk).slice(-4096); });
     child.on('error', reject);
-    child.on('close', (code) => code === 0 ? resolve(result) : reject(new Error(pythonFailure(error && !/Traceback \(most recent call last\):/.test(error) ? error : '', error))));
+    child.on('close', (code) => code === 0 && !error ? resolve(result) : reject(new Error(pythonFailure(error, stderr))));
   });
 }
 
-function readJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
-}
-
+const storage = require('./storage');
+const {randomUUID} = require('node:crypto');
+const sharedHardware = require('./lifecycle').singleFlight(hardware, 2000);
+const readJson = file => storage.readJson(file,null);
 function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
-}
-
-function copyTree(from, to) {
-  if (!fs.existsSync(from)) return;
-  fs.mkdirSync(to, { recursive: true });
-  for (const name of fs.readdirSync(from)) {
-    const source = path.join(from, name);
-    const target = path.join(to, name);
-    if (fs.statSync(source).isDirectory()) copyTree(source, target);
-    else fs.copyFileSync(source, target);
-  }
+  storage.atomicJson(file, data);
 }
 
 module.exports = function registerStudio({ ipcMain, runs, measuringSpeed = {active:false}, spawnPython, TRAINER, workspace, settingsOf, hfToken, app, unload, finishRun }) {
@@ -102,7 +92,7 @@ module.exports = function registerStudio({ ipcMain, runs, measuringSpeed = {acti
   const loadedOllama = new Set();
   const tasks = new Set();
 
-  const runMedia = (args) => runTrainer(spawnPython, TRAINER, args, settingsOf(), hfToken());
+  const runMedia = (args) => runTrainer(spawnPython, TRAINER, args, ['model-info','export-lm'].includes(args[0]) ? hfToken() : null);
 
   ipcMain.handle('studio:run', async (event, action, payload = {}) => {
     if (action === 'importTrainingProject') {
@@ -140,10 +130,10 @@ module.exports = function registerStudio({ ipcMain, runs, measuringSpeed = {acti
           tasks.add(child);
           child.once('close',()=>tasks.delete(child));
           return child;
-        }, TRAINER, ['scratch-speed', JSON.stringify(config)], {}, '');
+        }, TRAINER, ['scratch-speed', JSON.stringify(config)]);
       } finally { measuringSpeed.active = false; }
     }
-    if (action === 'hardware') return hardware();
+    if (action === 'hardware') return sharedHardware();
     if (action === 'release') {
       const jobs = [...runs.values()].map((child) => finishRun(child));
       for (const child of tasks) jobs.push(new Promise((resolve) => { child.once('close', resolve); child.kill(); }));
@@ -214,7 +204,7 @@ module.exports = function registerStudio({ ipcMain, runs, measuringSpeed = {acti
     if (action === 'inspectAudioSample') return runMedia(['inspect-audio-sample', payload.file, JSON.stringify({ sampleRate: payload.sampleRate, channels: payload.channels, maxSeconds: payload.maxSeconds, preprocess: payload.preprocess, aug: payload.aug })]);
     if (action === 'predictAudioB64') {
       const tmp = path.join(os.tmpdir(), `mia-mic-${Date.now()}-${Math.random().toString(16).slice(2)}.json`);
-      fs.writeFileSync(tmp, JSON.stringify({ wavBase64: payload.wavBase64 }), 'utf8');
+      fs.writeFileSync(tmp, JSON.stringify({ wavBase64: payload.wavBase64 }), {mode:0o600,flag:'wx'});
       try {
         return await runMedia(['predict-audio-b64', payload.dir, tmp]);
       } finally {
@@ -225,8 +215,11 @@ module.exports = function registerStudio({ ipcMain, runs, measuringSpeed = {acti
       const file = payload.file;
       if (!file || !fs.existsSync(file)) throw new Error('الملف غير موجود');
       const ext = path.extname(file).toLowerCase().replace('.', '');
-      const mime = ext === 'jpg' ? 'image/jpeg' : (ext === 'webp' ? 'image/webp' : (ext === 'bmp' ? 'image/bmp' : 'image/png'));
-      return `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
+      const stat = await fs.promises.lstat(file);
+      if (!['jpg','jpeg','png','webp','bmp','gif'].includes(ext) || !stat.isFile() || stat.size > 15*1024*1024)
+        throw Error('اختر صورة مدعومة لا تتجاوز 15 ميجابايت.');
+      const bytes = await fs.promises.readFile(file);
+      return 'data:image/'+(ext === 'jpg' ? 'jpeg' : ext)+';base64,'+bytes.toString('base64');
     }
     if (action === 'readEvalReport') {
       const meta = readJson(path.join(payload.dir, 'meta.json'));
@@ -240,23 +233,22 @@ module.exports = function registerStudio({ ipcMain, runs, measuringSpeed = {acti
     if (action === 'stopAndKeep') {
       const child = runs.get(payload.id);
       if (!child) return false;
-      if (child.stopPath) fs.writeFileSync(child.stopPath, '1');
-      setTimeout(() => { if (runs.get(payload.id) === child) { child.kill(); finishRun(child); } }, 8000);
+      await finishRun(child);
       return true;
     }
     if (action === 'benchmark') {
-      const score = await runTrainer(spawnPython, TRAINER, ['benchmark', payload.dir, payload.text], settingsOf(), hfToken());
+      const score = await runTrainer(spawnPython, TRAINER, ['benchmark', payload.dir, payload.text], hfToken());
       const note = readJson(noteFile(payload.dir)) || {};
       const entry = { at: Date.now(), loss: score, ppl: Math.exp(Math.min(score, 20)) };
       writeJson(noteFile(payload.dir), { ...note, benchmarks: [...(note.benchmarks || []), entry].slice(-25) });
       return entry;
     }
-    if (action === 'predict') return runTrainer(spawnPython, TRAINER, ['classify', payload.dir, payload.input], settingsOf(), hfToken());
+    if (action === 'predict') return runTrainer(spawnPython, TRAINER, ['classify', payload.dir, payload.input]);
     if (action === 'inspectDetect') return runMedia(['inspect-detect', payload.folder]);
     if (action === 'loadDetect') return runMedia(['load-detect', payload.folder]);
     if (action === 'saveDetect') {
-      const tmp = path.join(os.tmpdir(), `mia-detect-${Date.now()}.json`);
-      fs.writeFileSync(tmp, JSON.stringify({ classes: payload.classes || [], images: payload.images || [] }), 'utf8');
+      const tmp = path.join(os.tmpdir(), `mia-detect-${randomUUID()}.json`);
+      fs.writeFileSync(tmp, JSON.stringify({ classes: payload.classes || [], images: payload.images || [] }), {mode:0o600,flag:'wx'});
       try {
         return await runMedia(['save-detect', payload.folder, tmp]);
       } finally {
@@ -269,8 +261,8 @@ module.exports = function registerStudio({ ipcMain, runs, measuringSpeed = {acti
     if (action === 'exportDetect') return runMedia(['export-detect', payload.dir, payload.dest, payload.format || 'torchscript']);
     if (action === 'exportLm') return runMedia(['export-lm', payload.dir, payload.dest, payload.format || 'safetensors']);
     if (action === 'trainTokenizer') {
-      const tmp = path.join(os.tmpdir(), `mia-tok-${Date.now()}.json`);
-      fs.writeFileSync(tmp, JSON.stringify({ source: payload.source, dest: payload.dest, vocabSize: payload.vocabSize, minFrequency: payload.minFrequency }), 'utf8');
+      const tmp = path.join(os.tmpdir(), `mia-tok-${randomUUID()}.json`);
+      fs.writeFileSync(tmp, JSON.stringify({ source: payload.source, dest: payload.dest, vocabSize: payload.vocabSize, minFrequency: payload.minFrequency }), {mode:0o600,flag:'wx'});
       try {
         return await runMedia(['train-tokenizer', tmp]);
       } finally {
@@ -279,8 +271,8 @@ module.exports = function registerStudio({ ipcMain, runs, measuringSpeed = {acti
     }
     if (action === 'encodeTokenizer') return runMedia(['encode-tokenizer', payload.path, payload.text || '']);
     if (action === 'modelInfo') {
-      const tmp = path.join(os.tmpdir(), `mia-model-info-${Date.now()}.json`);
-      fs.writeFileSync(tmp, JSON.stringify({ cfg: payload.cfg || {}, out: payload.out || null }), 'utf8');
+      const tmp = path.join(os.tmpdir(), `mia-model-info-${randomUUID()}.json`);
+      fs.writeFileSync(tmp, JSON.stringify({ cfg: payload.cfg || {}, out: payload.out || null }), {mode:0o600,flag:'wx'});
       try {
         return await runMedia(['model-info', tmp]);
       } finally {
@@ -328,13 +320,14 @@ module.exports = function registerStudio({ ipcMain, runs, measuringSpeed = {acti
       if (runs.size || measuringSpeed.active) throw Error('Wait until training has stopped.');
       measuringSpeed.active = true;
       try {
-        unload();
+        await unload();
         return await runMedia(['restore-checkpoint', payload.dir, payload.undo ? 'undo' : payload.file]);
       } finally { measuringSpeed.active = false; }
     }
     if (action === 'share') {
-      const target = path.join(app.getPath('downloads'), `${payload.name || 'model'}-share`);
-      copyTree(payload.dir, target);
+      const name = String(payload.name || 'model').replace(/[^a-zA-Z0-9_ا-ي-]+/g,'_').slice(0,80);
+      const target = path.join(app.getPath('downloads'), name+'-share-'+randomUUID().slice(0,8));
+      await storage.copyModel(payload.dir, target);
       return target;
     }
     throw new Error(`إجراء غير معروف: ${action}`);

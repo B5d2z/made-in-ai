@@ -42,6 +42,64 @@ def state_for(ck, folder):
     return {k:v for k,v in ck.items() if k in ("step","epoch","data_pos","total","opt_sd","sched_sd","scaler","lr","best_loss","best_step","best_val_loss","bad_evals")}
 
 
+def publish(root, stage, files):
+    """Replace staged files in order. Keep old files until the last rename succeeds."""
+    root, stage = Path(root).resolve(), Path(stage)
+    rollback = Path(tempfile.mkdtemp(prefix=".rollback-", dir=root))
+    changed = []
+    try:
+        for src_name, name in files:
+            target = root / name
+            if target.is_symlink() or not target.resolve().is_relative_to(root):
+                raise ValueError("Unexpected checkpoint destination")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            backup = rollback / str(len(changed))
+            if target.exists():
+                try:
+                    os.link(target, backup)
+                except OSError:
+                    shutil.copy2(target, backup)
+            os.replace(stage / src_name, target)
+            changed.append((backup, target))
+    except BaseException as exc:
+        errors = []
+        for backup, target in reversed(changed):
+            try:
+                if backup.exists():
+                    os.replace(backup, target)
+                else:
+                    target.unlink(missing_ok=True)
+            except OSError:
+                errors.append(target.name)
+        if errors:
+            raise RuntimeError(f"Could not restore {errors}. Recovery files: {rollback}") from exc
+        shutil.rmtree(rollback, ignore_errors=True)
+        raise
+    shutil.rmtree(rollback, ignore_errors=True)
+
+
+def save_native(file, payload, meta):
+    file = Path(file)
+    state = payload["train_state"]
+    if state["step"] != payload["step"]:
+        raise ValueError("Mismatched training step")
+    with tempfile.TemporaryDirectory(prefix=".checkpoint-", dir=file.parent) as directory:
+        stage = Path(directory)
+        torch.save(payload, stage / file.name)
+        save_train_state(directory, state)
+        (stage / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf8")
+        names = ["train_state.pt", "meta.json", file.name]
+        publish(file.parent, stage, [(name, name) for name in names])
+
+
+def copy_snapshot(source, target):
+    target = Path(target)
+    with tempfile.TemporaryDirectory(dir=target.parent) as directory:
+        tmp = Path(directory) / target.name
+        shutil.copy2(source, tmp)
+        os.replace(tmp, target)
+
+
 def restore(folder, source):
     root = Path(folder).resolve(strict=True)
     undo = root / ".undo.pt"
@@ -89,20 +147,6 @@ def restore(folder, source):
             items=state.get("history",[x for x in series if x.get("step",0)<=ck["step"]])
             (stage/history.name).write_text(json.dumps(items),encoding="utf8")
             related.append((history.name,history.name))
-        changed = []
-        try:
-            for src_name, name in (*related, ("previous.pt", undo.name), ("train_state.pt","train_state.pt"), ("meta.json","meta.json"), ("next.pt",file.name)):
-                dst = root / name
-                backup = stage / ("backup-" + name)
-                if dst.exists() and dst != file:
-                    shutil.copyfile(dst, backup)
-                os.replace(stage / src_name, dst)
-                changed.append((backup,dst))
-        except BaseException:
-            for backup,dst in reversed(changed):
-                if backup.exists():
-                    os.replace(backup,dst)
-                else:
-                    dst.unlink(missing_ok=True)
-            raise
+        publish(root, stage, [*related, ("previous.pt", undo.name), ("train_state.pt","train_state.pt"),
+                              ("meta.json","meta.json"), ("next.pt",file.name)])
     return {"step": ck["step"], "total": state.get("total"), "legacy": legacy}

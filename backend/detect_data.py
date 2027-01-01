@@ -4,7 +4,7 @@ import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from PIL import Image
+from image_input import open_image
 
 IMAGE_SUFFIXES = (".png", ".jpeg", ".jpg", ".webp", ".bmp")
 
@@ -25,7 +25,7 @@ def _is_image(path):
 
 
 def _read_image_size(path):
-    with Image.open(path) as im:
+    with open_image(path) as im:
         im.load()
         return im.size
 
@@ -465,25 +465,11 @@ def convert_detection_dataset(root, dest, target):
 
 
 def split_detection_dataset(images, val_ratio=0.15, test_ratio=0.15, seed=7):
-    import random
-    rng = random.Random(seed)
-    items = list(images)
-    rng.shuffle(items)
-    n = len(items)
-    n_test = int(round(n * test_ratio)) if n >= 5 else 0
-    n_val = int(round(n * val_ratio)) if n >= 3 else 0
-    test = items[:n_test]
-    val = items[n_test:n_test + n_val]
-    train = items[n_test + n_val:]
-    if not train:
-        train = items
-        val = items[:1]
-        test = items[:1]
-    if not val:
-        val = train[:1]
-    if not test:
-        test = val
-    return train, val, test
+    from data_quality import split_media
+    groups = {}
+    for item in images:
+        groups.setdefault(_sha256(item["file"]), []).append(item)
+    return split_media(groups, val_ratio, test_ratio, seed)
 
 
 def find_split_leakage(train, test):

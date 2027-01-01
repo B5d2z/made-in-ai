@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -27,11 +30,8 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: Updater tests
-        run: node --test tools/test-updates.cjs
-
-      - name: Desktop bridge tests
-        run: node --test tools/test-studio.cjs
+      - name: Desktop, storage, updates and MCP tests
+        run: node --test tools/test-*.cjs
 
       - name: Build renderer
         run: npm run build
@@ -43,3 +43,18 @@ jobs:
 
       - name: Check Python syntax
         run: python -m py_compile backend/*.py
+
+      - name: Install CPU training dependencies
+        run: |
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r backend/requirements.txt
+
+      - name: Train, restore, export and check data isolation
+        env:
+          HF_HUB_OFFLINE: '1'
+          MIA_DEVICE: cpu
+          TOKENIZERS_PARALLELISM: 'false'
+        run: |
+          python backend/test_architecture.py
+          python backend/test_quality.py
+          python backend/test_reliability.py
