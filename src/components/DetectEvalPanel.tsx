@@ -78,7 +78,7 @@ export function DetectEvalPanel({ project }: { project: Project }) {
           const dest = await api.pickDir();
           if (!dest) return;
           try {
-            await api.studio('exportDetect', { dir: project.out, dest: dest + '/detector.pt2', format: 'torchscript' });
+            await api.studio('exportDetect', { dir: project.out, dest: dest + '/detector.pt2', format: 'export' });
             toast('تم تصدير النموذج.', 'success');
           } catch (err) {
             toast('تعذّر التصدير: ' + errorMessage(err), 'error');

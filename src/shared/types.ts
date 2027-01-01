@@ -455,6 +455,8 @@ export type HfDatasetInfo = {
 export type UpdateProgress = { stage: string; percent: number };
 
 export type TrainEvent = TrainMetrics & {
+  saved?: boolean;
+  stopped?: boolean;
   id: string;
   type: 'progress' | 'log' | 'eval' | 'done' | 'error' | 'exit';
   step?: number;
@@ -520,6 +522,7 @@ export type MadeInAiApi = {
   secretStatus(): Promise<{ encryption: boolean }>;
   loadConfig(): Promise<unknown>;
   saveConfig(config: AppConfig): Promise<boolean>;
+  onSaveBeforeClose?(save: () => Promise<boolean>): void;
 
   datasets<T = unknown>(action: 'list' | 'run' | 'cancel' | 'remove' | 'rename' | 'templates' | 'saveAs', payload?: unknown): Promise<T>;
   onDatasets(callback: (event: DatasetProgress) => void): () => void;

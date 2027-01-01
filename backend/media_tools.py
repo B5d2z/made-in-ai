@@ -3,7 +3,6 @@ import hashlib
 import importlib.util
 import io
 import math
-import os
 import random
 import shutil
 import subprocess
@@ -14,6 +13,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from PIL import Image, ImageEnhance, ImageOps
+from image_input import open_image
 
 IMAGE_SUFFIXES = (".png", ".jpeg", ".jpg", ".webp", ".bmp")
 AUDIO_BASE_SUFFIXES = (".wav", ".flac", ".ogg")
@@ -76,7 +76,7 @@ def _wav_to_data_url(signal, sample_rate):
 
 
 def load_image_pil(filename, size, channels=3):
-    with Image.open(filename) as im:
+    with open_image(filename) as im:
         im = ImageOps.exif_transpose(im)
         mode = "L" if int(channels) == 1 else "RGB"
         converted = im.convert(mode)
@@ -388,7 +388,7 @@ def inspect_image_dataset(folder, max_previews_per_class=4):
                     duplicates.append({"file": str(p), "duplicateOf": seen_hashes[digest], "class": sub.name})
                 else:
                     seen_hashes[digest] = str(p)
-                with Image.open(p) as im:
+                with open_image(p) as im:
                     im.load()
                     w, h = im.size
                     widths.append(w)

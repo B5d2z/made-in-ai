@@ -148,7 +148,7 @@ def run(a):
                 last=time.monotonic()
             if isinstance(r,str):r={"text":r}
             if not isinstance(r,dict):r={}
-            def template(s):
+            def template(s, r=r):
                 return re.sub(r"\{([^{}]+)\}",lambda m:str(r[m[1]] if r.get(m[1]) not in (None,"") else a.get("fallback","")),s).strip()
             q=template(a["prompt"]) if a.get("prompt") else str(r.get("question") or r.get("prompt") or r.get("text") or "").strip()
             ans=template(a["answer"]) if a.get("answer") else ""

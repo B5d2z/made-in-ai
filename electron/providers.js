@@ -71,9 +71,14 @@ function messageFromError(status, text) {
 }
 
 async function request(url, options, timeoutMs, fetchImpl) {
+  const target = new URL(url);
+  const authenticated = Object.keys(options.headers || {}).some(h=>['authorization','x-api-key','x-goog-api-key'].includes(h.toLowerCase()));
+  if (target.username || target.password || !['http:', 'https:'].includes(target.protocol)) throw Error('عنوان المزود غير صالح');
+  if (authenticated && target.protocol !== 'https:' && !['127.0.0.1','localhost','[::1]'].includes(target.hostname))
+    throw Error('استخدم HTTPS لحماية مفتاح المزود عند الاتصال بخادم خارجي.');
   let response;
   try {
-    response = await fetchImpl(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
+    response = await fetchImpl(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
   } catch (error) {
     if (error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
       throw new Error('انتهت مهلة الاتصال بالمزود. تحقق من الشبكة أو من أن الخادم المحلي يعمل.');
@@ -301,4 +306,12 @@ async function chat({ id, baseUrl, key, model, system, messages, max, temperatur
   return openAiChat(ep, key, meta, body, fetchImpl);
 }
 
-module.exports = { CATALOG, listModels, chat, normalizeModels, endpoints, messageFromError };
+const safeErrors = operation => async input => {
+  try { return await operation(input); }
+  catch (error) {
+    if (!input.key) throw error;
+    const message = String(error.message || error).replaceAll(input.key, '[hidden]');
+    throw Error(message);
+  }
+};
+module.exports = { CATALOG, listModels:safeErrors(listModels), chat:safeErrors(chat), normalizeModels, endpoints, messageFromError };

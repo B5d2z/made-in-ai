@@ -1,3 +1,4 @@
+import { maskKey } from '../shared/utils';
 import { assignMissingModelIds } from './modelIds';
 import { isLogoData } from './logo';
 import {
@@ -80,7 +81,7 @@ function fixProvider(saved: Partial<ProviderState> & Record<string, any>, secret
   }
   const state: ProviderState = {
     ...base,
-    ...saved,
+    description: typeof saved.description === 'string' ? saved.description : base.description,
     id,
     name: String(saved.name || base.name || id),
     category: (saved.category as ProviderCategory) || (custom ? 'custom' : base.category),
@@ -93,7 +94,7 @@ function fixProvider(saved: Partial<ProviderState> & Record<string, any>, secret
     connected: !!saved.connected,
     verified: !!saved.verified,
     hasKey: secretNames.includes(id),
-    keyHint: typeof saved.keyHint === 'string' ? saved.keyHint : '',
+    keyHint: typeof saved.keyHint === 'string' ? maskKey(saved.keyHint) : '',
     lastError: typeof saved.lastError === 'string' ? saved.lastError : undefined,
     lastSync: typeof saved.lastSync === 'number' ? saved.lastSync : undefined,
   };
@@ -255,6 +256,11 @@ function fixDataset(raw: any): DatasetReport | null {
 
 function fixSettings(raw: any): Settings {
   const out: Settings = raw && typeof raw === 'object' ? { ...raw } : {};
+  for (const name of Object.keys(out)) {
+    if (/^(?:api[_-]?key|password|secret|token|hf[_-]?token|access[_-]?token)$/i.test(name)) {
+      delete (out as Record<string, unknown>)[name];
+    }
+  }
   if (!isLogoData(out.logo)) {
     delete out.logo;
     delete out.logoName;
@@ -334,7 +340,7 @@ export function normalizeConfig(raw: unknown, secretNames: string[]): AppConfig 
       connected: true,
       verified: false,
       hasKey: secrets.has(id) || secrets.has(name),
-      keyHint: hint,
+      keyHint: maskKey(hint),
       selectedModel: modelId,
       selectedModels: modelId ? [modelId] : [],
       models: modelId ? [{ id: modelId }] : [],
@@ -358,7 +364,7 @@ export function serializeConfig(state: {
     version: 2,
     settings: state.settings,
     providers: state.providers,
-    projects: state.projects.map((project) => ({ ...project, stop: undefined })),
+    projects: state.projects.map((project) => ({ ...project, stop: undefined, metrics: project.metrics ? { ...project.metrics, sample: undefined } : undefined })),
     datasets: state.datasets,
     chatTrainingProjectId: state.chatTrainingProjectId,
   };

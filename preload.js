@@ -30,6 +30,14 @@ contextBridge.exposeInMainWorld('madeinai', {
   listSecrets: () => invoke('secret:list'),
   secretStatus: () => invoke('secret:status'),
   loadConfig: () => invoke('config:load'),
+  onSaveBeforeClose: (save) => {
+    subscribe('config:flush', async key => {
+      let ok = false;
+      try { ok = await save(); }
+      finally { ipcRenderer.send('config:flushed',key,ok); }
+    });
+    ipcRenderer.send('config:ready');
+  },
   saveConfig: (config) => invoke('config:save', config),
 
   datasets: (action, payload) => invoke('datasets', action, payload),

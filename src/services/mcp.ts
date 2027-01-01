@@ -216,9 +216,9 @@ const unsubscribe = api.onMcp?.(async ({key,name,args,scope}) => {
     (skipPrevious?(en?'Library only':'بيانات المكتبة فقط'):(en?'Include previous inputs':'تضمين بيانات المشروع السابقة'))+'\n'+data)) return denied;
   if (current()!==p) return {error:'Project changed. Review and retry.'};
   state().patchProject(id,{cfg:next});
-  await state().startProject(id,true);
+  const started=await state().startProject(id,true);
   const updated=current();
-  if(!updated||updated.status==='failed') {
+  if(!started||!updated||updated.status==='failed') {
     if(updated) state().patchProject(id,{cfg});
     return {error:'Training failed to start. See project log.'};
   }

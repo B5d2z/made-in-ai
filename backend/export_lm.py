@@ -1,5 +1,5 @@
 import json
-import os
+import tempfile
 from pathlib import Path
 
 import torch
@@ -16,6 +16,21 @@ class _Logits(torch.nn.Module):
             logits, _ = self.model(input_ids)
             return logits
         return self.model(input_ids=input_ids).logits
+
+
+def save_torchscript(model, dummy, target):
+    target = Path(target)
+    try:
+        trace = getattr(torch.jit, "trace", None)
+        if trace is None:
+            # Python 3.14 no longer exposes the legacy entry point on torch.jit.
+            from torch.jit._trace import trace
+        with tempfile.TemporaryDirectory(dir=target.parent) as folder:
+            staged = Path(folder)/"model.pt"
+            trace(model, dummy).save(str(staged))
+            staged.replace(target)
+    except (AttributeError, ImportError, NotImplementedError) as exc:
+        raise ValueError("TorchScript غير مدعوم في بيئة Python الحالية. اختر PyTorch Export أو بيئة تدعم TorchScript.") from exc
 
 
 def export_language_model(folder, dest, fmt="safetensors"):
@@ -60,10 +75,11 @@ def export_language_model(folder, dest, fmt="safetensors"):
     wrapped = _Logits(model, "scratch" if kind == "scratch" else "hf").eval()
     ctx = int(getattr(model, "ctx", 64) or 64)
     dummy = torch.zeros(2, min(16, ctx), dtype=torch.long,device=next(model.parameters()).device)
-    dest.mkdir(parents=True,exist_ok=True) if not dest.suffix else dest.parent.mkdir(parents=True,exist_ok=True)
+    if dest.suffix not in (".onnx", ".pt", ".pt2"):
+        dest.mkdir(parents=True,exist_ok=True)
     if fmt == "onnx":
         try:
-            import onnx
+            __import__("onnx")
         except ImportError as exc:
             raise ValueError("تصدير ONNX يحتاج حزمة اختيارية غير مثبتة بعد.") from exc
         target = dest if dest.suffix == ".onnx" else dest / "model.onnx"
@@ -71,7 +87,7 @@ def export_language_model(folder, dest, fmt="safetensors"):
         return {"path": str(target), "format": fmt, "bytes": target.stat().st_size}
     if fmt == "torchscript":
         target = dest if dest.suffix==".pt" else dest / "model.torchscript.pt"
-        torch.jit.trace(wrapped,dummy).save(str(target))
+        save_torchscript(wrapped, dummy, target)
         return {"path":str(target),"format":fmt,"bytes":target.stat().st_size}
     if fmt=="export":
         target=dest if dest.suffix==".pt2" else dest / "model.pt2"

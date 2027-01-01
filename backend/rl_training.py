@@ -1,5 +1,4 @@
 import copy
-import json
 import math
 import os
 import random
@@ -9,7 +8,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from train_state import load_train_state, pack_state, restore_rng, save_train_state
+from train_state import load_train_state, pack_state, restore_rng
 
 
 def _rules(c):
@@ -136,7 +135,9 @@ def collect_prompts(c):
         if value and value not in seen:
             seen.add(value)
             prompts.append(value)
-    for index in list(rows.sft) + list(rows.raw) + list(rows.pref):
+    for index in range(len(rows)):
+        if rows.split[index] != "train":
+            continue
         row = rows[index]
         if row.get("prompt"):
             add(row["prompt"])
@@ -146,9 +147,6 @@ def collect_prompts(c):
                 add(users[-1])
         elif row.get("text"):
             add(row["text"][:240])
-    for pair in c.get("pairs") or []:
-        if isinstance(pair, dict):
-            add(pair.get("prompt"))
     return prompts
 
 
@@ -157,12 +155,11 @@ def collect_pairs(c):
     rows = data(c)
     pairs = []
     for index in rows.pref:
+        if rows.split[index] != "train":
+            continue
         row = rows[index]
         if row.get("prompt") and row.get("chosen") and row.get("rejected"):
             pairs.append({"prompt": row["prompt"], "chosen": row["chosen"], "rejected": row["rejected"]})
-    for pair in c.get("pairs") or []:
-        if isinstance(pair, dict) and pair.get("prompt") and pair.get("chosen") and pair.get("rejected"):
-            pairs.append({"prompt": str(pair["prompt"]), "chosen": str(pair["chosen"]), "rejected": str(pair["rejected"])})
     return pairs
 
 
@@ -233,7 +230,7 @@ def _kl(new_logp, ref_logp):
 
 def train(c):
     from trainer import (
-        Meter, dev, emit, hf_load, make_gpt, optimizer_step, save_checkpoint, save_meta,
+        Meter, dev, emit, hf_load, make_gpt, optimizer_step, save_checkpoint,
         save_requested, sequence_length, stopping,
     )
     algorithm = str(c.get("rl_algo") or "grpo").lower()
@@ -268,8 +265,8 @@ def train(c):
         base = c.get("base")
         if not base:
             raise ValueError("حدد النموذج الأساسي للتعلم المعزز")
-        src = c["out"] if c.get("resume") and os.path.isfile(os.path.join(c["out"], "adapter_config.json")) else base
-        tok, model, device = hf_load(base)
+        full_resume = not c.get("lora", True) and c.get("resume") and os.path.isfile(os.path.join(c["out"], "config.json"))
+        tok, model, device = hf_load(c["out"] if full_resume else base)
         if c.get("lora", True):
             from peft import LoraConfig, PeftModel, get_peft_model
             if c.get("resume") and os.path.isfile(os.path.join(c["out"], "adapter_config.json")):
@@ -296,6 +293,8 @@ def train(c):
         fitted = pair_reward.fit(pairs, steps=int(c.get("reward_steps", 60) or 60))
         emit("log", msg=f"Trained reward model from {fitted} preference pairs")
     prior = (state_for(ck,c["out"]) if kind=="scratch" else load_train_state(c["out"])) if c.get("resume") else None
+    if prior and prior.get("total") and prior.get("step",0) >= prior["total"]:
+        prior = None
     step = int((prior or {}).get("step", 0) or 0)
     start_epoch = int((prior or {}).get("epoch", 0) or 0)
     start_index = int((prior or {}).get("batch_index", 0) or 0)
@@ -367,25 +366,23 @@ def train(c):
         payload["pair_reward"] = pair_reward.state_dict()
         if value_head is not None:
             payload["value_sd"] = value_head.state_dict()
-        save_train_state(c["out"], payload)
-        meter.save_history()
+        return payload
 
-    def save_policy(snapshot=False):
+    def save_policy(state, snapshot=False):
         if kind == "scratch":
             path = os.path.join(c["out"], "model.pt")
             payload = {"architecture": model.architecture, "formatVersion": 2, "tokenizer": model._codec.to_str() if model._codec else None, "sd": model.state_dict(), "cfg": list(getattr(model, "_mia_cfg", [len(model.blocks), hidden, model.blocks[0].nh, ctx])), "step": step, "total": total, "opt_sd": update.state_dict()}
-            from checkpoints import signature
+            from checkpoints import signature, save_native, copy_snapshot
             payload["tokenizerHash"] = signature(payload["tokenizer"])
-            payload["train_state"] = load_train_state(c["out"])
-            torch.save(payload, path + ".tmp")
-            os.replace(path + ".tmp", path)
+            payload["train_state"] = state
+            save_native(path, payload, {"kind":"scratch", "method":"rl", "step":step})
             if snapshot:
                 ck_dir = os.path.join(c["out"], "checkpoints")
                 os.makedirs(ck_dir, exist_ok=True)
-                torch.save(payload, os.path.join(ck_dir, f"step-{step:06d}.pt"))
-            save_meta(c, {"kind": "scratch", "method": "rl", "step": step})
+                copy_snapshot(path, os.path.join(ck_dir, f"step-{step:06d}.pt"))
         else:
-            save_checkpoint(c, model, tok, {"kind": "hf", "base": c.get("base"), "method": "rl"})
+            save_checkpoint(c, model, tok, {"kind": "hf", "base": c.get("base"), "method": "rl", "step":step}, state)
+        meter.save_history()
 
     def hidden_value(prompt):
         if value_head is None:
@@ -410,8 +407,7 @@ def train(c):
         begin = start_index if epoch == start_epoch else 0
         for offset, prompt_index in enumerate(order[begin:], start=begin):
             if stopping(c):
-                persist(epoch, offset)
-                save_policy(True)
+                save_policy(persist(epoch, offset), True)
                 return
             prompt = prompts[prompt_index]
             responses = []
@@ -476,7 +472,7 @@ def train(c):
             step += 1
             meter.report(
                 step, total, float(loss.detach()), epoch + 1, algorithm, sum(lengths),
-                force=True, sample=lambda: responses[0], samples=group,
+                force=True, sample=lambda responses=responses: responses[0], samples=group,
                 rl={
                     "reward": round(mean_reward, 4),
                     "kl": round(float(kl_value.detach()), 4),
@@ -485,15 +481,12 @@ def train(c):
                 },
             )
             if save_requested(c) or meter.checkpoint_due(step) or meter.new_best:
-                persist(epoch, offset + 1)
-                save_policy(True)
+                save_policy(persist(epoch, offset + 1), True)
                 meter.mark_checkpoint("checkpoint", step)
             if meter.early_stopped:
                 emit("log", msg=f"Early stopping triggered at step {step} (patience={meter.patience})")
-                persist(epoch, offset + 1)
-                save_policy(False)
+                save_policy(persist(epoch, offset + 1), False)
                 return
         start_index = 0
-    persist(epochs, 0)
-    save_policy(False)
+    save_policy(persist(epochs, 0), False)
     emit("eval", loss=float(meter.best_loss or 0), ppl=math.exp(min(float(meter.best_loss or 0), 20)))

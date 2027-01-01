@@ -5,6 +5,8 @@ import importlib.metadata
 import json
 import os
 import platform
+from array import array
+import tempfile
 import random
 import re
 from pathlib import Path
@@ -64,6 +66,31 @@ def distribution(values):
     return dict(zip(("min","p50","p95","max"),np.percentile(values,[0,50,95,100]).tolist()))
 
 
+class PreparationStopped(Exception):
+    pass
+
+
+def check_stop(c):
+    if c.get("out") and (Path(c["out"])/".stop").exists():
+        raise PreparationStopped()
+
+
+def split_media(groups, val_ratio, test_ratio, seed):
+    """Split by independent source, never by a chunk, frame or duplicate file."""
+    if not (0 <= val_ratio < 1 and 0 <= test_ratio < 1 and val_ratio + test_ratio < 1):
+        raise ValueError("Invalid validation and test ratios")
+    keys = sorted(groups)
+    random.Random(seed).shuffle(keys)
+    n = len(keys)
+    nt = max(1, round(n*test_ratio)) if n >= 5 and test_ratio else 0
+    nv = max(1, round(n*val_ratio)) if n >= 3 and val_ratio else 0
+    nv = min(nv, max(0, n-2))
+    nt = min(nt, max(0, n-2-nv))
+    def collect(selection):
+        return [item for key in selection for item in groups[key]]
+    return collect(keys[nt+nv:]), collect(keys[nt:nt+nv]), collect(keys[:nt])
+
+
 class Partition:
     def __init__(self):
         self.parent, self.groups, self.seen, self.near = {}, {}, set(), {}
@@ -71,6 +98,7 @@ class Partition:
         self.invalid = self.low = self.duplicates = self.similar = 0
         self.roles, self.lang, self.categories = Counter(), Counter(), Counter()
         self.hash = sha256()
+        self.candidates = tempfile.SpooledTemporaryFile(max_size=2**20)
 
     def root(self,x):
         self.parent.setdefault(x,x)
@@ -96,7 +124,8 @@ class Partition:
         for field in ("category","topic","label"):
             if raw.get(field) is not None:
                 self.categories[field+"-"+digest(str(raw[field]))[:10]] += 1
-        doc_id = raw.get("document_id") or raw.get("doc_id") or raw.get("source_id") or doc
+        doc_id = next((raw[k] for k in ("document_id", "doc_id", "source_id")
+                       if raw.get(k) not in (None, "")), doc)
         prompt = row.get("prompt") or next((m["content"] for m in parts if m["role"]=="user"),None)
         links = [key]
         if doc_id is not None:
@@ -106,14 +135,21 @@ class Partition:
         if len(clean)>=64:
             # Candidate retrieval by prefix followed by a word-shingle similarity check.
             prefix = digest(clean[:32])
-            grams = set(zip(clean.split(),clean.split()[1:]))
             if prefix in self.near:
-                other, prior = self.near[prefix]
-                if other!=key and grams and len(grams & prior)/len(grams | prior)>=.9:
-                    self.similar += 1
-                    links.append(other)
-            elif len(self.near)<20000:
-                self.near[prefix] = key, grams
+                other, offset, size = self.near[prefix]
+                if other != key:
+                    self.candidates.seek(offset)
+                    prior_words = self.candidates.read(size).decode().split()
+                    words = clean.split()
+                    grams = set(zip(words, words[1:]))
+                    prior = set(zip(prior_words, prior_words[1:]))
+                    if grams and len(grams & prior)/len(grams | prior) >= .9:
+                        self.similar += 1
+                        links.append(other)
+            elif len(self.near) < 20000:
+                offset = self.candidates.seek(0, os.SEEK_END)
+                size = self.candidates.write(clean.encode())
+                self.near[prefix] = key, offset, size
         for link in links[1:]:
             self.parent[self.root(link)] = self.root(key)
         if key in self.seen:
@@ -124,6 +160,8 @@ class Partition:
         return True
 
     def finish(self, c):
+        self.candidates.close()
+        self.near.clear()
         groups = defaultdict(list)
         for i,k in enumerate(self.keys):
             groups[self.root(k)].append(i)
@@ -213,10 +251,54 @@ def targets(row,c,tok=None,hf=False):
     return values,mask
 
 
+class Examples:
+    """Keep offsets in RAM while large token/label pairs spill to a private temporary file."""
+    def __init__(self, threshold=4*1024**2):
+        self.file = tempfile.SpooledTemporaryFile(max_size=threshold)
+        self.offsets = array("Q", [0])
+
+    def __len__(self):
+        return len(self.offsets)-1
+
+    def append(self, pair):
+        ids, labels = pair
+        if len(ids) != len(labels):
+            raise ValueError("Unaligned labels")
+        self.file.seek(self.offsets[-1])
+        self.file.write(array("q", ids))
+        self.file.write(array("q", labels))
+        self.offsets.append(self.file.tell())
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        if index < 0:
+            index += len(self)
+        if index < 0 or index >= len(self):
+            raise IndexError(index)
+        start, end = self.offsets[index], self.offsets[index+1]
+        self.file.seek(start)
+        block = self.file.read(end-start)
+        if len(block) != end-start:
+            raise OSError("Incomplete example cache")
+        values = memoryview(block).cast("q")
+        n = len(values)//2
+        return values[:n].tolist(), values[n:].tolist()
+
+    def close(self):
+        self.file.close()
+
+    def __del__(self):
+        if hasattr(self, "file"):
+            self.close()
+
+
 def examples(rows,indices,c,tok,length):
-    result=[]
-    lengths=[]
-    for i in indices:
+    result = Examples()
+    lengths = array("Q")
+    for count, i in enumerate(indices):
+        if count % 128 == 0:
+            check_stop(c)
         ids, mask=targets(rows[i],c,tok,True)
         lengths.append(len(ids))
         if len(ids)<2:

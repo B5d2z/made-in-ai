@@ -107,7 +107,7 @@ export function Projects() {
   const confirmDelete = (id: string, name: string) => {
     askConfirm({
       title: `حذف مشروع «${name}»؟`,
-      body: 'سيُحذف المشروع وملفات النموذج المدرَّب المرتبطة به من مساحة العمل، بما في ذلك الأمثلة المحفوظة من المحادثة. لا يمكن التراجع.',
+      body: 'ستُنقل ملفات المشروع إلى سلة المحذوفات، وسيُزال سجل المشروع وأمثلة المحادثة من التطبيق.',
       confirmLabel: 'حذف المشروع',
       danger: true,
       onConfirm: () => deleteProject(id),

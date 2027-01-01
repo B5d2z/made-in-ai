@@ -63,6 +63,37 @@ class Quality(unittest.TestCase):
         for text in texts:
             self.assertEqual(tok.decode(encode_with_tokenizer(result["path"],text)["ids"]),text)
 
+    def test_rewards_only_use_training_split(self):
+        from rl_training import collect_prompts, collect_pairs
+        self.c["method"]="rl"
+        rows=self.rows([dict(prompt=f"record {i}",chosen="one",rejected="two") for i in range(30)]+[dict(prompt="test prompt")])
+        expected=[rows[i]["prompt"] for i in range(len(rows)) if rows.split[i]=="train"]
+        self.assertEqual(collect_prompts(self.c),expected)
+        self.assertEqual([item["prompt"] for item in collect_pairs(self.c)],[p for p in expected if p!="test prompt"])
+
+    def test_hf_roundtrip(self):
+        from tokenizers import Tokenizer, models, pre_tokenizers, trainers
+        from transformers import PreTrainedTokenizerFast, GPT2Config, GPT2LMHeadModel
+        from model_info import inspect_project_model
+        raw = Tokenizer(models.BPE())
+        raw.pre_tokenizer=pre_tokenizers.ByteLevel(add_prefix_space=False)
+        raw.train_from_iterator(["test"],trainers.BpeTrainer(vocab_size=257, initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),
+                                special_tokens=["<pad>"],show_progress=False))
+        tok=PreTrainedTokenizerFast(tokenizer_object=raw,pad_token="<pad>")
+        base=GPT2LMHeadModel(GPT2Config(n_positions=96,n_layer=1,n_head=2,n_embd=16,vocab_size=len(tok),
+                                        bos_token_id=None,eos_token_id=None))
+        self.c.update(method="full", batch=4, pairs=[dict(prompt=f"q {i}",response="answer") for i in range(20)])
+        with patch.object(trainer,"hf_load",return_value=(tok,base,"cpu")), patch.object(trainer,"emit"):
+            trainer.train(self.c)
+        saved=trainer.load_train_state(self.c["out"])
+        self.assertEqual(saved["step"],4)
+        self.assertEqual(saved["phase"],"sft")
+        self.assertEqual(saved["step"],json.loads((self.root/"meta.json").read_text())["step"])
+        self.assertGreater(inspect_project_model(self.c,self.root)["params"],0)
+        saved_model=trainer.load_model(self.root)["m"]
+        for name, value in base.state_dict().items():
+            torch.testing.assert_close(saved_model.state_dict()[name],value)
+
     def test_dpo(self):
         from tokenizers import Tokenizer, models, pre_tokenizers, trainers
         from transformers import PreTrainedTokenizerFast,GPT2Config,GPT2LMHeadModel
@@ -72,7 +103,7 @@ class Quality(unittest.TestCase):
         raw.train_from_iterator(["sample"],trainers.BpeTrainer(vocab_size=257,
             initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),special_tokens=["<pad>"],show_progress=False))
         tok=PreTrainedTokenizerFast(tokenizer_object=raw,pad_token="<pad>")
-        base=GPT2LMHeadModel(GPT2Config(n_positions=96,n_layer=1,n_head=2,n_embd=16,vocab_size=len(tok)))
+        base=GPT2LMHeadModel(GPT2Config(n_positions=96,n_layer=1,n_head=2,n_embd=16,vocab_size=len(tok),bos_token_id=None,eos_token_id=None))
         model=get_peft_model(base,LoraConfig(r=2,lora_alpha=4,target_modules=["c_attn"],task_type="CAUSAL_LM"))
         rows=self.rows([dict(prompt=f"sample {i}?",chosen="yes",rejected="no") for i in range(20)])
         pref=trainer.View(rows,[i for i in rows.pref if rows.split[i]=="train"])
