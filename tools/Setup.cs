@@ -187,6 +187,7 @@ class Setup : Form {
             Directory.CreateDirectory(root);
             Run("node.exe","--version");
             Run("python.exe","--version");
+            Run("python.exe","-c \"import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)\"");
             Step("Unpacking MADE IN AI…",8);
             Extract(root);
             extracted=true;
