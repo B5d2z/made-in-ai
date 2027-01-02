@@ -31,4 +31,4 @@ The media tests use synthetic images and noise. The Hugging Face tests build a t
 ## Compatibility and dependency notes
 
 - Prefer PyTorch Export for new integrations. Python 3.14 and recent PyTorch builds warn about legacy TorchScript. The compatibility path is covered by an export and reload test.
-- The dependency audit reported [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) for Pillow 13.0.0. The reviewed image paths do not use ImageMath and restrict input decoders. Check for a patched release when updating dependencies.
+- Pillow 13.1.0 or a later release is required. Fresh installs and updates install this floor from `backend/requirements.txt`. Python 3.11 or newer is required. Image loading converts pictures to RGB or grayscale and does not call `quantize()` or ImageMath.
